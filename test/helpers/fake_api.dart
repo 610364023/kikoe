@@ -1,0 +1,217 @@
+import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/data/api/api_exception.dart';
+import 'package:kikoe/data/api/kikoeru_api.dart';
+import 'package:kikoe/data/models/auth.dart';
+import 'package:kikoe/data/models/track.dart';
+import 'package:kikoe/data/models/work.dart';
+
+/// 一次 fetchWorks 调用的参数快照，便于断言。
+class WorkListCall {
+  WorkListCall({
+    required this.page,
+    required this.pageSize,
+    this.keyword,
+    this.order,
+    this.sort,
+    this.subtitleOnly,
+  });
+
+  final int page;
+  final int pageSize;
+  final String? keyword;
+  final WorkOrder? order;
+  final SortDirection? sort;
+  final bool? subtitleOnly;
+}
+
+/// 不联网的 KikoeruApi 假实现。
+///
+/// 覆盖全部网络方法：默认从内存数据合成分页结果；可通过
+/// [worksHandler] / [failWith] / [delay] 控制分页、错误与延迟。
+class FakeKikoeruApi extends KikoeruApi {
+  FakeKikoeruApi({
+    List<Work>? works,
+    String baseUrl = 'https://api.asmr.one',
+  })  : works = works ?? const [],
+        super(baseUrl: baseUrl);
+
+  List<Work> works;
+
+  /// 自定义分页逻辑（按时间序交出假数据）。
+  WorkPage Function(int page)? worksHandler;
+
+  /// 非空时所有网络方法直接抛出该异常。
+  Object? failWith;
+
+  /// 模拟网络延迟。
+  Duration delay = Duration.zero;
+
+  bool healthy = true;
+  bool tokenValid = true;
+  bool loginSucceeds = true;
+  String issuedToken = 'fake-token';
+
+  final List<WorkListCall> workCalls = [];
+  final List<String> searchKeywords = [];
+  final List<int> workDetailCalls = [];
+  final List<int> trackCalls = [];
+  final List<String> textCalls = [];
+
+  final Map<int, Work> workDetails = {};
+  final Map<int, List<TrackNode>> trackNodes = {};
+  final Map<String, String> texts = {};
+
+  Future<void> _maybeDelay() async {
+    if (delay > Duration.zero) await Future<void>.delayed(delay);
+  }
+
+  void _maybeFail() {
+    final error = failWith;
+    if (error != null) throw error;
+  }
+
+  WorkPage _pageFor(int page, int pageSize, {String? keyword}) {
+    final handler = worksHandler;
+    if (handler != null) return handler(page);
+    var list = works;
+    if (keyword != null && keyword.trim().isNotEmpty) {
+      final lower = keyword.trim().toLowerCase();
+      list = list
+          .where((w) =>
+              w.title.toLowerCase().contains(lower) || w.workNo.toLowerCase() == lower)
+          .toList();
+    }
+    final start = (page - 1) * pageSize;
+    final end = (start + pageSize).clamp(0, list.length);
+    final slice = start >= list.length ? <Work>[] : list.sublist(start, end);
+    return WorkPage(
+      works: slice,
+      pagination: Pagination(
+        currentPage: page,
+        pageSize: pageSize,
+        totalCount: list.length,
+      ),
+    );
+  }
+
+  @override
+  Future<WorkPage> fetchWorks({
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String? keyword,
+    WorkOrder? order,
+    SortDirection? sort,
+    bool? subtitleOnly,
+    Map<String, dynamic>? extraParams,
+  }) async {
+    workCalls.add(WorkListCall(
+      page: page,
+      pageSize: pageSize,
+      keyword: keyword,
+      order: order,
+      sort: sort,
+      subtitleOnly: subtitleOnly,
+    ));
+    await _maybeDelay();
+    _maybeFail();
+    return _pageFor(page, pageSize, keyword: keyword);
+  }
+
+  @override
+  Future<WorkPage> searchWorks({
+    required String keyword,
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    WorkOrder? order,
+    SortDirection? sort,
+    bool? subtitleOnly,
+  }) async {
+    searchKeywords.add(keyword);
+    await _maybeDelay();
+    _maybeFail();
+    return _pageFor(page, pageSize, keyword: keyword);
+  }
+
+  @override
+  Future<Work> fetchWork(int id) async {
+    workDetailCalls.add(id);
+    await _maybeDelay();
+    _maybeFail();
+    final detail = workDetails[id];
+    if (detail != null) return detail;
+    for (final work in works) {
+      if (work.id == id) return work;
+    }
+    throw ApiException('作品不存在', type: ApiErrorType.notFound);
+  }
+
+  @override
+  Future<List<TrackNode>> fetchTracks(int workId) async {
+    trackCalls.add(workId);
+    await _maybeDelay();
+    _maybeFail();
+    return trackNodes[workId] ?? const [];
+  }
+
+  @override
+  Future<List<PlayableTrack>> fetchPlayableTracks(Work work) async {
+    final nodes = await fetchTracks(work.id);
+    return TrackTreeParser.parse(work, nodes);
+  }
+
+  @override
+  Future<List<Tag>> fetchTags() async {
+    await _maybeDelay();
+    _maybeFail();
+    return const [];
+  }
+
+  @override
+  Future<List<Circle>> fetchCircles() async {
+    await _maybeDelay();
+    _maybeFail();
+    return const [];
+  }
+
+  @override
+  Future<String> fetchText(String url) async {
+    textCalls.add(url);
+    await _maybeDelay();
+    _maybeFail();
+    final value = texts[url];
+    if (value != null) return value;
+    throw ApiException('字幕不存在', type: ApiErrorType.notFound);
+  }
+
+  @override
+  Future<bool> healthCheck({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    await _maybeDelay();
+    _maybeFail();
+    return healthy;
+  }
+
+  @override
+  Future<AuthSession> login(String name, String password) async {
+    await _maybeDelay();
+    _maybeFail();
+    if (!loginSucceeds) {
+      throw ApiException('账号或密码错误', type: ApiErrorType.unauthorized);
+    }
+    return AuthSession(
+      token: issuedToken,
+      user: AuthUser(name: name.trim().isEmpty ? 'unknown' : name.trim()),
+    );
+  }
+
+  @override
+  Future<AuthSession> guestLogin() async => login('guest', 'guest');
+
+  @override
+  Future<bool> validateToken() async {
+    await _maybeDelay();
+    _maybeFail();
+    return tokenValid;
+  }
+}

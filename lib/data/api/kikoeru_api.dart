@@ -1,0 +1,490 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:io' show Platform;
+
+import 'package:dio/dio.dart';
+
+import '../../core/constants.dart';
+import '../models/auth.dart';
+import '../models/track.dart';
+import '../models/work.dart';
+import 'api_exception.dart';
+
+/// 是否打印网络日志（`flutter run --dart-define=KIKOE_NETWORK_LOG=true`）。
+const bool enableNetworkLog = bool.fromEnvironment('KIKOE_NETWORK_LOG');
+
+/// Kikoeru / ASMR One HTTP 客户端。
+///
+/// 兼容两类后端：
+/// - ASMR One 及其分叉：详情 `/api/work/{id}`，音轨 `/api/tracks/{id}`；
+/// - 自建 Kikoeru：详情 `/api/works/{id}`，音轨 `/api/works/{id}/tracks`。
+/// 两者都支持时会自动回退，因此只需要一个客户端。
+class KikoeruApi {
+  KikoeruApi({String baseUrl = ApiDefaults.defaultBaseUrl}) {
+    _applyBaseUrl(baseUrl);
+    _dio = _createDio();
+  }
+
+  late Dio _dio;
+  String _baseUrl = ApiDefaults.defaultBaseUrl;
+  String _origin = 'https://api.asmr.one';
+  String? _token;
+  final ResponseType _defaultResponseType = ResponseType.json;
+
+  /// 401 时的全局回调（由 AuthState 注册，用于静默重新登录）。
+  Future<void> Function()? onUnauthorized;
+
+  bool _handlingUnauthorized = false;
+
+  String get baseUrl => _baseUrl;
+  String get origin => _origin;
+  String get apiBase => '$_origin/api';
+  String? get token => _token;
+  ServerKind get kind => ServerKind.detect(_baseUrl);
+
+  /// 供下载等场景直接复用的 Dio 实例。
+  Dio get dio => _dio;
+
+  Map<String, String> get authHeaders => {
+        if (_token != null && _token!.isNotEmpty)
+          'Authorization': 'Bearer $_token',
+      };
+
+  /// 归一化服务器地址：支持 "api.asmr.one"、"http://ip:8888/api" 等写法。
+  static String normalizeBaseUrl(String input) {
+    var value = input.trim();
+    if (value.isEmpty) return ApiDefaults.defaultBaseUrl;
+    if (!value.contains('://')) {
+      value = 'https://$value';
+    }
+    value = value.replaceAll(RegExp(r'/+$'), '');
+    // 去掉用户误填的 /api 后缀
+    if (value.toLowerCase().endsWith('/api')) {
+      value = value.substring(0, value.length - 4);
+    }
+    if (value.endsWith('/')) {
+      value = value.substring(0, value.length - 1);
+    }
+    return value;
+  }
+
+  void configure({String? baseUrl, String? token}) {
+    var recreate = false;
+    if (baseUrl != null && baseUrl.trim().isNotEmpty) {
+      final normalized = normalizeBaseUrl(baseUrl);
+      if (normalized != _baseUrl) {
+        _applyBaseUrl(normalized);
+        recreate = true;
+      }
+    }
+    if (token != null) _token = token;
+    if (recreate) {
+      final old = _dio;
+      _dio = _createDio();
+      old.close(force: true);
+    }
+  }
+
+  void setToken(String? token) => _token = token;
+
+  void _applyBaseUrl(String value) {
+    final normalized = normalizeBaseUrl(value);
+    _baseUrl = normalized;
+    final uri = Uri.parse(normalized);
+    _origin = '${uri.scheme}://${uri.authority}';
+  }
+
+  Dio _createDio() {
+    final dio = Dio(BaseOptions(
+      baseUrl: apiBase,
+      connectTimeout: ApiDefaults.connectTimeout,
+      receiveTimeout: ApiDefaults.receiveTimeout,
+      sendTimeout: ApiDefaults.sendTimeout,
+      responseType: _defaultResponseType,
+      headers: {
+        'User-Agent': 'Kikoe/${AppInfo.version} (Flutter; ${Platform.operatingSystem})',
+        'Accept': 'application/json',
+      },
+      validateStatus: (status) => status != null && status < 400,
+    ));
+    dio.interceptors.add(InterceptorsWrapper(
+      onRequest: (options, handler) {
+        if (_token != null && _token!.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $_token';
+        }
+        handler.next(options);
+      },
+      onError: (error, handler) async {
+        if (error.response?.statusCode == 401 && !_handlingUnauthorized) {
+          final handlerCallback = onUnauthorized;
+          if (handlerCallback != null) {
+            _handlingUnauthorized = true;
+            try {
+              await handlerCallback();
+            } catch (_) {
+            } finally {
+              _handlingUnauthorized = false;
+            }
+            // 刷新 token 后重试一次
+            try {
+              final options = error.requestOptions;
+              if (_token != null && _token!.isNotEmpty) {
+                options.headers['Authorization'] = 'Bearer $_token';
+              }
+              final retryResponse = await _dio.fetch<dynamic>(options);
+              return handler.resolve(retryResponse);
+            } catch (_) {}
+          }
+        }
+        handler.next(error);
+      },
+    ));
+    if (enableNetworkLog) {
+      dio.interceptors.add(LogInterceptor(
+        requestBody: false,
+        responseBody: false,
+        request: false,
+        requestHeader: false,
+        responseHeader: false,
+        logPrint: (object) => developer.log('$object', name: 'http'),
+      ));
+    }
+    return dio;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 认证
+  // ---------------------------------------------------------------------------
+
+  Future<AuthSession> login(String name, String password) async {
+    final json = await _postJson('/auth/me', {
+      'name': name.trim(),
+      'password': password,
+    });
+    final session = AuthSession.fromJson(json);
+    if (session.token.isEmpty) {
+      throw ApiException('登录返回数据异常', type: ApiErrorType.parse);
+    }
+    return session;
+  }
+
+  /// ASMR One 的游客账号登录（匿名只读访问）。
+  Future<AuthSession> guestLogin() => login(
+        ApiDefaults.guestName,
+        ApiDefaults.guestPassword,
+      );
+
+  /// 校验当前 token 是否可用。
+  Future<bool> validateToken() async {
+    try {
+      await fetchWorks(page: 1, pageSize: 1);
+      return true;
+    } on ApiException catch (e) {
+      if (e.isAuthorization) return false;
+      rethrow;
+    }
+  }
+
+  /// 服务器连通性探测（`/api/health`），不依赖登录态。
+  Future<bool> healthCheck({
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    try {
+      final response = await _dio.get<dynamic>(
+        '/health',
+        queryParameters: {'cache': false},
+        options: Options(
+          responseType: ResponseType.plain,
+          receiveTimeout: timeout,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      return status >= 200 && status < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Map<String, dynamic>> _postJson(
+      String path, Map<String, dynamic> body) async {    try {
+      final response = await _dio.post<dynamic>(
+        path,
+        data: jsonEncode(body),
+        options: Options(
+          contentType: 'application/json',
+          responseType: ResponseType.json,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        final data = response.data;
+        if (data is Map<String, dynamic>) return data;
+        if (data is Map) return Map<String, dynamic>.from(data);
+        if (data is String) {
+          final decoded = jsonDecode(data);
+          if (decoded is Map<String, dynamic>) return decoded;
+        }
+        throw ApiException('响应格式异常', type: ApiErrorType.parse);
+      }
+      if (status == 401 || status == 403) {
+        throw ApiException('账号或密码错误', type: ApiErrorType.unauthorized);
+      }
+      if (status == 422) {
+        throw ApiException('账号或密码错误', type: ApiErrorType.unauthorized);
+      }
+      throw ApiException(
+        _errorMessage(response.data) ?? '登录失败（$status）',
+        type: ApiErrorType.server,
+        statusCode: status,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  String? _errorMessage(dynamic data) {
+    if (data is Map) {
+      for (final key in ['message', 'error', 'msg']) {
+        final value = data[key];
+        if (value is String && value.isNotEmpty) return value;
+      }
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 作品 / 搜索
+  // ---------------------------------------------------------------------------
+
+  Future<WorkPage> fetchWorks({
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String? keyword,
+    WorkOrder? order,
+    SortDirection? sort,
+    bool? subtitleOnly,
+    Map<String, dynamic>? extraParams,
+  }) async {
+    final params = <String, dynamic>{
+      'page': page,
+      'pageSize': pageSize,
+      if (keyword != null && keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
+      if (order != null) 'order': order.value,
+      if (sort != null) 'sort': sort.value,
+      if (subtitleOnly == true) 'subtitle': 1,
+      ...?extraParams,
+    };
+    final data = await _getJson('/works', query: params);
+    return WorkPage.fromJson(data);
+  }
+
+  /// 搜索：优先使用 /works?keyword=，失败时回退 /search/{keyword}。
+  Future<WorkPage> searchWorks({
+    required String keyword,
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    WorkOrder? order,
+    SortDirection? sort,
+    bool? subtitleOnly,
+  }) async {
+    try {
+      final result = await fetchWorks(
+        page: page,
+        pageSize: pageSize,
+        keyword: keyword,
+        order: order,
+        sort: sort,
+        subtitleOnly: subtitleOnly,
+      );
+      if (result.works.isNotEmpty || page > 1) return result;
+    } on ApiException catch (e) {
+      if (e.type == ApiErrorType.notFound || e.isAuthorization) rethrow;
+    }
+    // 回退：/api/search/{keyword}
+    final encoded = Uri.encodeComponent(keyword.trim());
+    final data = await _getJson(
+      '/search/$encoded',
+      query: {
+        'page': page,
+        'pageSize': pageSize,
+        if (order != null) 'order': order.value,
+        if (sort != null) 'sort': sort.value,
+      },
+    );
+    return WorkPage.fromJson(data);
+  }
+
+  Future<Work> fetchWork(int id) async {
+    // ASMR One 使用单数 /work/{id}，原版 Kikoeru 使用 /works/{id}。
+    Map<String, dynamic> data;
+    try {
+      data = await _getJson('/work/$id');
+    } on ApiException catch (e) {
+      if (e.type != ApiErrorType.notFound) rethrow;
+      data = await _getJson('/works/$id');
+    }
+    return Work.fromJson(data);
+  }
+
+  /// 获取作品文件树。
+  Future<List<TrackNode>> fetchTracks(int workId) async {
+    List<dynamic> list;
+    try {
+      list = await _getJsonList('/tracks/$workId');
+    } on ApiException catch (e) {
+      if (e.type != ApiErrorType.notFound) rethrow;
+      list = await _getJsonList('/works/$workId/tracks');
+    }
+    return list
+        .whereType<Map>()
+        .map((e) => TrackNode.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// 获取作品的可播放列表（自动配对字幕）。
+  Future<List<PlayableTrack>> fetchPlayableTracks(Work work) async {
+    final nodes = await fetchTracks(work.id);
+    return TrackTreeParser.parse(work, nodes);
+  }
+
+  Future<List<Tag>> fetchTags() async {
+    final list = await _getJsonList('/tags');
+    return list
+        .whereType<Map>()
+        .map((e) => Tag.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<List<Circle>> fetchCircles() async {
+    final list = await _getJsonList('/circles');
+    return list
+        .whereType<Map>()
+        .map((e) => Circle.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 媒体 / 字幕
+  // ---------------------------------------------------------------------------
+
+  /// 封面地址（优先使用接口返回的完整 URL）。
+  String coverUrl(Work work, {CoverSize size = CoverSize.thumbnail}) {
+    final stored = switch (size) {
+      CoverSize.thumbnail => work.thumbnailCoverUrl,
+      CoverSize.sam => work.samCoverUrl,
+      CoverSize.main => work.mainCoverUrl,
+    };
+    if (stored != null && stored.isNotEmpty) return stored;
+    if (kind == ServerKind.asmrOne) {
+      return '$_origin/api/cover/${work.id}.jpg?type=${size.queryValue}';
+    }
+    return '$_origin/api/works/${work.id}/cover';
+  }
+
+  /// 解析媒体地址：补全相对路径，并在需要时附加 token。
+  String resolveMediaUrl(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    var value = raw.trim();
+    final parsed = Uri.tryParse(value);
+    if (parsed == null) return value;
+    if (!parsed.hasScheme) {
+      value = parsed.hasAuthority ? '${parsed.scheme}:$value' : '$_origin$value';
+    }
+    final resolved = Uri.tryParse(value);
+    if (resolved == null) return value;
+    final token = _token;
+    if (token != null &&
+        token.isNotEmpty &&
+        resolved.host == Uri.parse(_origin).host &&
+        !resolved.queryParameters.containsKey('token') &&
+        (resolved.path.startsWith('/api/media') ||
+            resolved.path.startsWith('/api/cover') ||
+            resolved.path.startsWith('/api/works'))) {
+      return resolved
+          .replace(queryParameters: {
+            ...resolved.queryParameters,
+            'token': token,
+          })
+          .toString();
+    }
+    return value;
+  }
+
+  /// 下载/读取文本资源（字幕、台本等）。
+  Future<String> fetchText(String url) async {
+    final target = resolveMediaUrl(url);
+    try {
+      final response = await _dio.get<dynamic>(
+        target,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: authHeaders,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        final data = response.data;
+        if (data is String) return data;
+        return data?.toString() ?? '';
+      }
+      if (status == 401) {
+        throw ApiException('字幕需要登录后访问', type: ApiErrorType.unauthorized);
+      }
+      throw ApiException('获取字幕失败（$status）',
+          type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
+          statusCode: status);
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 底层请求
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, dynamic>> _getJson(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final data = await _get(path, query: query);
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    throw ApiException('响应格式异常', type: ApiErrorType.parse);
+  }
+
+  Future<List<dynamic>> _getJsonList(
+    String path, {
+    Map<String, dynamic>? query,
+  }) async {
+    final data = await _get(path, query: query);
+    if (data is List) return data;
+    // 部分部署把列表包在对象里
+    if (data is Map) {
+      for (final key in ['data', 'items', 'list', 'result']) {
+        final value = data[key];
+        if (value is List) return value;
+      }
+    }
+    throw ApiException('响应格式异常', type: ApiErrorType.parse);
+  }
+
+  Future<dynamic> _get(String path, {Map<String, dynamic>? query}) async {
+    try {
+      final response = await _dio.get<dynamic>(
+        path,
+        queryParameters: query,
+      );
+      return response.data;
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  void dispose() => _dio.close(force: true);
+}
+
+

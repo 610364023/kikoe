@@ -1,0 +1,397 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/constants.dart';
+
+/// 应用设置：全部持久化在 SharedPreferences 的一个 JSON 中，
+/// 并提供 [extra] 扩展点，方便各功能模块新增无需改本文件的键值。
+class AppSettings extends ChangeNotifier {
+  AppSettings._(this._prefs, this._values);
+
+  final SharedPreferences _prefs;
+  final Map<String, dynamic> _values;
+  Timer? _saveTimer;
+
+  static const String _storageKey = StorageKeys.settings;
+
+  static Future<AppSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    Map<String, dynamic> values = {};
+    try {
+      final raw = prefs.getString(_storageKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) values = decoded;
+      }
+    } catch (_) {}
+    return AppSettings._(prefs, values);
+  }
+
+  Map<String, dynamic> get raw => Map.unmodifiable(_values);
+
+  /// 任意扩展键（string 存储，便于跨模块协作）。
+  T extra<T>(String key, T fallback) {
+    final value = _values[key];
+    if (value is T) return value;
+    if (fallback is int) return (int.tryParse('$value') ?? fallback) as T;
+    if (fallback is double) {
+      return (double.tryParse('$value') ?? fallback) as T;
+    }
+    if (fallback is bool) {
+      if (value is bool) return value as T;
+      return (value?.toString() == 'true') as T;
+    }
+    if (value == null) return fallback;
+    return value as T;
+  }
+
+  void setExtra(String key, Object? value) {
+    _values[key] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  void _scheduleSave() {
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 300), _saveNow);
+  }
+
+  Future<void> _saveNow() async {
+    try {
+      await _prefs.setString(_storageKey, jsonEncode(_values));
+    } catch (_) {}
+  }
+
+  Future<void> flush() async {
+    _saveTimer?.cancel();
+    await _saveNow();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 外观
+  // ---------------------------------------------------------------------------
+
+  ThemeMode get themeMode {
+    switch (_values['themeMode']) {
+      case 'light':
+        return ThemeMode.light;
+      case 'dark':
+        return ThemeMode.dark;
+      default:
+        return ThemeMode.system;
+    }
+  }
+
+  set themeMode(ThemeMode mode) {
+    _values['themeMode'] = mode.name;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  bool get useDynamicColor => _values['useDynamicColor'] != false;
+
+  set useDynamicColor(bool value) {
+    _values['useDynamicColor'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 自定义主题色（null 表示使用品牌色）。
+  int? get seedColorValue {
+    final value = _values['seedColor'];
+    if (value is int) return value;
+    return int.tryParse('${value ?? ''}');
+  }
+
+  set seedColorValue(int? value) {
+    if (value == null) {
+      _values.remove('seedColor');
+    } else {
+      _values['seedColor'] = value;
+    }
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  Color? get seedColor =>
+      seedColorValue == null ? null : Color(seedColorValue!);
+
+  /// 隐私模式：模糊成人作品封面（默认开启，避免尴尬）。
+  bool get blurNsfwCovers => _values['blurNsfw'] != false;
+
+  set blurNsfwCovers(bool value) {
+    _values['blurNsfw'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 浏览 / 列表
+  // ---------------------------------------------------------------------------
+
+  int get pageSize => extra<int>('pageSize', ApiDefaults.pageSize);
+
+  set pageSize(int value) {
+    _values['pageSize'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  WorkOrder get defaultOrder {
+    final raw = _values['defaultOrder']?.toString();
+    return WorkOrder.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => WorkOrder.release,
+    );
+  }
+
+  set defaultOrder(WorkOrder value) {
+    _values['defaultOrder'] = value.value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  SortDirection get defaultSort {
+    final raw = _values['defaultSort']?.toString();
+    return SortDirection.values.firstWhere(
+      (e) => e.value == raw,
+      orElse: () => SortDirection.desc,
+    );
+  }
+
+  set defaultSort(SortDirection value) {
+    _values['defaultSort'] = value.value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 首页是否隐藏 NSFW 作品（仅显示全年龄）。
+  bool get hideNsfwInHome => _values['hideNsfwInHome'] == true;
+
+  set hideNsfwInHome(bool value) {
+    _values['hideNsfwInHome'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 播放
+  // ---------------------------------------------------------------------------
+
+  /// 优先使用压缩音质（节省流量）。
+  bool get preferLowQuality => _values['preferLowQuality'] == true;
+
+  set preferLowQuality(bool value) {
+    _values['preferLowQuality'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 自动连播下一首。
+  bool get autoPlayNext => _values['autoPlayNext'] != false;
+
+  set autoPlayNext(bool value) {
+    _values['autoPlayNext'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 播放时保持屏幕常亮。
+  bool get keepScreenOn => _values['keepScreenOn'] != false;
+
+  set keepScreenOn(bool value) {
+    _values['keepScreenOn'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 定时关闭时淡出。
+  bool get sleepFadeOut => _values['sleepFadeOut'] != false;
+
+  set sleepFadeOut(bool value) {
+    _values['sleepFadeOut'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 默认播放倍速。
+  double get playbackSpeed => extra<double>('playbackSpeed', 1.0);
+
+  set playbackSpeed(double value) {
+    _values['playbackSpeed'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 歌词
+  // ---------------------------------------------------------------------------
+
+  double get lyricFontSize => extra<double>('lyricFontSize', 17.0);
+
+  set lyricFontSize(double value) {
+    _values['lyricFontSize'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 歌词是否居中显示。
+  bool get lyricCenter => _values['lyricCenter'] != false;
+
+  set lyricCenter(bool value) {
+    _values['lyricCenter'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 是否在通知栏显示当前歌词。
+  bool get showLyricInNotification => _values['lyricInNotification'] != false;
+
+  set showLyricInNotification(bool value) {
+    _values['lyricInNotification'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 下载 / 缓存
+  // ---------------------------------------------------------------------------
+
+  int get maxConcurrentDownloads =>
+      extra<int>('maxConcurrentDownloads', 3);
+
+  set maxConcurrentDownloads(int value) {
+    _values['maxConcurrentDownloads'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 下载字幕文件。
+  bool get downloadSubtitles => _values['downloadSubtitles'] != false;
+
+  set downloadSubtitles(bool value) {
+    _values['downloadSubtitles'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 音频缓存上限（MB）。
+  int get audioCacheLimitMb => extra<int>('audioCacheLimitMb', 2048);
+
+  set audioCacheLimitMb(int value) {
+    _values['audioCacheLimitMb'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 是否启用边听边缓存。
+  bool get enableStreamCache => _values['enableStreamCache'] != false;
+
+  set enableStreamCache(bool value) {
+    _values['enableStreamCache'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 服务器 / 账号
+  // ---------------------------------------------------------------------------
+
+  String get serverUrl =>
+      _values['serverUrl']?.toString() ?? ApiDefaults.defaultBaseUrl;
+
+  set serverUrl(String value) {
+    _values['serverUrl'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 未登录时自动使用游客账号（ASMR One）。
+  bool get autoGuestLogin => _values['autoGuestLogin'] == true;
+
+  set autoGuestLogin(bool value) {
+    _values['autoGuestLogin'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 搜索历史保留条数。
+  int get searchHistoryLimit => extra<int>('searchHistoryLimit', 20);
+
+  // ---------------------------------------------------------------------------
+  // ASR 歌词
+  // ---------------------------------------------------------------------------
+
+  /// ASR 服务地址（OpenAI 兼容的 /v1 基址）。
+  String get asrBaseUrl =>
+      _values['asrBaseUrl']?.toString() ?? 'https://api.openai.com/v1';
+
+  set asrBaseUrl(String value) {
+    _values['asrBaseUrl'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  String get asrModel =>
+      _values['asrModel']?.toString() ?? 'whisper-1';
+
+  set asrModel(String value) {
+    _values['asrModel'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// ASR 识别语言，例如 ja / zh / auto。
+  String get asrLanguage =>
+      _values['asrLanguage']?.toString() ?? 'ja';
+
+  set asrLanguage(String value) {
+    _values['asrLanguage'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 单段切分时长（秒）。
+  int get asrChunkSeconds => extra<int>('asrChunkSeconds', 600);
+
+  set asrChunkSeconds(int value) {
+    _values['asrChunkSeconds'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  int get asrConcurrency => extra<int>('asrConcurrency', 2);
+
+  set asrConcurrency(int value) {
+    _values['asrConcurrency'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  bool get asrAutoSave => _values['asrAutoSave'] != false;
+
+  set asrAutoSave(bool value) {
+    _values['asrAutoSave'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// ASR API Key 单独存放在安全存储中（见 AsrState）。
+  bool get hasAsrApiKey => _values['asrHasApiKey'] == true;
+
+  set hasAsrApiKey(bool value) {
+    _values['asrHasApiKey'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    super.dispose();
+  }
+}
+
