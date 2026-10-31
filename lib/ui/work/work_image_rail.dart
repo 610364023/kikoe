@@ -1,0 +1,258 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../app_services.dart';
+import '../../data/models/track.dart';
+import '../../data/models/work.dart';
+import '../common/states.dart';
+
+/// 作品图片轨道：懒加载作品文件树中的 image 节点，横向缩略图 + 全屏查看。
+///
+/// 只在滚动到详情页底部时才发起 [KikoeruApi.fetchTracks] 请求，
+/// 不影响首屏的两路并行加载，也避免对所有作品都产生额外请求。
+class WorkImageRail extends StatefulWidget {
+  const WorkImageRail({super.key, required this.work});
+
+  final Work work;
+
+  @override
+  State<WorkImageRail> createState() => _WorkImageRailState();
+}
+
+class _WorkImageRailState extends State<WorkImageRail> {
+  List<TrackNode>? _images;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final api = context.read<AppServices>().api;
+      final nodes = await api.fetchTracks(widget.work.id);
+      final images = <TrackNode>[];
+      void visit(List<TrackNode> children) {
+        for (final node in children) {
+          if (node.isImage) images.add(node);
+          if (node.children.isNotEmpty) visit(node.children);
+        }
+      }
+
+      visit(nodes);
+      if (!mounted) return;
+      setState(() {
+        _images = images;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _images = const [];
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const SizedBox.shrink();
+    final images = _images ?? const <TrackNode>[];
+    if (images.isEmpty) return const SizedBox.shrink();
+    final services = context.read<AppServices>();
+    final blur = widget.work.nsfw && services.settings.blurNsfwCovers;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(title: '作品图片', subtitle: '共 ${images.length} 张 · 点击全屏查看'),
+        SizedBox(
+          height: 124,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: images.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 10),
+            itemBuilder: (context, index) {
+              final node = images[index];
+              final url = services.api.resolveMediaUrl(
+                node.mediaStreamUrl ?? node.mediaDownloadUrl,
+              );
+              Widget thumb = CachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                width: 160,
+                height: 124,
+                placeholder: (_, __) => ColoredBox(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                ),
+                errorWidget: (_, __, ___) => ColoredBox(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: Icon(
+                    Icons.broken_image_outlined,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              );
+              if (blur) {
+                thumb = ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: thumb,
+                );
+              }
+              return GestureDetector(
+                onTap: () => _openGallery(context, images, index),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: thumb,
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openGallery(
+    BuildContext context,
+    List<TrackNode> images,
+    int initialIndex,
+  ) {
+    final services = context.read<AppServices>();
+    final urls = [
+      for (final node in images)
+        services.api.resolveMediaUrl(
+          node.mediaStreamUrl ?? node.mediaDownloadUrl,
+        ),
+    ];
+    return showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (_) =>
+          _ImageGalleryDialog(urls: urls, initialIndex: initialIndex),
+    );
+  }
+}
+
+class _ImageGalleryDialog extends StatefulWidget {
+  const _ImageGalleryDialog({required this.urls, required this.initialIndex});
+
+  final List<String> urls;
+  final int initialIndex;
+
+  @override
+  State<_ImageGalleryDialog> createState() => _ImageGalleryDialogState();
+}
+
+class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
+  late final PageController _controller;
+  late int _index;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.initialIndex.clamp(0, widget.urls.length - 1);
+    _controller = PageController(initialPage: _index);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(
+        child: Stack(
+          children: [
+            PageView.builder(
+              controller: _controller,
+              itemCount: widget.urls.length,
+              onPageChanged: (value) => setState(() => _index = value),
+              itemBuilder: (context, index) {
+                return InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Center(
+                    child: CachedNetworkImage(
+                      imageUrl: widget.urls[index],
+                      fit: BoxFit.contain,
+                      placeholder: (_, __) => const Center(
+                        child: SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: CircularProgressIndicator(strokeWidth: 2.4),
+                        ),
+                      ),
+                      errorWidget: (_, __, ___) => const Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.broken_image_outlined,
+                              color: Colors.white54,
+                              size: 40,
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              '图片加载失败',
+                              style: TextStyle(color: Colors.white54),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton(
+                tooltip: '关闭',
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black.withValues(alpha: 0.45),
+                  foregroundColor: Colors.white,
+                ),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+            if (widget.urls.length > 1)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 20,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.5),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      '${_index + 1} / ${widget.urls.length}',
+                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

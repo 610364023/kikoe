@@ -31,9 +31,8 @@ class WorkListCall {
 class FakeKikoeruApi extends KikoeruApi {
   FakeKikoeruApi({
     List<Work>? works,
-    String baseUrl = 'https://api.asmr.one',
-  })  : works = works ?? const [],
-        super(baseUrl: baseUrl);
+    super.baseUrl = 'https://api.asmr.one',
+  }) : works = works ?? const [];
 
   List<Work> works;
 
@@ -154,9 +153,16 @@ class FakeKikoeruApi extends KikoeruApi {
   }
 
   @override
-  Future<List<PlayableTrack>> fetchPlayableTracks(Work work) async {
+  Future<List<PlayableTrack>> fetchPlayableTracks(
+    Work work, {
+    bool preferLossless = false,
+    bool dedupeVersions = true,
+  }) async {
     final nodes = await fetchTracks(work.id);
-    return TrackTreeParser.parse(work, nodes);
+    final tracks = TrackTreeParser.parse(work, nodes);
+    if (!dedupeVersions) return tracks;
+    return TrackTreeParser.dedupeVersions(tracks,
+        preferLossless: preferLossless);
   }
 
   @override

@@ -281,7 +281,11 @@ class KikoeruApi {
     return WorkPage.fromJson(data);
   }
 
-  /// 搜索：优先使用 /works?keyword=，失败时回退 /search/{keyword}。
+  /// 搜索：ASMR One 使用 `/search/{keyword}`（支持 `$tag:xxx$` 等 DSL），
+  /// 自建 Kikoeru 可能只有 `/search?keyword=` 或 `/works?keyword=`，因此按顺序回退。
+  ///
+  /// 注意：匿名访问时 `/works?keyword=` 会被服务端忽略而返回全部作品，
+  /// 所以必须优先使用 `/search` 端点。
   Future<WorkPage> searchWorks({
     required String keyword,
     int page = 1,
@@ -290,31 +294,36 @@ class KikoeruApi {
     SortDirection? sort,
     bool? subtitleOnly,
   }) async {
-    try {
-      final result = await fetchWorks(
-        page: page,
-        pageSize: pageSize,
-        keyword: keyword,
-        order: order,
-        sort: sort,
-        subtitleOnly: subtitleOnly,
-      );
-      if (result.works.isNotEmpty || page > 1) return result;
-    } on ApiException catch (e) {
-      if (e.type == ApiErrorType.notFound || e.isAuthorization) rethrow;
+    final text = keyword.trim();
+    if (text.isEmpty) return WorkPage.empty;
+    final encoded = Uri.encodeComponent(text);
+    final query = <String, dynamic>{
+      'page': page,
+      'pageSize': pageSize,
+      if (order != null) 'order': order.value,
+      if (sort != null) 'sort': sort.value,
+      if (subtitleOnly == true) 'subtitle': 1,
+    };
+    final attempts = <Future<Map<String, dynamic>> Function()>[
+      () => _getJson('/search/$encoded', query: query),
+      () => _getJson('/search', query: {...query, 'keyword': text}),
+      () => _getJson('/works', query: {...query, 'keyword': text}),
+    ];
+    ApiException? lastError;
+    for (final attempt in attempts) {
+      try {
+        return WorkPage.fromJson(await attempt());
+      } on ApiException catch (e) {
+        lastError = e;
+        if (e.isAuthorization) rethrow;
+        if (e.type == ApiErrorType.network ||
+            e.type == ApiErrorType.timeout ||
+            e.type == ApiErrorType.rateLimited) {
+          rethrow;
+        }
+      }
     }
-    // 回退：/api/search/{keyword}
-    final encoded = Uri.encodeComponent(keyword.trim());
-    final data = await _getJson(
-      '/search/$encoded',
-      query: {
-        'page': page,
-        'pageSize': pageSize,
-        if (order != null) 'order': order.value,
-        if (sort != null) 'sort': sort.value,
-      },
-    );
-    return WorkPage.fromJson(data);
+    throw lastError ?? ApiException('搜索失败', type: ApiErrorType.unknown);
   }
 
   Future<Work> fetchWork(int id) async {
@@ -344,10 +353,18 @@ class KikoeruApi {
         .toList();
   }
 
-  /// 获取作品的可播放列表（自动配对字幕）。
-  Future<List<PlayableTrack>> fetchPlayableTracks(Work work) async {
+  /// 获取作品的可播放列表（自动配对字幕；默认按标题去重多版本音轨）。
+  ///
+  /// [preferLossless] 为 true 时保留 flac/wav 版本，否则保留 mp3/m4a 等体积更小的版本。
+  Future<List<PlayableTrack>> fetchPlayableTracks(
+    Work work, {
+    bool preferLossless = false,
+    bool dedupeVersions = true,
+  }) async {
     final nodes = await fetchTracks(work.id);
-    return TrackTreeParser.parse(work, nodes);
+    final tracks = TrackTreeParser.parse(work, nodes);
+    if (!dedupeVersions) return tracks;
+    return TrackTreeParser.dedupeVersions(tracks, preferLossless: preferLossless);
   }
 
   Future<List<Tag>> fetchTags() async {

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 品牌色（用于 Android 12+ 启动画面背景） -->
+    <color name="brand_splash">#FFE05A7A</color>
+    <color name="brand_splash_dark">#FFB8438C</color>
+</resources>

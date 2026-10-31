@@ -222,14 +222,14 @@ class TrackTreeParser {
   /// [nodes] 为 /tracks 接口返回的根节点列表。
   static List<PlayableTrack> parse(Work work, List<TrackNode> nodes) {
     final audios = <_AudioEntry>[];
-    final subtitles = <TrackNode>[];
+    final subtitles = <_SubtitleEntry>[];
 
     void visit(List<TrackNode> siblings, List<String> path) {
       for (final node in siblings) {
         if (node.isAudio) {
           audios.add(_AudioEntry(node, path));
         } else if (node.isText && _isSubtitleNode(node)) {
-          subtitles.add(node);
+          subtitles.add(_SubtitleEntry(node, path));
         }
         if (node.isFolder) {
           visit(node.children, [...path, node.title]);
@@ -240,47 +240,46 @@ class TrackTreeParser {
     visit(nodes, const []);
     if (audios.isEmpty) return const [];
 
-    final matched = <TrackNode?, List<_AudioEntry>>{};
-    // 第一轮：同目录 + 去扩展名后完全同名
+    // 已配对：字幕节点 -> 音频条目
+    final matched = <TrackNode, List<_AudioEntry>>{};
+    final pairedAudioKeys = <String>{};
+
+    // 第一轮：同目录 + 去扩展名后完全同名（最高优先级）
     for (final entry in audios) {
       final audioStem = _normalizedStem(entry.node.title);
-      TrackNode? best;
       for (final sub in subtitles) {
-        if (matched.containsKey(sub)) continue;
-        if (_normalizedStem(sub.title) != audioStem) continue;
-        best = sub;
+        if (matched.containsKey(sub.node)) continue;
+        if (!_samePath(sub.path, entry.path)) continue;
+        if (_normalizedStem(sub.node.title) != audioStem) continue;
+        matched.putIfAbsent(sub.node, () => []).add(entry);
+        pairedAudioKeys.add(entry.node.key);
         break;
       }
-      matched[best] = [...(matched[best] ?? const []), entry];
     }
 
-    // 第二轮：全局评分
-    final unmatched = audios
-        .where((e) => !matched.values.any((list) => list.contains(e)))
-        .toList();
+    // 第二轮：全局评分兜底（处理字幕改名 / 语言后缀 / 时长接近的情况）
+    final unmatched =
+        audios.where((e) => !pairedAudioKeys.contains(e.node.key)).toList();
     for (final entry in unmatched) {
       TrackNode? bestSubtitle;
       var bestScore = 0.55;
       for (final sub in subtitles) {
-        if (matched.containsKey(sub)) continue;
-        final score = _score(entry.node, sub);
+        if (matched.containsKey(sub.node)) continue;
+        final score = _score(entry.node, sub.node);
         if (score > bestScore) {
           bestScore = score;
-          bestSubtitle = sub;
+          bestSubtitle = sub.node;
         }
       }
       if (bestSubtitle != null) {
-        matched[bestSubtitle] = [
-          ...(matched[bestSubtitle] ?? const []),
-          entry,
-        ];
+        matched.putIfAbsent(bestSubtitle, () => []).add(entry);
+        pairedAudioKeys.add(entry.node.key);
       }
     }
 
-    // 组装：字幕 -> 多个音频（理论上 1:1）
+    // 组装：字幕 -> 音频
     final subtitleByAudioKey = <String, TrackNode>{};
     matched.forEach((subtitle, entries) {
-      if (subtitle == null) return;
       for (final entry in entries) {
         subtitleByAudioKey[entry.node.key] = subtitle;
       }
@@ -299,6 +298,65 @@ class TrackTreeParser {
       ));
     }
     return result;
+  }
+
+  /// 同一作品的音轨常常同时提供 mp3 / wav / flac 多个版本，
+  /// 直接全播会出现「每首放两遍」。这里按标题去重，只保留一个版本。
+  ///
+  /// [preferLossless] 为 true 时优先 flac/wav，否则优先体积更小的 mp3/m4a。
+  static List<PlayableTrack> dedupeVersions(
+    List<PlayableTrack> tracks, {
+    bool preferLossless = false,
+  }) {
+    if (tracks.length < 2) return tracks;
+    const losslessExtensions = ['.flac', '.wav'];
+    const compressedExtensions = ['.mp3', '.m4a', '.aac', '.ogg', '.opus'];
+
+    int priority(TrackNode node) {
+      final ext = '.${node.extension}';
+      final lossless = losslessExtensions.indexOf(ext);
+      final compressed = compressedExtensions.indexOf(ext);
+      if (preferLossless) {
+        if (lossless >= 0) return lossless;
+        if (compressed >= 0) return 10 + compressed;
+        return 20;
+      }
+      if (compressed >= 0) return compressed;
+      if (lossless >= 0) return 10 + lossless;
+      return 20;
+    }
+
+    final groups = <String, List<PlayableTrack>>{};
+    for (final track in tracks) {
+      final key = _normalizedStem(track.rawTitle);
+      groups.putIfAbsent(key.isEmpty ? track.key : key, () => []).add(track);
+    }
+    if (groups.length == tracks.length) return tracks;
+
+    final selected = <PlayableTrack>[];
+    for (final group in groups.values) {
+      group.sort((a, b) => priority(a.audio).compareTo(priority(b.audio)));
+      selected.add(group.first);
+    }
+    selected.sort((a, b) => _naturalCompare(a.rawTitle, b.rawTitle));
+    return [
+      for (var i = 0; i < selected.length; i++)
+        PlayableTrack(
+          work: selected[i].work,
+          audio: selected[i].audio,
+          subtitle: selected[i].subtitle,
+          groupPath: selected[i].groupPath,
+          index: i,
+        ),
+    ];
+  }
+
+  static bool _samePath(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   static bool _isSubtitleNode(TrackNode node) {
@@ -398,6 +456,13 @@ class TrackTreeParser {
 
 class _AudioEntry {
   const _AudioEntry(this.node, this.path);
+
+  final TrackNode node;
+  final List<String> path;
+}
+
+class _SubtitleEntry {
+  const _SubtitleEntry(this.node, this.path);
 
   final TrackNode node;
   final List<String> path;

@@ -1,0 +1,202 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/core/utils/format_utils.dart';
+import 'package:kikoe/core/utils/rj_utils.dart';
+
+void main() {
+  group('FormatUtils.duration', () {
+    test('分:秒 与 时:分:秒', () {
+      expect(FormatUtils.duration(const Duration(seconds: 413, milliseconds: 472)),
+          '06:53');
+      expect(FormatUtils.duration(const Duration(seconds: 90)), '01:30');
+      expect(FormatUtils.duration(const Duration(seconds: 3661)), '1:01:01');
+      expect(
+          FormatUtils.duration(const Duration(minutes: 59, seconds: 59)),
+          '59:59');
+    });
+
+    test('showHours=false 时折叠为超大分钟数', () {
+      expect(
+          FormatUtils.duration(const Duration(seconds: 3661), showHours: false),
+          '61:01');
+    });
+
+    test('负数与亚秒', () {
+      expect(FormatUtils.duration(const Duration(seconds: -5)), '00:00');
+      expect(
+          FormatUtils.duration(const Duration(milliseconds: 999)), '00:00');
+      expect(
+          FormatUtils.duration(const Duration(milliseconds: 1500)), '00:01');
+    });
+  });
+
+  group('FormatUtils.durationSeconds / durationShort', () {
+    test('durationSeconds 空值与格式化', () {
+      expect(FormatUtils.durationSeconds(null), '--:--');
+      expect(FormatUtils.durationSeconds(0), '--:--');
+      expect(FormatUtils.durationSeconds(-1), '--:--');
+      expect(FormatUtils.durationSeconds(413.472), '06:53');
+      expect(FormatUtils.durationSeconds(3661), '1:01:01');
+    });
+
+    test('durationShort', () {
+      expect(FormatUtils.durationShort(null), '');
+      expect(FormatUtils.durationShort(0), '');
+      expect(FormatUtils.durationShort(42), '42秒');
+      expect(FormatUtils.durationShort(90), '1分30秒');
+      expect(FormatUtils.durationShort(3720), '1小时2分');
+    });
+  });
+
+  group('FormatUtils.bytes / speed / remaining', () {
+    test('bytes 单位与精度', () {
+      expect(FormatUtils.bytes(null), '0 B');
+      expect(FormatUtils.bytes(0), '0 B');
+      expect(FormatUtils.bytes(500), '500 B');
+      expect(FormatUtils.bytes(1024), '1.00 KB');
+      expect(FormatUtils.bytes(1536), '1.50 KB');
+      expect(FormatUtils.bytes(10240), '10.0 KB');
+      expect(FormatUtils.bytes(1024 * 1024), '1.00 MB');
+      expect(FormatUtils.bytes(1536 * 1024), '1.50 MB');
+      expect(FormatUtils.bytes(1024 * 1024 * 1024), '1.00 GB');
+      expect(FormatUtils.bytes(-5), '0 B');
+    });
+
+    test('speed', () {
+      expect(FormatUtils.speed(0), '');
+      expect(FormatUtils.speed(-1), '');
+      expect(FormatUtils.speed(2048), '2.00 KB/s');
+    });
+
+    test('remaining', () {
+      expect(FormatUtils.remaining(Duration.zero), '即将完成');
+      expect(FormatUtils.remaining(const Duration(seconds: 65)), '1分钟5秒');
+      expect(FormatUtils.remaining(const Duration(seconds: 3700)), '1小时1分钟');
+      expect(FormatUtils.remaining(const Duration(seconds: 30)), '30秒');
+    });
+  });
+
+  group('FormatUtils 日期与数字', () {
+    test('parseDate / date', () {
+      expect(FormatUtils.parseDate(null), isNull);
+      expect(FormatUtils.parseDate(''), isNull);
+      expect(FormatUtils.parseDate('not-a-date'), isNull);
+      expect(FormatUtils.parseDate('2024-05-01'), DateTime(2024, 5, 1));
+      expect(FormatUtils.parseDate('2024-05-01T10:30:00Z'), isNotNull);
+      expect(FormatUtils.date('2024-05-01'), '2024-05-01');
+      expect(FormatUtils.date(null), '');
+      expect(FormatUtils.date('bad'), 'bad');
+      expect(FormatUtils.date('2024-05-01T10:30:00Z', pattern: 'yyyy/MM/dd'),
+          matches(RegExp(r'^\d{4}/\d{2}/\d{2}$')));
+    });
+
+    test('relative', () {
+      final now = DateTime.now();
+      final justNow = now.subtract(const Duration(seconds: 5)).toIso8601String();
+      expect(FormatUtils.relative(justNow), '刚刚');
+      final minutes =
+          now.subtract(const Duration(minutes: 5)).toIso8601String();
+      expect(FormatUtils.relative(minutes), '5 分钟前');
+      final hours = now.subtract(const Duration(hours: 3)).toIso8601String();
+      expect(FormatUtils.relative(hours), '3 小时前');
+      final days = now.subtract(const Duration(days: 2)).toIso8601String();
+      expect(FormatUtils.relative(days), '2 天前');
+      expect(FormatUtils.relative(null), '');
+      expect(FormatUtils.relative('bad'), 'bad');
+    });
+
+    test('count / rating / price', () {
+      expect(FormatUtils.count(null), '0');
+      expect(FormatUtils.count(999), '999');
+      expect(FormatUtils.count(12345), '1.2万');
+      expect(FormatUtils.rating(null), '--');
+      expect(FormatUtils.rating(0), '--');
+      expect(FormatUtils.rating(4.806), '4.81');
+      expect(FormatUtils.price(null), '免费');
+      expect(FormatUtils.price(0), '免费');
+      expect(FormatUtils.price(1234), '¥1,234');
+    });
+
+    test('percent / floorSeconds', () {
+      expect(FormatUtils.percent(0.456), 46);
+      expect(FormatUtils.percent(-1), 0);
+      expect(FormatUtils.percent(2), 100);
+      expect(FormatUtils.percentText(0.5), '50%');
+      expect(FormatUtils.floorSeconds(5.9), 5);
+      expect(FormatUtils.floorSeconds(-3), 0);
+    });
+  });
+
+  group('RjUtils', () {
+    test('extract', () {
+      expect(RjUtils.extract(null), isNull);
+      expect(RjUtils.extract(''), isNull);
+      expect(RjUtils.extract('没有编号'), isNull);
+      expect(RjUtils.extract('RJ01707990 复仇'), 'RJ01707990');
+      expect(RjUtils.extract('【rj01707990】'), 'RJ01707990');
+      expect(RjUtils.extract('BJ123456 作品'), 'BJ123456');
+      expect(RjUtils.extract('VJ1234567'), 'VJ1234567');
+      expect(RjUtils.extract('RE123456'), 'RE123456');
+    });
+
+    test('isWorkCode', () {
+      expect(RjUtils.isWorkCode(null), isFalse);
+      expect(RjUtils.isWorkCode(''), isFalse);
+      expect(RjUtils.isWorkCode('RJ01707990'), isTrue);
+      expect(RjUtils.isWorkCode('  RJ01707990  '), isTrue);
+      expect(RjUtils.isWorkCode('rj01707990'), isTrue);
+      expect(RjUtils.isWorkCode('RJ12345'), isFalse, reason: '至少 6 位数字');
+      expect(RjUtils.isWorkCode('RJ017079901'), isFalse, reason: '最多 8 位数字');
+      expect(RjUtils.isWorkCode('XX01707990'), isFalse);
+      expect(RjUtils.isWorkCode('RJ0170799A'), isFalse);
+    });
+
+    test('codeToId / idToCode', () {
+      expect(RjUtils.codeToId(null), isNull);
+      expect(RjUtils.codeToId('没有数字'), isNull);
+      expect(RjUtils.codeToId('RJ01707990'), 1707990);
+      expect(RjUtils.idToCode(1707990), 'RJ01707990');
+      expect(RjUtils.idToCode(123456), 'RJ00123456');
+      expect(RjUtils.idToCode(1707990, prefix: 'BJ'), 'BJ01707990');
+      expect(RjUtils.idToCode(123456789), 'RJ123456789');
+    });
+
+    test('normalize', () {
+      expect(RjUtils.normalize(' rj 0170 7990 '), 'RJ01707990');
+      expect(RjUtils.normalize('bj123456'), 'BJ123456');
+    });
+  });
+
+  group('常量与枚举', () {
+    test('ServerKind.detect', () {
+      expect(ServerKind.detect('https://api.asmr.one'), ServerKind.asmrOne);
+      expect(ServerKind.detect('https://api.ASMR.one'), ServerKind.asmrOne);
+      expect(ServerKind.detect('https://api.asmr-200.com'), ServerKind.asmrOne);
+      expect(ServerKind.detect('http://192.168.1.5:8888'), ServerKind.kikoeru);
+      expect(ServerKind.detect('https://kikoeru.example.com'),
+          ServerKind.kikoeru);
+    });
+
+    test('WorkOrder / SortDirection / CoverSize / AudioQuality', () {
+      expect(WorkOrder.release.value, 'release');
+      expect(WorkOrder.release.label, '发售日期');
+      expect(WorkOrder.dlCount.value, 'dl_count');
+      expect(WorkOrder.rate.value, 'rate_average_2dp');
+      expect(WorkOrder.values.length, 6);
+      expect(SortDirection.desc.value, 'desc');
+      expect(SortDirection.asc.label, '升序');
+      expect(CoverSize.thumbnail.queryValue, '240x240');
+      expect(CoverSize.sam.queryValue, 'sam');
+      expect(AudioQuality.lossless.value, 'high');
+      expect(AudioQuality.compressed.value, 'low');
+    });
+
+    test('默认配置', () {
+      expect(ApiDefaults.defaultBaseUrl, 'https://api.asmr.one');
+      expect(ApiDefaults.pageSize, 24);
+      expect(ApiDefaults.guestName, 'guest');
+      expect(AppInfo.appName, 'Kikoe');
+      expect(AppInfo.version, '1.0.0');
+    });
+  });
+}

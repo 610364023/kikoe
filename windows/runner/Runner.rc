@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.kikoe" "\0"
-            VALUE "FileDescription", "kikoe" "\0"
+            VALUE "FileDescription", "Kikoe" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "kikoe" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.kikoe. All rights reserved." "\0"
             VALUE "OriginalFilename", "kikoe.exe" "\0"
-            VALUE "ProductName", "kikoe" "\0"
+            VALUE "ProductName", "Kikoe" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

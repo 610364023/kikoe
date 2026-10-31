@@ -32,16 +32,9 @@ class PlaylistCover extends StatelessWidget {
         ),
       );
     } else if (works.length == 1) {
-      child = WorkCoverThumb(
-        work: works.first,
-        width: size,
-        height: size,
-      );
+      child = WorkCoverThumb(work: works.first, width: size, height: size);
     } else if (works.length == 2) {
-      child = _twoRows(
-        context,
-        [works[0], works[1]],
-      );
+      child = _twoRows(context, [works[0], works[1]]);
     } else {
       child = _fourCells(context, works.take(4).toList(growable: false));
     }
@@ -73,9 +66,12 @@ class PlaylistCover extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: _cell(context, works.isNotEmpty ? works[0] : null)),
               Expanded(
-                  child: _cell(context, works.length > 1 ? works[1] : null)),
+                child: _cell(context, works.isNotEmpty ? works[0] : null),
+              ),
+              Expanded(
+                child: _cell(context, works.length > 1 ? works[1] : null),
+              ),
             ],
           ),
         ),
@@ -84,9 +80,11 @@ class PlaylistCover extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                  child: _cell(context, works.length > 2 ? works[2] : null)),
+                child: _cell(context, works.length > 2 ? works[2] : null),
+              ),
               Expanded(
-                  child: _cell(context, works.length > 3 ? works[3] : null)),
+                child: _cell(context, works.length > 3 ? works[3] : null),
+              ),
             ],
           ),
         ),

@@ -98,6 +98,27 @@ enum AudioQuality {
   final String value;
 }
 
+/// 作品集展示布局。
+enum WorkLayout {
+  /// 卡片流（网格）。
+  card('card', '卡片流'),
+
+  /// 列表（单列）。
+  list('list', '列表');
+
+  const WorkLayout(this.value, this.label);
+
+  final String value;
+  final String label;
+
+  static WorkLayout fromValue(String? raw) {
+    for (final layout in WorkLayout.values) {
+      if (layout.value == raw || layout.name == raw) return layout;
+    }
+    return WorkLayout.card;
+  }
+}
+
 /// 内置路径 / 存储键。
 class StorageKeys {
   StorageKeys._();

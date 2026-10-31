@@ -71,7 +71,13 @@ class AuthState extends ChangeNotifier {
 
   Future<bool> _validateSession(AuthSession session) async {
     try {
-      return await _api.validateToken();
+      final valid = await _api.validateToken();
+      if (!valid) {
+        // validateToken 在 401 时返回 false（不抛异常），必须清掉残留会话
+        _session = null;
+        _api.setToken(null);
+      }
+      return valid;
     } on ApiException catch (e) {
       if (e.isAuthorization) {
         _session = null;

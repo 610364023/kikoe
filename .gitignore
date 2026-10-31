@@ -55,3 +55,7 @@ docs/asmrone_index.html
 /ios/Pods/
 /ios/.symlinks/
 
+
+# 预构建产物
+/dist/
+

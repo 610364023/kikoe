@@ -9,6 +9,9 @@ import '../../core/constants.dart';
 import '../../data/models/work.dart';
 
 /// 作品封面：统一占位、模糊隐私模式、缓存与错误处理。
+///
+/// 作品封面原始比例为 4:3（ASMR One 提供的 main/sam 尺寸），
+/// 展示时请配合 `AspectRatio(aspectRatio: 4 / 3)` 使用以保持比例。
 class CoverImage extends StatelessWidget {
   const CoverImage({
     super.key,
@@ -19,6 +22,7 @@ class CoverImage extends StatelessWidget {
     this.fit = BoxFit.cover,
     this.showNsfwBadge = false,
     this.forceNoBlur = false,
+    this.size = CoverSize.thumbnail,
   });
 
   final Work work;
@@ -28,14 +32,17 @@ class CoverImage extends StatelessWidget {
   final BoxFit fit;
   final bool showNsfwBadge;
   final bool forceNoBlur;
+  final CoverSize size;
+
+  /// 作品封面比例（宽 : 高）。
+  static const double aspectRatio = 4 / 3;
 
   @override
   Widget build(BuildContext context) {
     final services = context.read<AppServices>();
-    final blur = !forceNoBlur &&
-        work.nsfw &&
-        services.settings.blurNsfwCovers;
-    final url = services.api.coverUrl(work, size: CoverSize.thumbnail);
+    final blur =
+        !forceNoBlur && work.nsfw && services.settings.blurNsfwCovers;
+    final url = services.api.coverUrl(work, size: size);
     final theme = Theme.of(context);
     final placeholderColor = theme.colorScheme.surfaceContainerHighest;
 

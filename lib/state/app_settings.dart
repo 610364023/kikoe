@@ -120,7 +120,7 @@ class AppSettings extends ChangeNotifier {
       seedColorValue == null ? null : Color(seedColorValue!);
 
   /// 隐私模式：模糊成人作品封面（默认开启，避免尴尬）。
-  bool get blurNsfwCovers => _values['blurNsfw'] != false;
+  bool get blurNsfwCovers => _values['blurNsfw'] == true;
 
   set blurNsfwCovers(bool value) {
     _values['blurNsfw'] = value;
@@ -131,6 +131,16 @@ class AppSettings extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // 浏览 / 列表
   // ---------------------------------------------------------------------------
+
+  /// 作品集展示布局：卡片流 / 列表。
+  WorkLayout get workLayout =>
+      WorkLayout.fromValue(_values['workLayout']?.toString());
+
+  set workLayout(WorkLayout value) {
+    _values['workLayout'] = value.value;
+    _scheduleSave();
+    notifyListeners();
+  }
 
   int get pageSize => extra<int>('pageSize', ApiDefaults.pageSize);
 
@@ -182,7 +192,8 @@ class AppSettings extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   /// 优先使用压缩音质（节省流量）。
-  bool get preferLowQuality => _values['preferLowQuality'] == true;
+  /// 默认使用压缩音质（节省流量；可在设置中切换为原声）。
+  bool get preferLowQuality => _values['preferLowQuality'] != false;
 
   set preferLowQuality(bool value) {
     _values['preferLowQuality'] = value;
@@ -394,4 +405,7 @@ class AppSettings extends ChangeNotifier {
     super.dispose();
   }
 }
+
+
+
 

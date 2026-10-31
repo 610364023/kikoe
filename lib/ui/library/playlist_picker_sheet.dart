@@ -17,44 +17,75 @@ Future<String?> showPlaylistNameDialog(
   String hint = '给歌单起个名字',
   String? initialName,
 }) async {
-  final controller = TextEditingController(text: initialName ?? '');
   final result = await showDialog<String>(
     context: context,
-    builder: (dialogContext) {
-      return AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 40,
-          textInputAction: TextInputAction.done,
-          decoration: InputDecoration(hintText: hint),
-          onSubmitted: (value) {
-            final text = value.trim();
-            if (text.isEmpty) return;
-            Navigator.of(dialogContext).pop(text);
-          },
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isEmpty) return;
-              Navigator.of(dialogContext).pop(text);
-            },
-            child: Text(confirmLabel),
-          ),
-        ],
-      );
-    },
+    builder: (_) => _PlaylistNameDialog(
+      title: title,
+      confirmLabel: confirmLabel,
+      hint: hint,
+      initialName: initialName,
+    ),
   );
-  controller.dispose();
   final text = result?.trim() ?? '';
   return text.isEmpty ? null : text;
+}
+
+/// 输入框控制器由对话框自身持有，随路由一起释放（避免弹窗退场动画期间被提前 dispose）。
+class _PlaylistNameDialog extends StatefulWidget {
+  const _PlaylistNameDialog({
+    required this.title,
+    required this.confirmLabel,
+    required this.hint,
+    this.initialName,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String hint;
+  final String? initialName;
+
+  @override
+  State<_PlaylistNameDialog> createState() => _PlaylistNameDialogState();
+}
+
+class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName ?? '',
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return;
+    Navigator.of(context).pop(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 40,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(hintText: widget.hint),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
+      ],
+    );
+  }
 }
 
 /// 打开「添加到歌单」底部面板，供作品详情页与收藏页复用。
@@ -136,11 +167,14 @@ class _AddToPlaylistSheet extends StatelessWidget {
                       itemCount: playlists.length,
                       itemBuilder: (context, index) {
                         final playlist = playlists[index];
-                        final contains =
-                            collection.isInPlaylist(playlist.id, work.id);
+                        final contains = collection.isInPlaylist(
+                          playlist.id,
+                          work.id,
+                        );
                         return ListTile(
-                          contentPadding:
-                              const EdgeInsets.symmetric(horizontal: 20),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                          ),
                           leading: PlaylistCover(
                             playlist: playlist,
                             size: 44,
@@ -165,19 +199,16 @@ class _AddToPlaylistSheet extends StatelessWidget {
                                 ),
                           onTap: contains
                               ? () => showSnack(
-                                    context,
-                                    '已在歌单「${playlist.name}」中',
-                                  )
+                                  context,
+                                  '已在歌单「${playlist.name}」中',
+                                )
                               : () async {
                                   await collection.addToPlaylist(
                                     playlist.id,
                                     work,
                                   );
                                   if (!context.mounted) return;
-                                  showSnack(
-                                    context,
-                                    '已添加到「${playlist.name}」',
-                                  );
+                                  showSnack(context, '已添加到「${playlist.name}」');
                                 },
                         );
                       },

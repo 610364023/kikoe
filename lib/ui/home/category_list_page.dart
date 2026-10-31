@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../app_services.dart';
 import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
+import '../../state/app_settings.dart';
 import '../../state/work_list_controller.dart';
 import '../common/states.dart';
 import '../common/work_grid.dart';
@@ -78,12 +79,12 @@ class _CategoryListPageState extends State<CategoryListPage> {
       _updateQuery(_query.copyWith(order: order));
 
   void _toggleDirection() => _updateQuery(
-        _query.copyWith(
-          sort: _query.sort == SortDirection.desc
-              ? SortDirection.asc
-              : SortDirection.desc,
-        ),
-      );
+    _query.copyWith(
+      sort: _query.sort == SortDirection.desc
+          ? SortDirection.asc
+          : SortDirection.desc,
+    ),
+  );
 
   void _toggleSubtitles() =>
       _updateQuery(_query.copyWith(subtitleOnly: !_query.subtitleOnly));
@@ -95,8 +96,19 @@ class _CategoryListPageState extends State<CategoryListPage> {
 
   @override
   Widget build(BuildContext context) {
+    final layout = context.select<AppSettings, WorkLayout>(
+      (settings) => settings.workLayout,
+    );
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(
+        title: Text(widget.title),
+        actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: AppSpacing.sm),
+            child: WorkLayoutToggle(),
+          ),
+        ],
+      ),
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {
@@ -107,7 +119,7 @@ class _CategoryListPageState extends State<CategoryListPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(child: _buildFilterBar(context)),
-                ..._buildContent(context),
+                ..._buildContent(context, layout),
               ],
             ),
           );
@@ -183,10 +195,10 @@ class _CategoryListPageState extends State<CategoryListPage> {
     );
   }
 
-  List<Widget> _buildContent(BuildContext context) {
+  List<Widget> _buildContent(BuildContext context, WorkLayout layout) {
     final works = _controller.works;
     if (works.isEmpty && _controller.isLoading) {
-      return const [_CategoryGridSkeleton()];
+      return [_CategoryGridSkeleton(layout: layout)];
     }
     if (works.isEmpty && _controller.error != null) {
       return [
@@ -220,6 +232,7 @@ class _CategoryListPageState extends State<CategoryListPage> {
         loadingMore: _controller.isLoadingMore,
         hasMore: _controller.hasMore,
         onLoadMore: _controller.loadMore,
+        layout: layout,
       ),
       if (works.isNotEmpty && !_controller.hasMore)
         SliverToBoxAdapter(
@@ -229,8 +242,8 @@ class _CategoryListPageState extends State<CategoryListPage> {
               child: Text(
                 '已经到底啦',
                 style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           ),
@@ -239,22 +252,74 @@ class _CategoryListPageState extends State<CategoryListPage> {
   }
 }
 
-/// 分类页首屏骨架网格。
+/// 分类页首屏骨架（随卡片流 / 列表布局变化）。
 class _CategoryGridSkeleton extends StatelessWidget {
-  const _CategoryGridSkeleton();
+  const _CategoryGridSkeleton({required this.layout});
+
+  final WorkLayout layout;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final base = theme.colorScheme.surfaceContainerHighest.withValues(
-      alpha: 0.55,
-    );
+    final scheme = theme.colorScheme;
+    final base = scheme.surfaceContainerHighest.withValues(alpha: 0.55);
+    if (layout == WorkLayout.list) {
+      return SliverList(
+        delegate: SliverChildBuilderDelegate(
+          (context, index) => Container(
+            height: WorkSliverGrid.listTileHeight(context) - 16,
+            margin: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.pagePadding,
+              vertical: AppSpacing.xs,
+            ),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 104,
+                  child: AspectRatio(
+                    aspectRatio: 4 / 3,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: base,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _skeletonBar(base, 12),
+                      const SizedBox(height: 8),
+                      _skeletonBar(base, 12, widthFactor: 0.7),
+                      const SizedBox(height: 10),
+                      _skeletonBar(base, 10, widthFactor: 0.45),
+                      const SizedBox(height: 8),
+                      _skeletonBar(base, 10, widthFactor: 0.6),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          childCount: 6,
+        ),
+      );
+    }
+
     final width = MediaQuery.sizeOf(context).width;
     final columns = WorkSliverGrid.columnsFor(width);
     final spacing = width >= 700 ? 16.0 : 12.0;
     const padding = AppSpacing.pagePadding;
-    final itemWidth =
-        (width - padding * 2 - (columns - 1) * spacing) / columns;
+    final itemWidth = (width - padding * 2 - (columns - 1) * spacing) / columns;
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(padding, 0, padding, padding),
       sliver: SliverGrid(
@@ -262,42 +327,53 @@ class _CategoryGridSkeleton extends StatelessWidget {
           crossAxisCount: columns,
           mainAxisSpacing: 16,
           crossAxisSpacing: spacing,
-          mainAxisExtent: itemWidth + 74,
+          mainAxisExtent:
+              itemWidth * (3 / 4) + WorkSliverGrid.cardTextHeight(context),
         ),
         delegate: SliverChildBuilderDelegate(
-          (context, index) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              AspectRatio(
-                aspectRatio: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: base,
-                    borderRadius: BorderRadius.circular(14),
+          (context, index) => Card(
+            clipBehavior: Clip.antiAlias,
+            color: scheme.surfaceContainerLow,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                AspectRatio(
+                  aspectRatio: 4 / 3,
+                  child: DecoratedBox(decoration: BoxDecoration(color: base)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _skeletonBar(base, 12),
+                      const SizedBox(height: 6),
+                      _skeletonBar(base, 12, widthFactor: 0.7),
+                      const SizedBox(height: 8),
+                      _skeletonBar(base, 10, widthFactor: 0.45),
+                      const SizedBox(height: 6),
+                      _skeletonBar(base, 10, widthFactor: 0.75),
+                    ],
                   ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Container(
-                height: 12,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: base,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Container(
-                height: 10,
-                width: itemWidth * 0.55,
-                decoration: BoxDecoration(
-                  color: base,
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           childCount: columns * 3,
+        ),
+      ),
+    );
+  }
+
+  Widget _skeletonBar(Color color, double height, {double widthFactor = 1}) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
         ),
       ),
     );

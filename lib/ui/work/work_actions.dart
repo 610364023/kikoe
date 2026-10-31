@@ -28,8 +28,7 @@ Future<void> playWork(
     return;
   }
   final playback = context.read<PlaybackController>();
-  final startIndex =
-      shuffle ? math.Random().nextInt(tracks.length) : 0;
+  final startIndex = shuffle ? math.Random().nextInt(tracks.length) : 0;
   try {
     await playback.playWork(
       work,
@@ -44,9 +43,7 @@ Future<void> playWork(
   if (!context.mounted) return;
   showSnack(
     context,
-    shuffle
-        ? '随机播放：${tracks[startIndex].title}'
-        : '开始播放《${work.title}》',
+    shuffle ? '随机播放：${tracks[startIndex].title}' : '开始播放《${work.title}》',
   );
 }
 
