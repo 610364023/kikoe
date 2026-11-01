@@ -9,7 +9,6 @@ import '../../core/utils/subtitle_parser.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/playback/playback_controller.dart';
 import '../translation/translation_scope.dart';
-import 'player_common.dart';
 
 /// 歌词模式主区域：左对齐、当前行高亮、自动滚动跟随。
 ///
@@ -81,7 +80,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       Scrollable.ensureVisible(
         itemContext,
         alignment: 0.45,
-        duration: const Duration(milliseconds: 240),
+        duration: const Duration(milliseconds: 320),
         curve: Curves.easeOutCubic,
       );
       return;
@@ -106,8 +105,21 @@ class _FullLyricsViewState extends State<FullLyricsView> {
         return;
       }
     }
-    _scrollController.jumpTo(next);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _performFollow(index));
+    // 懒加载扫描也用动画滚动（不瞬跳）；动画结束后继续重试直到目标行构建完成。
+    unawaited(
+      _scrollController
+          .animateTo(
+            next,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            if (!mounted) return;
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _performFollow(index),
+            );
+          }),
+    );
   }
 
   void _enableFollow() {
@@ -190,37 +202,30 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (hasLyric) _buildSourceChip(context, controller),
           Expanded(
             child: Stack(
               children: [
                 if (!hasLyric)
                   _buildEmpty(context)
                 else if (lyric.isSynced)
-                  _buildSynced(context, controller, lyric)
+                  _withEdgeFade(_buildSynced(context, controller, lyric))
                 else
-                  _buildPlain(context, controller, lyric),
+                  _withEdgeFade(_buildPlain(context, controller, lyric)),
                 if (!_following)
                   Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 4,
-                    child: Center(
-                      child: TextButton(
+                    right: 12,
+                    bottom: 8,
+                    child: Material(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      shape: const CircleBorder(),
+                      child: IconButton(
                         key: const Key('lyrics-follow-button'),
+                        tooltip: '回到跟随滚动',
                         onPressed: _enableFollow,
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white.withValues(alpha: 0.34),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3,
-                          ),
-                        ),
-                        child: const Text(
-                          '回到跟随滚动',
-                          style: TextStyle(fontSize: 11),
+                        icon: Icon(
+                          Icons.vertical_align_center_rounded,
+                          size: 20,
+                          color: Colors.white.withValues(alpha: 0.72),
                         ),
                       ),
                     ),
@@ -233,28 +238,23 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     );
   }
 
-  Widget _buildSourceChip(BuildContext context, PlaybackController controller) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 8, top: 2, bottom: 4),
-      child: Row(
-        children: [
-          Container(
-            key: const Key('lyrics-source'),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              lyricSourceLabel(controller.lyricSource),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: Colors.white54,
-              ),
-            ),
-          ),
+  /// 顶部/底部边缘渐隐，滚动时歌词从渐变中淡入淡出。
+  Widget _withEdgeFade(Widget child) {
+    return ShaderMask(
+      key: const Key('lyrics-edge-fade'),
+      shaderCallback: (rect) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.transparent,
+          Colors.white,
+          Colors.white,
+          Colors.transparent,
         ],
-      ),
+        stops: [0.0, 0.055, 0.945, 1.0],
+      ).createShader(rect),
+      blendMode: BlendMode.dstIn,
+      child: child,
     );
   }
 
@@ -329,11 +329,27 @@ class _FullLyricsViewState extends State<FullLyricsView> {
           : null,
     );
 
-    final text = Text(
-      cue.text,
-      textAlign: TextAlign.left,
-      softWrap: true,
-      style: textStyle,
+    final translationStyle = textStyle.copyWith(
+      fontSize: (textStyle.fontSize ?? 18) - 5.5,
+      color: Colors.white.withValues(alpha: 0.42),
+      fontWeight: FontWeight.w400,
+      height: 1.32,
+      shadows: null,
+    );
+
+    // 当前行切换：颜色/字重/缩放使用隐式动画平滑过渡，避免生硬跳变。
+    final text = AnimatedScale(
+      scale: active ? 1.0 : 0.965,
+      alignment: Alignment.centerLeft,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+      child: AnimatedDefaultTextStyle(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        style: textStyle,
+        textAlign: TextAlign.left,
+        child: Text(cue.text, textAlign: TextAlign.left, softWrap: true),
+      ),
     );
     final translation = _translationFor(cue.text);
     final lineContent = translation == null
@@ -345,16 +361,15 @@ class _FullLyricsViewState extends State<FullLyricsView> {
               text,
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  translation,
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 280),
+                  curve: Curves.easeOutCubic,
+                  style: translationStyle,
                   textAlign: TextAlign.left,
-                  softWrap: true,
-                  style: textStyle.copyWith(
-                    fontSize: (textStyle.fontSize ?? 18) - 5.5,
-                    color: Colors.white.withValues(alpha: 0.42),
-                    fontWeight: FontWeight.w400,
-                    height: 1.32,
-                    shadows: null,
+                  child: Text(
+                    translation,
+                    textAlign: TextAlign.left,
+                    softWrap: true,
                   ),
                 ),
               ),
@@ -478,6 +493,8 @@ class _SmoothLineProgressState extends State<_SmoothLineProgress>
   final Stopwatch _watch = Stopwatch();
   Duration _anchorPosition = Duration.zero;
   Duration? _cueStart;
+  Duration _lastRawPosition = Duration.zero;
+  bool _buffering = false;
 
   @override
   void initState() {
@@ -497,27 +514,70 @@ class _SmoothLineProgressState extends State<_SmoothLineProgress>
     if (mounted) setState(() {});
   }
 
+  void _startTicker() {
+    if (!_ticker.isActive) _ticker.start();
+  }
+
+  void _stopTicker() {
+    if (_ticker.isActive) _ticker.stop();
+  }
+
   /// 把本地平滑时钟与播放器位置对齐（切行/暂停/拖动进度时强制对齐）。
+  ///
+  /// 缓冲（isBuffering/isLoading）或位置回退/大跳变时冻结进度，避免进度条
+  /// 随播放器位置回调来回跳动；缓冲结束后再重新锚定到真实位置。
   void _resync({bool force = false}) {
     final controller = widget.controller;
     final position = controller.position;
     final playing = controller.isPlaying;
+    final buffering = controller.isBuffering || controller.isLoading;
     final cueChanged = _cueStart != widget.cue.start;
     if (cueChanged) _cueStart = widget.cue.start;
 
-    if (force || cueChanged || !playing) {
-      _anchorPosition = position;
-      _watch.reset();
-      if (playing) _watch.start();
-      if (playing) {
-        if (!_ticker.isActive) _ticker.start();
-      } else {
-        if (_ticker.isActive) _ticker.stop();
+    final predicted = _anchorPosition + _watch.elapsed;
+    final regressed = position < _lastRawPosition;
+    final jumped =
+        (position - predicted).abs() > const Duration(milliseconds: 1200);
+    _lastRawPosition = position;
+
+    if (buffering) {
+      // 冻结：不推进本地时钟，也不跟随抖动的 position。
+      _buffering = true;
+      _watch.stop();
+      _stopTicker();
+      if (force || cueChanged) {
+        _anchorPosition = position;
+        _watch.reset();
       }
       return;
     }
 
-    final predicted = _anchorPosition + _watch.elapsed;
+    if (_buffering) {
+      // 缓冲结束：以真实位置重新锚定，进度条从当前位置继续。
+      _buffering = false;
+      _anchorPosition = position;
+      _watch.reset();
+      if (playing) {
+        _watch.start();
+        _startTicker();
+      } else {
+        _stopTicker();
+      }
+      return;
+    }
+
+    if (force || cueChanged || !playing || regressed || jumped) {
+      _anchorPosition = position;
+      _watch.reset();
+      if (playing) {
+        _watch.start();
+        _startTicker();
+      } else {
+        _stopTicker();
+      }
+      return;
+    }
+
     final drift = (position - predicted).abs();
     if (drift > const Duration(milliseconds: 400)) {
       // 位置跳变（seek / 播放速率变化）：重新锚定，避免进度条漂移。
@@ -526,7 +586,7 @@ class _SmoothLineProgressState extends State<_SmoothLineProgress>
         ..reset()
         ..start();
     }
-    if (!_ticker.isActive) _ticker.start();
+    if (playing) _startTicker();
   }
 
   double _progress() {

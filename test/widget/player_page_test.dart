@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/playback_marker.dart';
 import 'package:kikoe/state/playback/playback_controller.dart' show LyricSource;
+import 'package:kikoe/ui/asr/asr_sheet.dart';
 import 'package:kikoe/ui/player/player_page.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
@@ -109,12 +110,20 @@ void main() {
     expect(find.textContaining('CV：'), findsNothing);
     expect(find.byKey(const Key('player-share')), findsNothing);
     expect(find.textContaining('【'), findsNothing);
+    // 第五轮：标题区三行（曲目名 / 作品名 / 路径）各自独立。
+    expect(find.byKey(const Key('player-track-title')), findsOneWidget);
+    expect(find.byKey(const Key('player-work-title')), findsOneWidget);
+    expect(find.byKey(const Key('player-path')), findsOneWidget);
+    expect(find.textContaining('雨夜咖啡馆 · mp3'), findsNothing);
 
     for (final key in [
       'player-back',
       'player-more',
       'player-cover',
       'player-cover-box',
+      'player-track-title',
+      'player-work-title',
+      'player-path',
       'player-lyrics-preview-area',
       'player-lyrics-preview',
       'player-bottom-controls',
@@ -150,7 +159,7 @@ void main() {
     ]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
-      await tester.pumpWidget(harness.app(const PlayerPage()));
+      await tester.pumpWidget(harness.app(PlayerPage(key: ValueKey(size))));
       await pumpFrames(tester, count: 8);
       await settleRealAsync(tester, ms: 40);
       await pumpFrames(tester, count: 4);
@@ -164,9 +173,6 @@ void main() {
       expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
       expect(find.byType(ListView), findsOneWidget);
       expect(find.byKey(const Key('player-cover')), findsNothing);
-      await tester.tap(find.byKey(const Key('lyrics-back-to-cover')));
-      await pumpFrames(tester, count: 6);
-      expect(find.byKey(const Key('player-cover')), findsOneWidget);
     }
     addTearDown(() {
       tester.view.resetPhysicalSize();
@@ -290,7 +296,7 @@ void main() {
     expect(find.byType(WorkDetailPage), findsOneWidget);
   });
 
-  testWidgets('次级行「字幕」按钮：选择字幕面板（无生成 ASR 入口）', (tester) async {
+  testWidgets('次级行「字幕」按钮：选择字幕面板（含生成 ASR 入口）', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
     await openLyricSourceSheet(tester);
@@ -300,9 +306,8 @@ void main() {
     expect(find.byKey(const Key('lyric-source-asr')), findsOneWidget);
     expect(find.byKey(const Key('lyric-source-none')), findsOneWidget);
     expect(find.byKey(const Key('lyric-source-close')), findsOneWidget);
-    // 本轮删除所有生成 ASR 入口。
-    expect(find.byKey(const Key('lyric-source-generate')), findsNothing);
-    expect(find.textContaining('生成 ASR'), findsNothing);
+    // 第五轮：菜单底部新增「生成 ASR 歌词」tile。
+    expect(find.byKey(const Key('lyric-source-generate-asr')), findsOneWidget);
 
     final subtitleTile = tester.widget<ListTile>(
       find.byKey(const Key('lyric-source-subtitle')),
@@ -318,6 +323,23 @@ void main() {
     // 关闭字幕后封面模式不再渲染歌词预览区。
     expect(find.byKey(const Key('player-lyrics-preview-area')), findsNothing);
     expect(find.byKey(const Key('player-lyrics-preview')), findsNothing);
+  });
+
+  testWidgets('选择字幕 →「生成 ASR 歌词」打开 ASR 面板', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+    await openLyricSourceSheet(tester);
+
+    await tester.tap(find.byKey(const Key('lyric-source-generate-asr')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+    expect(find.byType(AsrSheet), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AsrSheet), findsNothing);
   });
 
   testWidgets('A-B 单击三态循环，并在进度条显示 A/B 标记', (tester) async {
@@ -352,12 +374,12 @@ void main() {
 
     await tester.longPress(find.byKey(const Key('player-ab-loop')));
     await settleDialog(tester);
-    expect(find.text('播放标记'), findsOneWidget);
-    expect(find.text('暂无播放标记'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('marker-manager-close')));
+    expect(find.byKey(const Key('marker-panel')), findsOneWidget);
+    expect(find.textContaining('暂无播放标记'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('marker-panel-close')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('播放标记'), findsNothing);
+    expect(find.byKey(const Key('marker-panel')), findsNothing);
 
     await tester.tap(find.byKey(const Key('player-ab-loop')));
     await tester.pump();
@@ -404,9 +426,10 @@ void main() {
 
     await enterLyricsMode(tester);
     expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
-    expect(find.byKey(const Key('lyrics-source')), findsOneWidget);
-    expect(find.byKey(const Key('lyrics-back-to-cover')), findsOneWidget);
+    // 第六轮：歌词页顶栏仅保留 lyrics-close，取消来源 chip / 回封面按钮。
     expect(find.byKey(const Key('lyrics-close')), findsOneWidget);
+    expect(find.byKey(const Key('lyrics-source')), findsNothing);
+    expect(find.byKey(const Key('lyrics-back-to-cover')), findsNothing);
     expect(find.byType(ListView), findsOneWidget);
     expect(find.byKey(const ValueKey('lyrics-line-0')), findsOneWidget);
     expect(find.byKey(const Key('player-cover')), findsNothing);
@@ -420,11 +443,6 @@ void main() {
       harness.playback.calls.any((c) => c.startsWith('seek:')),
       isTrue,
     );
-
-    await tester.tap(find.byKey(const Key('lyrics-back-to-cover')));
-    await pumpFrames(tester, count: 8);
-    expect(find.byKey(const Key('lyrics-fullscreen')), findsNothing);
-    expect(find.byKey(const Key('player-cover')), findsOneWidget);
   });
 
   testWidgets('歌词模式 lyrics-close 直接退出播放页', (tester) async {
@@ -549,15 +567,24 @@ void main() {
     );
   });
 
-  testWidgets('播放队列面板显示队列曲目', (tester) async {
+  testWidgets('沉浸式播放列表显示队列曲目并可关闭', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
 
     await tester.tap(find.byKey(const Key('player-queue')));
     await pumpFrames(tester, count: 6);
-    expect(find.text('播放队列'), findsWidgets);
+    expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
+    expect(find.text('播放列表'), findsWidgets);
+    expect(find.textContaining('当前播放队列 · 3 首'), findsOneWidget);
     expect(find.text('Track2 第2轨'), findsWidgets);
     expect(find.text('Track3 第3轨'), findsWidgets);
+    expect(find.byKey(const Key('player-queue-item-1')), findsOneWidget);
+    expect(find.byKey(const Key('player-queue-close')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('player-queue-close')));
+    await pumpFrames(tester, count: 6);
+    expect(find.byKey(const Key('player-queue-list')), findsNothing);
+    expect(find.byKey(const Key('player-cover')), findsOneWidget);
   });
 
   testWidgets('收藏按钮切换收藏状态', (tester) async {

@@ -199,33 +199,8 @@ class _DetailTitleState extends State<_DetailTitle> {
           onTap: canToggle
               ? () => setState(() => _showOriginal = !_showOriginal)
               : null,
-          child: Text(
-            display,
-            softWrap: true,
-            style: style,
-          ),
+          child: Text(display, softWrap: true, style: style),
         ),
-        if (canToggle) ...[
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              Icon(
-                Icons.translate_rounded,
-                size: 13,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  '点击标题切换语言',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -298,7 +273,6 @@ class WorkDetailInfoSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final editions = showLanguageEditions
         ? _collectEditions(work)
         : const <_EditionEntry>[];
@@ -309,31 +283,13 @@ class WorkDetailInfoSection extends StatelessWidget {
         children: [
           _RatingSalesRow(work: work),
           const SizedBox(height: 10),
-          WorkMetaPills(work: work),
-          if (work.displayCircle.isNotEmpty || work.vas.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            WorkRelationPills(work: work),
-          ],
-          if (editions.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final edition in editions)
-                  ActionChip(
-                    avatar: Icon(
-                      Icons.translate_rounded,
-                      size: 16,
-                      color: theme.colorScheme.primary,
-                    ),
-                    label: Text(edition.label),
-                    onPressed: () =>
-                        onEditionTap(edition.workno, edition.label),
-                  ),
-              ],
-            ),
-          ],
+          WorkMetaPills(
+            work: work,
+            multilingualLabel: editions.isEmpty ? null : '多语言',
+            onMultilingualTap: editions.isEmpty
+                ? null
+                : () => _showMultilingualSheet(context, editions, onEditionTap),
+          ),
           const SizedBox(height: 14),
           _ActionArea(work: work, tracks: tracks),
           _ContinueCard(work: work, tracks: tracks),
@@ -341,6 +297,45 @@ class WorkDetailInfoSection extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 打开「多语言版本」二级菜单，点击跳转对应语言版本。
+Future<void> _showMultilingualSheet(
+  BuildContext context,
+  List<_EditionEntry> editions,
+  void Function(String workno, String label) onEditionTap,
+) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheetContext) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              '多语言版本',
+              style: Theme.of(sheetContext).textTheme.titleSmall,
+            ),
+          ),
+          const Divider(height: 1),
+          for (final edition in editions)
+            ListTile(
+              leading: const Icon(Icons.translate_rounded),
+              title: Text(edition.label),
+              subtitle: Text(edition.workno),
+              onTap: () {
+                Navigator.of(sheetContext).pop();
+                onEditionTap(edition.workno, edition.label);
+              },
+            ),
+          SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
+        ],
+      ),
+    ),
+  );
 }
 
 /// 评级 / 销量 / 时长 / 评价数（一行小字，必要时换行）。
@@ -491,7 +486,7 @@ class _HeaderMenuButton extends StatelessWidget {
         ),
         PopupMenuItem(
           value: _WorkMenuAction.playlist,
-          child: _MenuItem(icon: Icons.playlist_play_rounded, label: '添加到歌单'),
+          child: _MenuItem(icon: Icons.playlist_play_rounded, label: '添加到收藏夹'),
         ),
         PopupMenuDivider(),
         PopupMenuItem(
@@ -588,43 +583,19 @@ class _ActionArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final empty = tracks.isEmpty;
-    return Column(
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: empty ? null : () => playWork(context, work, tracks),
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('播放全部'),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              tooltip: '随机播放',
-              onPressed: empty
-                  ? null
-                  : () => playWork(context, work, tracks, shuffle: true),
-              icon: const Icon(Icons.shuffle_rounded),
-            ),
-            const SizedBox(width: 4),
-            IconButton.filledTonal(
-              tooltip: '添加到歌单',
-              onPressed: () => showAddToPlaylistSheet(context, work),
-              icon: const Icon(Icons.playlist_add_rounded),
-            ),
-          ],
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: empty ? null : () => playWork(context, work, tracks),
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('播放全部'),
+          ),
         ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: _WorkDownloadButton(work: work, tracks: tracks),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: _FavoriteButton(work: work)),
-          ],
-        ),
+        const SizedBox(width: 8),
+        _WorkDownloadButton(work: work, tracks: tracks),
+        const SizedBox(width: 8),
+        _FavoriteButton(work: work),
       ],
     );
   }
@@ -678,19 +649,26 @@ class _WorkDownloadButton extends StatelessWidget {
         if (status.downloading) {
           final percent = (status.progress * 100).round();
           return OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
             onPressed: () => cancelWorkDownloads(context, workId),
             icon: const Icon(Icons.stop_circle_outlined, size: 18),
-            label: Text(percent > 0 ? '取消下载 $percent%' : '取消下载'),
+            label: Text(percent > 0 ? '取消 $percent%' : '取消'),
           );
         }
         if (status.downloaded) {
           return OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+            ),
             onPressed: () => showSnack(context, '该作品已下载'),
             icon: const Icon(Icons.download_done_rounded, size: 18),
             label: const Text('已下载'),
           );
         }
         return OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
           onPressed: tracks.isEmpty
               ? null
               : () => downloadWork(context, work, tracks),
@@ -713,30 +691,138 @@ class _FavoriteButton extends StatelessWidget {
     return Selector<CollectionState, bool>(
       selector: (_, state) => state.isFavorite(work.id),
       builder: (context, favorite, _) {
-        return OutlinedButton.icon(
-          onPressed: () async {
+        return InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () async {
             final added = await context.read<CollectionState>().toggleFavorite(
               work,
             );
             if (!context.mounted) return;
             showSnack(context, added ? '已加入收藏' : '已取消收藏');
           },
-          icon: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            transitionBuilder: (child, animation) =>
-                ScaleTransition(scale: animation, child: child),
-            child: Icon(
-              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              key: ValueKey<bool>(favorite),
-              size: 18,
-              color: favorite ? theme.colorScheme.primary : null,
+          // 长按：收藏到指定收藏夹。
+          onLongPress: () => showFavoritePlaylistSheet(context, work),
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: theme.colorScheme.outline),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: Icon(
+                    favorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    key: ValueKey<bool>(favorite),
+                    size: 18,
+                    color: favorite ? theme.colorScheme.primary : null,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(favorite ? '已收藏' : '收藏'),
+              ],
             ),
           ),
-          label: Text(favorite ? '已收藏' : '收藏'),
         );
       },
     );
   }
+}
+
+/// 长按收藏：把作品加入指定收藏夹，可新建。
+Future<void> showFavoritePlaylistSheet(BuildContext context, Work work) async {
+  final pageContext = context;
+  final collection = pageContext.read<CollectionState>();
+  await showModalBottomSheet<void>(
+    context: pageContext,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '收藏到收藏夹',
+                    style: Theme.of(sheetContext).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    work.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(
+                        sheetContext,
+                      ).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('新建收藏夹'),
+              onTap: () async {
+                Navigator.of(sheetContext).pop();
+                final name = await showPlaylistNameDialog(
+                  pageContext,
+                  title: '新建收藏夹',
+                  hint: '给收藏夹起个名字',
+                );
+                if (name == null || !pageContext.mounted) return;
+                final playlist = await collection.createPlaylist(name);
+                await collection.addToPlaylist(playlist.id, work);
+                if (!pageContext.mounted) return;
+                showSnack(pageContext, '已添加到「${playlist.name}」');
+              },
+            ),
+            for (final playlist in collection.playlists)
+              ListTile(
+                leading: const Icon(Icons.playlist_play_rounded),
+                title: Text(
+                  playlist.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text('${playlist.works.length} 个作品'),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  await collection.addToPlaylist(playlist.id, work);
+                  if (!pageContext.mounted) return;
+                  showSnack(pageContext, '已添加到「${playlist.name}」');
+                },
+              ),
+            if (collection.playlists.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Text(
+                  '还没有收藏夹，先新建一个吧',
+                  style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _ContinueCard extends StatelessWidget {
@@ -829,7 +915,4 @@ class _ContinueCard extends StatelessWidget {
     );
   }
 }
-
-
-
 

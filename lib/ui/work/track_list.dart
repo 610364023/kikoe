@@ -1,281 +1,537 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../app_services.dart';
+import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
-import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/translation/translation_models.dart';
+import '../../services/work/work_file_plan.dart';
 import '../../state/downloads_state.dart';
-import '../../state/playback/playback_controller.dart';
-import '../asr/asr_sheet.dart';
 import '../common/states.dart';
-import '../translation/translated_file_name.dart';
+import '../translation/translated_text.dart';
 import 'script_document_sheet.dart';
 import 'work_actions.dart';
+import 'work_image_rail.dart';
 
-/// 详情页内容列表：普通目录树。
+/// 详情页文件列表（专辑 / 原始双模式）。
 ///
-/// - 文件夹行可折叠（缩进 + 图标 + 名称 + 数量）；
-/// - 音频文件为普通列表行（序号/标题/时长/字幕徽章/下载状态，点击播放、长按菜单）；
-/// - 字幕 / 歌词文件（.vtt/.lrc/.srt/.ass/.ssa 等）不显示、不可点开；
-/// - 文本台本（.txt/.md 等）显示为文档行，点击打开文档查看器。
+/// - 专辑模式：主列表平铺（整行点击播放/打开），其余计划外内容以可折叠目录树展示；
+/// - 原始模式：完整原始目录树（含字幕/图片、显示扩展名、不翻译）；
+/// - 支持译文/原文切换（专辑模式）、长按多选、行尾下载状态图标。
 class TrackListSection extends StatefulWidget {
   const TrackListSection({
     super.key,
     required this.work,
-    required this.tracks,
-    required this.nodes,
+    required this.plan,
+    required this.allTracks,
+    required this.images,
+    required this.mode,
+    required this.showOriginalNames,
+    required this.onModeChanged,
+    required this.onToggleNames,
+    required this.selectionMode,
+    required this.selectedKeys,
+    required this.onToggleSelection,
   });
 
   final Work work;
-  final List<PlayableTrack> tracks;
+  final WorkFilePlan plan;
 
-  /// `/tracks` 返回的原始文件树（含文件夹、音频、字幕、台本、图片）。
-  final List<TrackNode> nodes;
+  /// 全部可播放曲目（原始模式整行点击播放时使用，index 与列表一致）。
+  final List<PlayableTrack> allTracks;
+
+  /// 全部图片节点（图集/图片行使用）。
+  final List<TrackNode> images;
+
+  final DetailFileMode mode;
+
+  /// true = 显示原文名；false = 显示译文名（默认）。
+  final bool showOriginalNames;
+
+  final ValueChanged<DetailFileMode> onModeChanged;
+  final VoidCallback onToggleNames;
+
+  /// 是否处于多选状态。
+  final bool selectionMode;
+
+  /// 已选节点 key。
+  final Set<String> selectedKeys;
+
+  /// 切换某个文件（音频/台本文档）的选中状态。
+  final ValueChanged<String> onToggleSelection;
 
   @override
   State<TrackListSection> createState() => _TrackListSectionState();
 }
 
 class _TrackListSectionState extends State<TrackListSection> {
-  /// 已折叠的文件夹（以「a/b」式路径为 key，避免同名文件夹串味）。
-  final Set<String> _collapsedFolders = <String>{};
+  /// 已折叠的文件夹（路径 key）。
+  final Set<String> _collapsed = <String>{};
 
-  Map<String, PlayableTrack> get _tracksByKey => <String, PlayableTrack>{
-    for (final track in widget.tracks) track.key: track,
-  };
+  bool get _albumMode => widget.mode == DetailFileMode.album;
 
-  _TreeBuildResult _buildTree(Map<String, PlayableTrack> tracksByKey) {
-    final entries = <_TreeEntry>[];
-    final folderKeys = <String>[];
-
-    bool hasVisible(TrackNode node) {
-      if (node.isFolder) return node.children.any(hasVisible);
-      if (node.isAudio) return tracksByKey.containsKey(node.key);
-      if (node.isScriptFile) return true;
-      // 字幕/歌词/图片等不显示。
-      return false;
-    }
-
-    int countAudio(TrackNode node) {
-      if (node.isAudio) return 1;
-      if (node.isFolder) {
-        return node.children.fold<int>(0, (sum, c) => sum + countAudio(c));
-      }
-      return 0;
-    }
-
-    int countDocs(TrackNode node) {
-      if (node.isScriptFile) return 1;
-      if (node.isFolder) {
-        return node.children.fold<int>(0, (sum, c) => sum + countDocs(c));
-      }
-      return 0;
-    }
-
-    void visit(List<TrackNode> siblings, List<String> path, int depth) {
-      for (final node in siblings) {
-        if (node.isFolder) {
-          if (!hasVisible(node)) continue;
-          final folderPath = [...path, node.title];
-          final key = folderPath.join('/');
-          folderKeys.add(key);
-          final collapsed = _collapsedFolders.contains(key);
-          entries.add(
-            _FolderEntry(
-              key: key,
-              title: node.title,
-              depth: depth,
-              audioCount: countAudio(node),
-              docCount: countDocs(node),
-              collapsed: collapsed,
-            ),
-          );
-          if (!collapsed) visit(node.children, folderPath, depth + 1);
-        } else if (node.isAudio) {
-          final track = tracksByKey[node.key];
-          if (track != null) {
-            entries.add(_AudioEntry(track: track, depth: depth));
-          }
-        } else if (node.isScriptFile) {
-          entries.add(_DocumentEntry(node: node, depth: depth));
-        }
-      }
-    }
-
-    visit(widget.nodes, const <String>[], 0);
-    return _TreeBuildResult(entries: entries, folderKeys: folderKeys);
-  }
-
-  void _toggleFolder(String key) {
-    setState(() {
-      if (!_collapsedFolders.remove(key)) _collapsedFolders.add(key);
-    });
-  }
+  /// 原始模式永远显示原名；专辑模式按用户切换（默认译文名）。
+  bool get _effectiveShowOriginal => !_albumMode || widget.showOriginalNames;
 
   @override
   Widget build(BuildContext context) {
-    final trees = _buildTree(_tracksByKey);
-    final entries = trees.entries;
-    final hasAudio = widget.tracks.isNotEmpty;
-    final docs = entries.whereType<_DocumentEntry>().length;
-    if (entries.isEmpty) {
-      return const SliverToBoxAdapter(
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
-          child: EmptyState(
-            title: '暂无可播放内容',
-            subtitle: '该作品可能只有图片或字幕文件',
-            icon: Icons.music_off_rounded,
-            compact: true,
-          ),
-        ),
-      );
-    }
-    final allCollapsed =
-        trees.folderKeys.isNotEmpty &&
-        trees.folderKeys.every(_collapsedFolders.contains);
-    final total = widget.tracks.fold<Duration>(
-      Duration.zero,
-      (sum, track) => sum + track.duration,
-    );
-    final subtitleParts = [
-      '共 ${widget.tracks.length} 首',
-      if (total > Duration.zero) FormatUtils.durationShort(total.inSeconds),
-      if (docs > 0) '$docs 个文档',
-    ];
+    final plan = widget.plan;
+    final main = _albumMode ? plan.main : null;
+    final rows = _albumMode
+        ? _flatten(plan.extras, depth: 0, path: const <String>[])
+        : _flatten(plan.original, depth: 0, path: const <String>[]);
+    final hasContent = _albumMode
+        ? (main != null && main.tracks.isNotEmpty) || rows.isNotEmpty
+        : rows.isNotEmpty;
 
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(
-          child: SectionHeader(
-            title: hasAudio ? '曲目' : '文档',
-            subtitle: subtitleParts.join(' · '),
-            actionLabel: trees.folderKeys.isEmpty
-                ? null
-                : (allCollapsed ? '全部展开' : '全部折叠'),
-            onAction: trees.folderKeys.isEmpty
-                ? null
-                : () => setState(() {
-                    if (allCollapsed) {
-                      _collapsedFolders.clear();
-                    } else {
-                      _collapsedFolders.addAll(trees.folderKeys);
-                    }
-                  }),
+        SliverToBoxAdapter(child: _buildControls(context)),
+        if (!hasContent)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: EmptyState(
+                title: '暂无可播放内容',
+                subtitle: '该作品可能只有图片或字幕文件',
+                icon: Icons.music_off_rounded,
+                compact: true,
+              ),
+            ),
+          )
+        else ...[
+          if (_albumMode && main != null && main.tracks.isNotEmpty) ...[
+            SliverToBoxAdapter(child: _buildMainHeader(context, main)),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 4),
+              sliver: SliverList.builder(
+                itemCount: main.tracks.length,
+                itemBuilder: (context, index) {
+                  final track = main.tracks[index];
+                  return _AudioFileRow(
+                    track: track,
+                    name: track.title,
+                    showOriginalName: widget.showOriginalNames,
+                    selectionMode: widget.selectionMode,
+                    selected: widget.selectedKeys.contains(track.key),
+                    onTap: () => _playMain(track),
+                    onLongPress: () => _toggleSelect(track.key),
+                  );
+                },
+              ),
+            ),
+          ],
+          if (_albumMode && rows.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: SectionHeader(
+                title: '其他内容',
+                subtitle: '特典 / 其他格式 / 台本 / 图片等',
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 24),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, index) =>
+                    _buildRow(context, rows[index]),
+              ),
+            ),
+          ],
+          if (!_albumMode && rows.isNotEmpty) ...[
+            SliverToBoxAdapter(
+              child: SectionHeader(
+                title: '全部文件',
+                subtitle: '共 ${_countFiles(plan.original)} 个 · 原始目录结构',
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.only(bottom: 24),
+              sliver: SliverList.builder(
+                itemCount: rows.length,
+                itemBuilder: (context, index) =>
+                    _buildRow(context, rows[index]),
+              ),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 控制区
+  // ---------------------------------------------------------------------------
+
+  Widget _buildControls(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: Row(
+        children: [
+          SegmentedButton<DetailFileMode>(
+            segments: const [
+              ButtonSegment<DetailFileMode>(
+                value: DetailFileMode.album,
+                label: Text('专辑'),
+              ),
+              ButtonSegment<DetailFileMode>(
+                value: DetailFileMode.original,
+                label: Text('原始'),
+              ),
+            ],
+            selected: {widget.mode},
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            onSelectionChanged: (selection) =>
+                widget.onModeChanged(selection.first),
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.only(bottom: 24),
-          sliver: SliverList.builder(
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return switch (entry) {
-                _FolderEntry row => _FolderTile(
-                  entry: row,
-                  onToggle: () => _toggleFolder(row.key),
-                ),
-                _AudioEntry row => TrackRow(
-                  work: widget.work,
-                  tracks: widget.tracks,
-                  track: row.track,
-                  depth: row.depth,
-                ),
-                _DocumentEntry row => ScriptRow(
-                  node: row.node,
-                  depth: row.depth,
-                ),
-              };
-            },
+          const Spacer(),
+          if (_albumMode)
+            TextButton.icon(
+              key: const ValueKey<String>('detail-name-toggle'),
+              onPressed: widget.onToggleNames,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+              ),
+              icon: const Icon(Icons.translate_rounded, size: 16),
+              label: Text(widget.showOriginalNames ? '原文名' : '译文名'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMainHeader(BuildContext context, WorkMainList main) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      child: Row(
+        children: [
+          Icon(
+            Icons.queue_music_rounded,
+            size: 18,
+            color: theme.colorScheme.primary,
           ),
-        ),
+          const SizedBox(width: 6),
+          Text('曲目', style: theme.textTheme.titleSmall),
+          const SizedBox(width: 8),
+          Flexible(
+            child: _TranslatedPath(
+              path: main.pathLabel,
+              showOriginal: widget.showOriginalNames,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          const Spacer(),
+          Text(
+            '共 ${main.tracks.length} 首',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 目录树展开
+  // ---------------------------------------------------------------------------
+
+  List<_TreeRow> _flatten(
+    List<WorkFileNode> nodes, {
+    required int depth,
+    required List<String> path,
+  }) {
+    final rows = <_TreeRow>[];
+    for (final node in nodes) {
+      if (node.isFolder) {
+        final folderPath = [...path, node.title];
+        final key = folderPath.join('\u0000');
+        final collapsed = _collapsed.contains(key);
+        rows.add(
+          _FolderRowData(
+            node: node,
+            key: key,
+            depth: depth,
+            collapsed: collapsed,
+          ),
+        );
+        if (!collapsed) {
+          rows.addAll(
+            _flatten(node.children, depth: depth + 1, path: folderPath),
+          );
+        }
+      } else {
+        rows.add(_FileRowData(node: node, depth: depth));
+      }
+    }
+    return rows;
+  }
+
+  int _countFiles(List<WorkFileNode> nodes) {
+    var total = 0;
+    for (final node in nodes) {
+      total += node.fileCount;
+    }
+    return total;
+  }
+
+  Widget _buildRow(BuildContext context, _TreeRow row) {
+    return switch (row) {
+      _FolderRowData data => _FolderTile(
+        title: data.node.title,
+        depth: data.depth,
+        collapsed: data.collapsed,
+        count: data.node.fileCount,
+        showOriginalName: _effectiveShowOriginal,
+        onToggle: () => setState(() {
+          final key = data.key;
+          if (!_collapsed.remove(key)) _collapsed.add(key);
+        }),
+      ),
+      _FileRowData data => _buildFileRow(context, data),
+    };
+  }
+
+  Widget _buildFileRow(BuildContext context, _FileRowData data) {
+    final node = data.node;
+    switch (node.kind) {
+      case WorkFileKind.audio:
+        final track = node.track!;
+        return _AudioFileRow(
+          track: track,
+          name: track.title,
+          depth: data.depth,
+          showOriginalName: _effectiveShowOriginal,
+          selectionMode: widget.selectionMode,
+          selected: widget.selectedKeys.contains(track.key),
+          onTap: () => _albumMode ? _playExtra(track) : _playOriginal(track),
+          onLongPress: () => _toggleSelect(track.key),
+        );
+      case WorkFileKind.document:
+        return _DocumentFileRow(
+          node: node.node!,
+          depth: data.depth,
+          showOriginalName: _effectiveShowOriginal,
+          selectionMode: widget.selectionMode,
+          selected: widget.selectedKeys.contains(node.key),
+          onTap: () => _openDocument(node.node!),
+          onLongPress: () => _toggleSelect(node.key),
+        );
+      case WorkFileKind.subtitle:
+        return _PlainFileRow(
+          node: node.node!,
+          depth: data.depth,
+          icon: Icons.subtitles_rounded,
+          subtitle: '字幕 / 歌词',
+        );
+      case WorkFileKind.image:
+        return _ImageFileRow(
+          node: node.node!,
+          depth: data.depth,
+          onTap: () => _openImage(node.node!),
+        );
+      case null:
+        return const SizedBox.shrink();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 交互
+  // ---------------------------------------------------------------------------
+
+  void _playMain(PlayableTrack track) {
+    if (widget.selectionMode) return;
+    playTrackAt(context, widget.work, widget.plan.mainTracks, track.index);
+  }
+
+  void _playExtra(PlayableTrack track) {
+    if (widget.selectionMode) return;
+    final single = PlayableTrack(
+      work: track.work,
+      audio: track.audio,
+      subtitle: track.subtitle,
+      groupPath: track.groupPath,
+      index: 0,
+    );
+    playTrackAt(context, widget.work, [single], 0);
+  }
+
+  /// 原始模式：在完整曲目列表内播放（index 与全量列表一致）。
+  void _playOriginal(PlayableTrack track) {
+    if (widget.selectionMode) return;
+    playTrackAt(context, widget.work, widget.allTracks, track.index);
+  }
+
+  void _openDocument(TrackNode node) {
+    if (widget.selectionMode) return;
+    showScriptDocumentSheet(context, node: node);
+  }
+
+  void _openImage(TrackNode node) {
+    if (widget.selectionMode) return;
+    final images = widget.images;
+    final index = images.indexOf(node);
+    showWorkImageGallery(
+      context,
+      images: images,
+      initialIndex: index < 0 ? 0 : index,
+    );
+  }
+
+  void _toggleSelect(String key) {
+    widget.onToggleSelection(key);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 行数据
+// ---------------------------------------------------------------------------
+
+sealed class _TreeRow {
+  const _TreeRow({required this.depth});
+
+  final int depth;
+}
+
+class _FolderRowData extends _TreeRow {
+  const _FolderRowData({
+    required this.node,
+    required this.key,
+    required super.depth,
+    required this.collapsed,
+  });
+
+  final WorkFileNode node;
+  final String key;
+  final bool collapsed;
+}
+
+class _FileRowData extends _TreeRow {
+  const _FileRowData({required this.node, required super.depth});
+
+  final WorkFileNode node;
+}
+
+// ---------------------------------------------------------------------------
+// 行组件
+// ---------------------------------------------------------------------------
+
+double _indent(int depth) => 12 + depth * 16;
+
+/// 文件名：专辑模式默认显示译文（AutoTranslatedText，fileName 场景），原始模式显示原名。
+class _DisplayName extends StatelessWidget {
+  const _DisplayName({
+    required this.name,
+    required this.showOriginalName,
+    this.style,
+    this.maxLines = 2,
+  });
+
+  final String name;
+  final bool showOriginalName;
+  final TextStyle? style;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = name.trim().isEmpty ? '未命名' : name;
+    if (showOriginalName) {
+      return Text(
+        text,
+        maxLines: maxLines,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    }
+    return AutoTranslatedText(
+      text: text,
+      scene: TranslationScene.fileName,
+      style: style,
+      showOriginal: false,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+}
+
+/// 目录路径（`mp3 / 无SE`）：按段翻译，段间用 / 连接。
+class _TranslatedPath extends StatelessWidget {
+  const _TranslatedPath({
+    required this.path,
+    required this.showOriginal,
+    this.style,
+  });
+
+  final String path;
+  final bool showOriginal;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    if (path.trim().isEmpty) return const SizedBox.shrink();
+    final parts = path.split(' / ');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < parts.length; i++) ...[
+          if (i > 0) Text(' / ', style: style),
+          Flexible(
+            child: _DisplayName(
+              name: parts[i],
+              showOriginalName: showOriginal,
+              style: style,
+              maxLines: 1,
+            ),
+          ),
+        ],
       ],
     );
   }
 }
 
-class _TreeBuildResult {
-  const _TreeBuildResult({required this.entries, required this.folderKeys});
-
-  final List<_TreeEntry> entries;
-  final List<String> folderKeys;
-}
-
-sealed class _TreeEntry {
-  const _TreeEntry({required this.depth});
-
-  final int depth;
-}
-
-class _FolderEntry extends _TreeEntry {
-  const _FolderEntry({
-    required this.key,
+class _FolderTile extends StatelessWidget {
+  const _FolderTile({
     required this.title,
-    required super.depth,
-    required this.audioCount,
-    required this.docCount,
+    required this.depth,
     required this.collapsed,
+    required this.count,
+    required this.showOriginalName,
+    required this.onToggle,
   });
 
-  final String key;
   final String title;
-  final int audioCount;
-  final int docCount;
+  final int depth;
   final bool collapsed;
-}
-
-class _AudioEntry extends _TreeEntry {
-  const _AudioEntry({required this.track, required super.depth});
-
-  final PlayableTrack track;
-}
-
-class _DocumentEntry extends _TreeEntry {
-  const _DocumentEntry({required this.node, required super.depth});
-
-  final TrackNode node;
-}
-
-double _indentFor(int depth) => 12 + depth * 18;
-
-/// 文件夹行：缩进 + 图标 + 名称 + 数量，点击折叠/展开。
-class _FolderTile extends StatelessWidget {
-  const _FolderTile({required this.entry, required this.onToggle});
-
-  final _FolderEntry entry;
+  final int count;
+  final bool showOriginalName;
   final VoidCallback onToggle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final countLabel = entry.audioCount > 0
-        ? '${entry.audioCount} 首'
-        : '${entry.docCount} 个';
     return InkWell(
       onTap: onToggle,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(_indentFor(entry.depth), 10, 12, 6),
+        padding: EdgeInsets.fromLTRB(_indent(depth), 9, 12, 5),
         child: Row(
           children: [
             Icon(
-              entry.collapsed
-                  ? Icons.folder_rounded
-                  : Icons.folder_open_rounded,
-              size: 20,
+              collapsed ? Icons.folder_rounded : Icons.folder_open_rounded,
+              size: 19,
               color: theme.colorScheme.primary,
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 7),
             Expanded(
-              child: Text(
-                entry.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              child: _TranslatedPath(
+                path: title,
+                showOriginal: showOriginalName,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   fontWeight: FontWeight.w600,
                 ),
@@ -283,17 +539,14 @@ class _FolderTile extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             Text(
-              countLabel,
+              '$count 项',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
-            const SizedBox(width: 2),
             Icon(
-              entry.collapsed
-                  ? Icons.expand_more_rounded
-                  : Icons.expand_less_rounded,
-              size: 20,
+              collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded,
+              size: 19,
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ],
@@ -303,273 +556,295 @@ class _FolderTile extends StatelessWidget {
   }
 }
 
-/// 台本文档行：点击打开文档查看器，长按「查看/翻译文档 / 复制文件名」。
-class ScriptRow extends StatelessWidget {
-  const ScriptRow({super.key, required this.node, this.depth = 0});
+/// 音频文件行：整行点击播放（无序号、无播放按钮），行尾显示下载状态。
+class _AudioFileRow extends StatelessWidget {
+  const _AudioFileRow({
+    required this.track,
+    required this.name,
+    required this.showOriginalName,
+    required this.selectionMode,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+    this.depth = 0,
+  });
 
-  final TrackNode node;
+  final PlayableTrack track;
+  final String name;
+  final bool showOriginalName;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
   final int depth;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    void open() => showScriptDocumentSheet(context, node: node);
-    final size = node.sizeBytes;
-    return InkWell(
-      onTap: open,
-      onLongPress: () => showScriptActionsSheet(context, node: node),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(_indentFor(depth), 8, 4, 8),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 30,
-              child: Icon(
-                Icons.article_outlined,
-                size: 18,
-                color: theme.colorScheme.primary,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    node.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    [
-                      '台本 / 文本文档',
-                      if (size != null && size > 0) FormatUtils.bytes(size),
-                    ].join(' · '),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: '查看/翻译文档',
-              onPressed: open,
-              icon: const Icon(Icons.menu_book_rounded, size: 20),
-            ),
-          ],
+    return _SelectableRow(
+      depth: depth,
+      selected: selected,
+      onTap: selectionMode ? onLongPress : onTap,
+      onLongPress: onLongPress,
+      leading: selectionMode
+          ? _SelectBox(selected: selected)
+          : const Icon(Icons.audiotrack_rounded, size: 18),
+      title: _DisplayName(
+        name: name,
+        showOriginalName: showOriginalName,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          fontWeight: selectionMode ? FontWeight.w500 : FontWeight.w400,
         ),
+      ),
+      subtitleParts: [
+        if (track.durationSeconds > 0) FormatUtils.duration(track.duration),
+        if (track.hasSubtitle) '字幕',
+      ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [_TrackDownloadIndicator(track: track)],
       ),
     );
   }
 }
 
-/// 台本文档操作面板：查看/翻译文档、复制文件名。
-Future<void> showScriptActionsSheet(
-  BuildContext context, {
-  required TrackNode node,
-}) async {
-  final pageContext = context;
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) {
-      final theme = Theme.of(sheetContext);
-      void close() => Navigator.of(sheetContext).pop();
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    node.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '台本 / 文本文档',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.menu_book_rounded),
-              title: const Text('查看/翻译文档'),
-              subtitle: const Text('查看原文，或按需翻译'),
-              onTap: () {
-                close();
-                showScriptDocumentSheet(pageContext, node: node);
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('复制文件名'),
-              onTap: () async {
-                close();
-                await Clipboard.setData(ClipboardData(text: node.title));
-                if (!pageContext.mounted) return;
-                showSnack(pageContext, '已复制文件名');
-              },
-            ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
-        ),
-      );
-    },
-  );
-}
-
-/// 单个音频文件行：序号 / 标题 / 时长 / 字幕徽章 / 下载状态 / 播放按钮。
-///
-/// 仅依赖 Selector 刷新「当前播放」与「下载状态」，不触发整个详情页重建。
-class TrackRow extends StatelessWidget {
-  const TrackRow({
-    super.key,
-    required this.work,
-    required this.tracks,
-    required this.track,
-    this.depth = 0,
+/// 台本文档行：点击打开文档查看器。
+class _DocumentFileRow extends StatelessWidget {
+  const _DocumentFileRow({
+    required this.node,
+    required this.depth,
+    required this.showOriginalName,
+    required this.selectionMode,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
   });
 
-  final Work work;
-  final List<PlayableTrack> tracks;
-  final PlayableTrack track;
-
-  /// 目录树缩进层级。
+  final TrackNode node;
   final int depth;
+  final bool showOriginalName;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Selector<PlaybackController, bool>(
-      selector: (_, controller) => controller.current?.trackKey == track.key,
-      builder: (context, isCurrent, _) {
-        return InkWell(
-          onTap: () => playTrackAt(context, work, tracks, track.index),
-          onLongPress: () => showTrackActionsSheet(
-            context,
-            work: work,
-            tracks: tracks,
-            track: track,
-          ),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(_indentFor(depth), 8, 4, 8),
-            child: Row(
+    final name = node.title;
+    final size = node.sizeBytes;
+    return _SelectableRow(
+      depth: depth,
+      selected: selected,
+      onTap: selectionMode ? onLongPress : onTap,
+      onLongPress: onLongPress,
+      leading: selectionMode
+          ? _SelectBox(selected: selected)
+          : const Icon(Icons.article_outlined, size: 18),
+      title: _DisplayName(
+        name: name,
+        showOriginalName: showOriginalName,
+        style: theme.textTheme.bodyMedium,
+      ),
+      subtitleParts: [
+        '台本 / 文本文档',
+        if (size != null && size > 0) FormatUtils.bytes(size),
+      ],
+      trailing: const SizedBox.shrink(),
+    );
+  }
+}
+
+/// 原始模式下的普通文件行（字幕/歌词等）。
+class _PlainFileRow extends StatelessWidget {
+  const _PlainFileRow({
+    required this.node,
+    required this.depth,
+    required this.icon,
+    required this.subtitle,
+  });
+
+  final TrackNode node;
+  final int depth;
+  final IconData icon;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(_indent(depth), 7, 12, 7),
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 34,
-                  child: Center(
-                    child: isCurrent
-                        ? Icon(
-                            Icons.graphic_eq_rounded,
-                            size: 18,
-                            color: theme.colorScheme.primary,
-                          )
-                        : Text(
-                            '${track.index + 1}'.padLeft(2, '0'),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
+                Text(
+                  node.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      TranslatedFileName(
-                        name: track.title,
-                        maxLines: 2,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: isCurrent
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: isCurrent ? theme.colorScheme.primary : null,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Row(
-                        children: [
-                          if (track.durationSeconds > 0)
-                            Text(
-                              FormatUtils.duration(track.duration),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          if (track.hasSubtitle) ...[
-                            const SizedBox(width: 8),
-                            const _SubtitleTag(),
-                          ],
-                          if (isCurrent) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              '播放中',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.primary,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                _TrackDownloadIndicator(track: track),
-                IconButton(
-                  tooltip: '播放',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () =>
-                      playTrackAt(context, work, tracks, track.index),
-                  icon: Icon(
-                    Icons.play_arrow_rounded,
-                    color: theme.colorScheme.primary,
+                Text(
+                  subtitle,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant.withValues(
+                      alpha: 0.8,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
 
-class _SubtitleTag extends StatelessWidget {
-  const _SubtitleTag();
+class _ImageFileRow extends StatelessWidget {
+  const _ImageFileRow({
+    required this.node,
+    required this.depth,
+    required this.onTap,
+  });
+
+  final TrackNode node;
+  final int depth;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer,
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: Text(
-        '字幕',
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: theme.colorScheme.onPrimaryContainer,
-          fontSize: 10,
-          fontWeight: FontWeight.w700,
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(_indent(depth), 7, 12, 7),
+        child: Row(
+          children: [
+            Icon(
+              Icons.image_outlined,
+              size: 17,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                node.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            Icon(
+              Icons.open_in_full_rounded,
+              size: 15,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
         ),
       ),
+    );
+  }
+}
+
+class _SelectableRow extends StatelessWidget {
+  const _SelectableRow({
+    required this.depth,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+    required this.leading,
+    required this.title,
+    required this.subtitleParts,
+    required this.trailing,
+  });
+
+  final int depth;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+  final Widget leading;
+  final Widget title;
+  final List<String> subtitleParts;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final subtitle = subtitleParts.where((part) => part.isNotEmpty).join(' · ');
+    return Material(
+      color: selected
+          ? theme.colorScheme.primaryContainer.withValues(alpha: 0.32)
+          : Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(_indent(depth), 7, 10, 7),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 28,
+                child: Center(
+                  child: IconTheme(
+                    data: IconThemeData(
+                      size: 18,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    child: leading,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    title,
+                    if (subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              trailing,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectBox extends StatelessWidget {
+  const _SelectBox({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Icon(
+      selected
+          ? Icons.check_box_rounded
+          : Icons.check_box_outline_blank_rounded,
+      size: 19,
+      color: selected
+          ? theme.colorScheme.primary
+          : theme.colorScheme.onSurfaceVariant,
     );
   }
 }
@@ -590,6 +865,7 @@ class _TrackDownloadState {
   int get hashCode => Object.hash(identityHashCode(task), downloaded);
 }
 
+/// 行尾下载状态小图标（已下载 / 下载中 / 失败）。
 class _TrackDownloadIndicator extends StatelessWidget {
   const _TrackDownloadIndicator({required this.track});
 
@@ -610,15 +886,15 @@ class _TrackDownloadIndicator extends StatelessWidget {
             message: '已下载',
             child: Icon(
               Icons.download_done_rounded,
-              size: 18,
+              size: 17,
               color: theme.colorScheme.primary,
             ),
           );
         }
         if (task != null && task.status.isActive) {
           return SizedBox(
-            width: 20,
-            height: 20,
+            width: 18,
+            height: 18,
             child: Tooltip(
               message: '下载中',
               child: CircularProgressIndicator(
@@ -636,193 +912,75 @@ class _TrackDownloadIndicator extends StatelessWidget {
             message: task.error ?? '下载失败',
             child: Icon(
               Icons.error_outline_rounded,
-              size: 18,
+              size: 17,
               color: theme.colorScheme.error,
             ),
           );
         }
-        return const SizedBox(width: 20);
+        return const SizedBox(width: 18);
       },
     );
   }
 }
 
-/// 曲目操作面板：长按曲目或点击行尾按钮时打开。
-Future<void> showTrackActionsSheet(
-  BuildContext context, {
-  required Work work,
-  required List<PlayableTrack> tracks,
-  required PlayableTrack track,
-}) async {
-  final pageContext = context;
-  final playback = pageContext.read<PlaybackController>();
-  final downloads = pageContext.read<DownloadsState>();
-  final settings = pageContext.read<AppServices>().settings;
-  final task = downloads.taskFor(track.key);
-  final downloaded = downloads.isTrackDownloaded(track.key);
-  final isActive = task?.status.isActive ?? false;
-  final isCompleted = downloaded || task?.status == DownloadStatus.completed;
+/// 文件列表加载骨架（无缓存时的列表区域占位）。
+class TrackListSkeleton extends StatelessWidget {
+  const TrackListSkeleton({super.key});
 
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheetContext) {
-      void close() => Navigator.of(sheetContext).pop();
-      Widget item({
-        required IconData icon,
-        required String label,
-        Color? color,
-        required Future<void> Function() onTap,
-      }) {
-        return ListTile(
-          leading: Icon(icon, color: color),
-          title: Text(
-            label,
-            style: color == null ? null : TextStyle(color: color),
-          ),
-          onTap: () {
-            close();
-            unawaited(onTap());
-          },
-        );
-      }
-
-      return SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.surfaceContainerHighest;
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        child: Column(
+          children: [
+            for (var i = 0; i < 8; i++)
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    Text(
-                      track.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(sheetContext).textTheme.titleSmall,
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: color,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      [
-                        if (track.durationSeconds > 0)
-                          FormatUtils.duration(track.duration),
-                        '第 ${track.index + 1} 首',
-                        if (track.hasSubtitle) '有字幕',
-                        if (track.groupLabel.isNotEmpty) track.groupLabel,
-                      ].join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(sheetContext).textTheme.bodySmall
-                          ?.copyWith(
-                            color: Theme.of(
-                              sheetContext,
-                            ).colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            height: 12,
+                            width: double.infinity,
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
                           ),
+                          const SizedBox(height: 5),
+                          Container(
+                            height: 9,
+                            width: 90,
+                            decoration: BoxDecoration(
+                              color: color.withValues(alpha: 0.7),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
-              const Divider(height: 1),
-              item(
-                icon: Icons.play_arrow_rounded,
-                label: '立即播放',
-                onTap: () =>
-                    playTrackAt(pageContext, work, tracks, track.index),
-              ),
-              item(
-                icon: Icons.skip_next_rounded,
-                label: '下一首播放',
-                onTap: () async {
-                  await playback.addNext(
-                    buildPlaybackTrack(
-                      work: work,
-                      playableTrack: track,
-                      trackCount: tracks.length,
-                      coverUrl: work.coverUrl,
-                    ),
-                  );
-                  if (!pageContext.mounted) return;
-                  showSnack(pageContext, '已插入到下一首播放');
-                },
-              ),
-              item(
-                icon: Icons.playlist_add_rounded,
-                label: '加入播放队列',
-                onTap: () async {
-                  await playback.addToQueue(
-                    buildPlaybackTrack(
-                      work: work,
-                      playableTrack: track,
-                      trackCount: tracks.length,
-                      coverUrl: work.coverUrl,
-                    ),
-                  );
-                  if (!pageContext.mounted) return;
-                  showSnack(pageContext, '已加入播放队列');
-                },
-              ),
-              if (isActive)
-                item(
-                  icon: Icons.stop_circle_outlined,
-                  label: '取消下载',
-                  color: Theme.of(pageContext).colorScheme.error,
-                  onTap: () async {
-                    if (task != null) await downloads.cancelTask(task.id);
-                    if (!pageContext.mounted) return;
-                    showSnack(pageContext, '已取消下载');
-                  },
-                )
-              else if (isCompleted)
-                item(
-                  icon: Icons.delete_outline_rounded,
-                  label: '删除下载',
-                  color: Theme.of(pageContext).colorScheme.error,
-                  onTap: () async {
-                    await downloads.deleteTrack(track.key);
-                    if (!pageContext.mounted) return;
-                    showSnack(pageContext, '已删除下载');
-                  },
-                )
-              else
-                item(
-                  icon: Icons.download_rounded,
-                  label: '下载此曲',
-                  onTap: () async {
-                    await downloads.downloadTrack(
-                      work,
-                      track,
-                      includeSubtitle: settings.downloadSubtitles,
-                    );
-                    if (!pageContext.mounted) return;
-                    showSnack(pageContext, '已加入下载队列');
-                  },
-                ),
-              item(
-                icon: Icons.auto_awesome_rounded,
-                label: '生成 ASR 歌词',
-                onTap: () =>
-                    showAsrSheet(pageContext, work: work, track: track),
-              ),
-              item(
-                icon: Icons.copy_rounded,
-                label: '复制曲目名',
-                onTap: () async {
-                  await Clipboard.setData(ClipboardData(text: track.rawTitle));
-                  if (!pageContext.mounted) return;
-                  showSnack(pageContext, '已复制曲目名');
-                },
-              ),
-              SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-            ],
-          ),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 }
-
-

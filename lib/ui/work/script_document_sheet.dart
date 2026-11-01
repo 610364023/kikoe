@@ -316,8 +316,6 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
     }
   }
 
-
-
   // ---------------------------------------------------------------------------
   // UI
   // ---------------------------------------------------------------------------
@@ -362,9 +360,11 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
                 tooltip: _translating
                     ? '翻译中…'
                     : (_translated == null
-                        ? '翻译'
-                        : (_showTranslated ? '显示原文' : '显示译文')),
-                onPressed: _translating || _loading ? null : _onTranslatePressed,
+                          ? '翻译'
+                          : (_showTranslated ? '显示原文' : '显示译文')),
+                onPressed: _translating || _loading
+                    ? null
+                    : _onTranslatePressed,
                 icon: _translating
                     ? const SizedBox(
                         width: 18,
@@ -455,9 +455,4 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
       ),
     );
   }
-
-
 }
-
-
-

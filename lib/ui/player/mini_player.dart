@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../../state/playback/playback_controller.dart';
 import '../navigation/app_routes.dart';
 import 'player_common.dart';
-import 'queue_sheet.dart';
+import 'player_page.dart';
 
 /// 全局迷你播放器：左侧贴边封面 + 曲名/歌词行 + 播放键 + 播放列表键。
 ///
@@ -102,7 +102,10 @@ class MiniPlayer extends StatelessWidget {
                   IconButton(
                     key: const Key('mini-queue'),
                     tooltip: '播放列表',
-                    onPressed: () => unawaited(showQueueSheet(context)),
+                    onPressed: () {
+                      PlayerPage.openQueueOnStart = true;
+                      unawaited(AppRoutes.openPlayer(context));
+                    },
                     icon: const Icon(Icons.queue_music_rounded),
                   ),
                   const SizedBox(width: 2),

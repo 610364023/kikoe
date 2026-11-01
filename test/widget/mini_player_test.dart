@@ -81,7 +81,12 @@ void main() {
     await tester.tap(find.byKey(const Key('mini-queue')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('播放队列'), findsWidgets);
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    await drainImageCacheTimers(tester);
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
+    expect(find.textContaining('当前播放队列 · 3 首'), findsOneWidget);
   });
 
   testWidgets('点击 MiniPlayer 打开全屏播放页', (tester) async {

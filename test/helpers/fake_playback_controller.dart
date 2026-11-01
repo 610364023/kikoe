@@ -673,6 +673,21 @@ class FakePlaybackController extends PlaybackController {
   }
 
   @override
+  Future<void> playPersistentTracks(
+    List<PlaybackTrack> tracks, {
+    int startIndex = 0,
+  }) async {
+    calls.add('playPersistentTracks:$startIndex');
+    if (tracks.isEmpty) return;
+    _queue = List.of(tracks);
+    _currentIndex = startIndex.clamp(0, tracks.length - 1);
+    _current = _queue[_currentIndex];
+    _position = Duration.zero;
+    _duration = _current!.duration;
+    _playing = true;
+    notifyListeners();
+  }
+  @override
   Future<void> deleteMarker(String id) async {
     calls.add('deleteMarker:$id');
     await markerStore.remove(id);

@@ -18,6 +18,7 @@ import 'package:kikoe/services/asr/asr_service.dart';
 import 'package:kikoe/services/asr/dashscope_client.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
+import 'package:kikoe/services/playback/persistent_playlist_store.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
 import 'package:kikoe/state/app_settings.dart';
@@ -592,6 +593,7 @@ void main() {
         subtitles: SubtitleRepository(api: api, cache: cache),
         tagCatalog: TagCatalog(api: api),
         markerStore: MarkerStore(),
+        persistentPlaylist: PersistentPlaylistStore(),
       );
       state = AsrState(services);
       await state.initialize();

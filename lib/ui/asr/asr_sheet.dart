@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
+import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/asr/asr_provider.dart';
@@ -24,6 +25,57 @@ Future<void> showAsrSheet(
     isScrollControlled: true,
     useSafeArea: true,
     builder: (_) => AsrSheet(work: work, track: track),
+  );
+}
+
+/// 播放页轻量入口：用当前播放曲目（[PlaybackTrack]）打开 ASR 生成面板。
+///
+/// 复用 [showAsrSheet] / [AsrSheet] 的完整逻辑，只做数据结构适配。
+Future<void> showAsrSheetForPlayback(
+  BuildContext context, {
+  required Work work,
+  required PlaybackTrack track,
+}) {
+  return showAsrSheet(
+    context,
+    work: work,
+    track: _playableTrackFromPlayback(work, track),
+  );
+}
+
+/// 将播放队列条目转换为 ASR 面板使用的 [PlayableTrack]（只用于生成请求）。
+PlayableTrack _playableTrackFromPlayback(Work work, PlaybackTrack track) {
+  final subtitleUrl = track.subtitleUrl;
+  return PlayableTrack(
+    work: work,
+    audio: TrackNode(
+      type: 'audio',
+      hash: track.trackKey,
+      title: track.trackTitle,
+      workId: track.workId,
+      workNo: track.workNo,
+      workTitle: track.workTitle,
+      mediaStreamUrl: track.url,
+      streamLowQualityUrl: track.lowQualityUrl,
+      durationSeconds: track.duration > Duration.zero
+          ? track.duration.inMilliseconds / 1000
+          : null,
+    ),
+    subtitle: (subtitleUrl == null || subtitleUrl.isEmpty)
+        ? null
+        : TrackNode(
+            type: 'text',
+            hash: '${track.trackKey}/subtitle',
+            title: '${track.trackTitle}.vtt',
+            workId: track.workId,
+            workNo: track.workNo,
+            workTitle: track.workTitle,
+            mediaStreamUrl: subtitleUrl,
+          ),
+    groupPath: track.groupPath.isEmpty
+        ? const <String>[]
+        : track.groupPath.split(' / '),
+    index: track.index,
   );
 }
 

@@ -67,13 +67,12 @@ class SleepTimerState {
     Duration? remaining,
     bool? fadeOut,
     bool clearEndsAt = false,
-  }) =>
-      SleepTimerState(
-        mode: mode ?? this.mode,
-        endsAt: clearEndsAt ? null : (endsAt ?? this.endsAt),
-        remaining: clearEndsAt ? null : (remaining ?? this.remaining),
-        fadeOut: fadeOut ?? this.fadeOut,
-      );
+  }) => SleepTimerState(
+    mode: mode ?? this.mode,
+    endsAt: clearEndsAt ? null : (endsAt ?? this.endsAt),
+    remaining: clearEndsAt ? null : (remaining ?? this.remaining),
+    fadeOut: fadeOut ?? this.fadeOut,
+  );
 
   static const SleepTimerState off = SleepTimerState();
 }
@@ -81,11 +80,7 @@ class SleepTimerState {
 /// A-B 循环状态。
 @immutable
 class AbLoopState {
-  const AbLoopState({
-    this.a,
-    this.b,
-    this.enabled = false,
-  });
+  const AbLoopState({this.a, this.b, this.enabled = false});
 
   final Duration? a;
   final Duration? b;
@@ -93,8 +88,7 @@ class AbLoopState {
 
   bool get hasA => a != null;
 
-  bool get isComplete =>
-      a != null && b != null && b! > a!;
+  bool get isComplete => a != null && b != null && b! > a!;
 
   /// 已标记区间时长。
   Duration? get length => isComplete ? b! - a! : null;
@@ -105,12 +99,11 @@ class AbLoopState {
     bool? enabled,
     bool clearA = false,
     bool clearB = false,
-  }) =>
-      AbLoopState(
-        a: clearA ? null : (a ?? this.a),
-        b: clearB ? null : (b ?? this.b),
-        enabled: enabled ?? this.enabled,
-      );
+  }) => AbLoopState(
+    a: clearA ? null : (a ?? this.a),
+    b: clearB ? null : (b ?? this.b),
+    enabled: enabled ?? this.enabled,
+  );
 
   static const AbLoopState off = AbLoopState();
 }
@@ -193,6 +186,15 @@ abstract class PlaybackController extends ChangeNotifier {
     List<PlaybackTrack> tracks, {
     int startIndex = 0,
     bool play = true,
+  });
+
+  /// 用「持久播放列表」（资料库/最近播放）作为当前队列，从 [startIndex] 播放。
+  ///
+  /// 资料库播放列表页调用；与 [playQueue] 的区别仅是语义（不改变来源），
+  /// 队列内容即传入的持久列表副本。
+  Future<void> playPersistentTracks(
+    List<PlaybackTrack> tracks, {
+    int startIndex = 0,
   });
 
   /// 立即播放单曲（不改变队列时自动插入到当前队列）。
@@ -302,6 +304,7 @@ abstract class PlaybackController extends ChangeNotifier {
 
   /// 导出当前作品标记为 JSON 文件，返回文件路径。
   Future<String?> exportMarkers();
+
   /// 当前曲目可选的字幕来源（含 none；subtitle / asr 仅在有资源时出现）。
   Future<List<LyricSource>> availableLyricSources();
 

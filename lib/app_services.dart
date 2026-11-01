@@ -1,5 +1,6 @@
 import '../data/api/kikoeru_api.dart';
 import '../services/markers/marker_store.dart';
+import '../services/playback/persistent_playlist_store.dart';
 import '../services/subtitle/lyric_cache.dart';
 import '../services/subtitle/subtitle_repository.dart';
 import '../services/tags/tag_catalog.dart';
@@ -16,6 +17,7 @@ class AppServices {
     required this.subtitles,
     required this.tagCatalog,
     required this.markerStore,
+    required this.persistentPlaylist,
   });
 
   final AppSettings settings;
@@ -30,6 +32,9 @@ class AppServices {
   /// 播放标记本地存储。
   final MarkerStore markerStore;
 
+  /// 持久化播放列表（跨作品、记录播放过的文件）。
+  final PersistentPlaylistStore persistentPlaylist;
+
   static Future<AppServices> bootstrap() async {
     final settings = await AppSettings.load();
     final api = KikoeruApi(baseUrl: settings.serverUrl);
@@ -39,6 +44,8 @@ class AppServices {
     final tagCatalog = TagCatalog(api: api);
     final markerStore = MarkerStore();
     await markerStore.initialize();
+    final persistentPlaylist = PersistentPlaylistStore();
+    await persistentPlaylist.initialize();
     await auth.initialize();
     return AppServices(
       settings: settings,
@@ -48,6 +55,8 @@ class AppServices {
       subtitles: subtitles,
       tagCatalog: tagCatalog,
       markerStore: markerStore,
+      persistentPlaylist: persistentPlaylist,
     );
   }
 }
+

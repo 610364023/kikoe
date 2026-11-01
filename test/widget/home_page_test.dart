@@ -53,8 +53,8 @@ void main() {
     expect(find.byKey(cardKey(work.id)), findsOneWidget);
     expect(find.text(work.title), findsWidgets);
     final card = find.byKey(cardKey(work.id));
-    // 第四轮：荣誉/标签/社团/声优均为彩色 pill（WorkRelationPills）。
-    expect(find.byType(WorkRelationPills), findsWidgets);
+    // 第五轮：荣誉/标签/社团/声优合并为同一尺寸彩色 pill（WorkMetaPills）。
+    expect(find.byType(WorkMetaPills), findsWidgets);
     expect(
       find.descendant(of: card, matching: find.textContaining('#')),
       findsNothing,

@@ -42,7 +42,23 @@ class WorkCard extends StatelessWidget {
     final progress = history?.progressRatio ?? 0;
     return KeyedSubtree(
       key: ValueKey('work-card-${work.id}'),
-      child: InkWell(
+      child: Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.all(6),
+        child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: onTap,
         onLongPress: onLongPress,
@@ -86,15 +102,17 @@ class WorkCard extends StatelessWidget {
                 ),
               ),
             ],
-            if (work.tags.isNotEmpty || work.hasSubtitle || work.nsfw) ...[
+                        if (work.tags.isNotEmpty ||
+                work.hasSubtitle ||
+                work.nsfw ||
+                work.displayCircle.isNotEmpty ||
+                work.vas.isNotEmpty) ...[
               const SizedBox(height: 6),
               WorkMetaPills(work: work),
             ],
-            if (work.displayCircle.isNotEmpty || work.vas.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              WorkRelationPills(work: work),
-            ],
+
           ],
+        ),
         ),
       ),
     );
@@ -196,10 +214,6 @@ class WorkListRow extends StatelessWidget {
                             height: 1.3,
                           ),
                         ),
-                      ] else if (work.displayCircle.isNotEmpty ||
-                          work.vas.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        WorkRelationPills(work: work),
                       ],
                       if (showProgress && progress != null) ...[
                         const SizedBox(height: 6),
@@ -231,18 +245,37 @@ class WorkListRow extends StatelessWidget {
 
 /// 作品徽章 + 标签（全部展示，不截断；无 DLsite、无 CV 徽章、标签无 # 前缀）。
 class WorkMetaPills extends StatelessWidget {
-  const WorkMetaPills({super.key, required this.work, this.maxCv = 0});
+  const WorkMetaPills({
+    super.key,
+    required this.work,
+    this.maxCv = 0,
+    this.multilingualLabel,
+    this.onMultilingualTap,
+  });
 
   final Work work;
 
   /// 兼容旧参数（CV 不再以徽章展示）。
   final int maxCv;
 
+  /// 多语言 pill 文案（如「多语言」）；非空时插在年龄/字幕之后、普通标签之前。
+  final String? multilingualLabel;
+
+  /// 点击多语言 pill 的回调（通常弹出语言版本菜单）。
+  final VoidCallback? onMultilingualTap;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final badges = <Widget>[
+      // 社团标签放在最前（年龄分级之前）。
+      if (work.displayCircle.isNotEmpty)
+        _Pill(
+          text: work.displayCircle,
+          background: theme.colorScheme.secondaryContainer,
+          foreground: theme.colorScheme.onSecondaryContainer,
+        ),
       if (work.nsfw)
         _Pill(
           text: 'R18',
@@ -265,19 +298,40 @@ class WorkMetaPills extends StatelessWidget {
           foreground: theme.colorScheme.onPrimaryContainer,
         ),
     ];
+    if (multilingualLabel != null && multilingualLabel!.isNotEmpty) {
+      badges.add(
+        _Pill(
+          text: multilingualLabel!,
+          icon: Icons.language_rounded,
+          background: theme.colorScheme.tertiaryContainer,
+          foreground: theme.colorScheme.onTertiaryContainer,
+          onTap: onMultilingualTap,
+        ),
+      );
+    }
     final tags = work.tags
         .map((tag) => _Pill(
               text: tag.localizedName('zh'),
-              background: Colors.transparent,
+              background: theme.colorScheme.surfaceContainerHighest,
               foreground: theme.colorScheme.onSurfaceVariant,
-              borderColor: theme.colorScheme.outlineVariant,
             ))
         .toList();
-    if (badges.isEmpty && tags.isEmpty) return const SizedBox.shrink();
+    final vaPills = [
+      for (final va in work.vas)
+        if (va.name.isNotEmpty)
+          _Pill(
+            text: va.name,
+            background: theme.colorScheme.tertiaryContainer,
+            foreground: theme.colorScheme.onTertiaryContainer,
+          ),
+    ];
+    if (badges.isEmpty && tags.isEmpty && vaPills.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Wrap(
       spacing: 5,
       runSpacing: 5,
-      children: [...badges, ...tags],
+      children: [...badges, ...tags, ...vaPills],
     );
   }
 }
@@ -288,33 +342,52 @@ class _Pill extends StatelessWidget {
     required this.background,
     required this.foreground,
     this.borderColor,
+    this.icon,
+    this.onTap,
   });
 
   final String text;
   final Color background;
   final Color foreground;
   final Color? borderColor;
+  final IconData? icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final child = Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(6),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
-      child: Text(
-        text,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11,
-          height: 1.18,
-          color: foreground,
-          fontWeight: FontWeight.w500,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 12, color: foreground),
+            const SizedBox(width: 3),
+          ],
+          Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.18,
+              color: foreground,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
       ),
+    );
+    if (onTap == null) return child;
+    return InkWell(
+      borderRadius: BorderRadius.circular(6),
+      onTap: onTap,
+      child: child,
     );
   }
 }
@@ -392,6 +465,9 @@ class WorkListTile extends StatelessWidget {
     );
   }
 }
+
+
+
 
 
 

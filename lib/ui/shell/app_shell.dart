@@ -1,16 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../home/home_page.dart';
 import '../library/collection_page.dart';
 import '../player/mini_player.dart';
-import '../settings/settings_page.dart';
+import '../profile/profile_page.dart';
 
-/// 应用主框架：3 个标签页（首页 / 资料库 / 设置）+ 顶部常驻搜索框 + 迷你播放器。
+/// 应用主框架：3 个标签页（首页 / 资料库 / 档案）+ 迷你播放器。
 ///
 /// 详情 / 搜索 / 收藏子页等页面都压在**内部 Navigator** 上，因此
-/// 顶部搜索框、底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
+/// 底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
 /// 播放页由 [AppRoutes.openPlayer] 推到根 Navigator（全屏无导航栏）。
+/// 底部导航使用高斯模糊 + 半透明着色（低端/无障碍自动降级为纯色）。
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -25,7 +28,7 @@ class _AppShellState extends State<AppShell> {
   static const List<Widget> _pages = [
     HomePage(),
     CollectionPage(),
-    SettingsPage(),
+    ProfilePage(),
   ];
 
   @override
@@ -55,10 +58,7 @@ class _AppShellState extends State<AppShell> {
   Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
     if (settings.name != Navigator.defaultRouteName) return null;
     return PageRouteBuilder<void>(
-      pageBuilder: (_, __, ___) => _TabsView(
-        index: _index,
-        pages: _pages,
-      ),
+      pageBuilder: (_, __, ___) => _TabsView(index: _index, pages: _pages),
       transitionDuration: Duration.zero,
       reverseTransitionDuration: Duration.zero,
     );
@@ -66,6 +66,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -93,34 +94,42 @@ class _AppShellState extends State<AppShell> {
             const MiniPlayer(),
           ],
         ),
-        bottomNavigationBar: ValueListenableBuilder<int>(
-          valueListenable: _index,
-          builder: (context, index, _) => NavigationBar(
-            selectedIndex: index,
-            onDestinationSelected: _onDestinationSelected,
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: '首页',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.video_library_outlined),
-                selectedIcon: Icon(Icons.video_library_rounded),
-                label: '资料库',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings_rounded),
-                label: '设置',
-              ),
-            ],
+        bottomNavigationBar: GlassContainer(
+          blurSigma: 22,
+          border: Border(
+            top: BorderSide(color: AppSurfaces.glassBorder(scheme)),
+          ),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _index,
+            builder: (context, index, _) => NavigationBar(
+              selectedIndex: index,
+              onDestinationSelected: _onDestinationSelected,
+              backgroundColor: Colors.transparent,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.home_outlined),
+                  selectedIcon: Icon(Icons.home_rounded),
+                  label: '首页',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.video_library_outlined),
+                  selectedIcon: Icon(Icons.video_library_rounded),
+                  label: '资料库',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.person_outline_rounded),
+                  selectedIcon: Icon(Icons.person_rounded),
+                  label: '档案',
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
 /// 标签页容器（内部 Navigator 的根页面），保持各标签页状态。
 class _TabsView extends StatelessWidget {
   const _TabsView({required this.index, required this.pages});
@@ -132,10 +141,8 @@ class _TabsView extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<int>(
       valueListenable: index,
-      builder: (context, value, _) => IndexedStack(
-        index: value,
-        children: pages,
-      ),
+      builder: (context, value, _) =>
+          IndexedStack(index: value, children: pages),
     );
   }
 }

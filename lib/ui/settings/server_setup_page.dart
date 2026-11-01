@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../../data/api/kikoeru_api.dart';
 import '../../data/models/auth.dart';
 import '../../state/auth_state.dart';
@@ -261,25 +262,38 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
     final busy = auth.busy || _saving;
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.firstRun ? '欢迎使用 Kikoe' : '服务器与账号')),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.only(top: 8, bottom: 24),
-              children: [
-                if (widget.firstRun)
-                  _buildWelcome(context)
-                else
-                  _buildStatusBanner(context, auth),
-                _buildServerSection(context, busy),
-                _buildAccountSection(context, busy),
-              ],
+      extendBodyBehindAppBar: true,
+      appBar: glassAppBar(
+        context,
+        title: Text(widget.firstRun ? '欢迎使用 Kikoe' : '服务器与账号'),
+      ),
+      body: Container(
+        decoration: BoxDecoration(gradient: AppSurfaces.pageGradient(scheme)),
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  0,
+                  glassAppBarInset(context) + 8,
+                  0,
+                  24,
+                ),
+                children: [
+                  if (widget.firstRun)
+                    _buildWelcome(context)
+                  else
+                    _buildStatusBanner(context, auth),
+                  _buildServerSection(context, busy),
+                  _buildAccountSection(context, busy),
+                ],
+              ),
             ),
-          ),
-          if (widget.firstRun) _buildBottomBar(busy),
-        ],
+            if (widget.firstRun) _buildBottomBar(busy),
+          ],
+        ),
       ),
     );
   }

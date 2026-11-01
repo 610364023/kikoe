@@ -10,11 +10,12 @@ import '../common/states.dart';
 ///
 /// - 已标记 A、未标记 B：命名并保存「标记点」；
 /// - 已标记 A + B：命名并保存「标记时间段」；
-/// - 初始状态：打开标记管理菜单。
+/// - 初始状态：由播放页打开沉浸式标记列表（[onOpenManager]）。
 Future<void> handleAbButtonLongPress(
   BuildContext context,
-  PlaybackController controller,
-) async {
+  PlaybackController controller, {
+  VoidCallback? onOpenManager,
+}) async {
   final loop = controller.abLoop;
   if (loop.a != null && loop.b == null) {
     await _promptAndSaveMarker(context, controller, segment: false);
@@ -24,7 +25,7 @@ Future<void> handleAbButtonLongPress(
     await _promptAndSaveMarker(context, controller, segment: true);
     return;
   }
-  await showMarkerManager(context, controller);
+  onOpenManager?.call();
 }
 
 Future<void> _promptAndSaveMarker(
@@ -94,13 +95,24 @@ class _MarkerNameDialogState extends State<_MarkerNameDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return AlertDialog(
-      title: Text(widget.title),
+      backgroundColor: Colors.black.withValues(alpha: 0.9),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      title: Text(
+        widget.title,
+        style: theme.textTheme.titleMedium?.copyWith(color: Colors.white),
+      ),
       content: TextField(
         controller: _controller,
         autofocus: true,
         maxLength: 40,
-        decoration: const InputDecoration(hintText: '标记名称', counterText: ''),
+        style: const TextStyle(color: Colors.white),
+        decoration: InputDecoration(
+          hintText: '标记名称',
+          counterText: '',
+          hintStyle: TextStyle(color: Colors.white.withValues(alpha: 0.4)),
+        ),
         onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
@@ -117,21 +129,9 @@ class _MarkerNameDialogState extends State<_MarkerNameDialog> {
   }
 }
 
-/// 标记管理菜单：列出当前曲目 / 当前作品的标记。
-Future<void> showMarkerManager(
-  BuildContext context,
-  PlaybackController controller,
-) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    builder: (_) => MarkerManagerSheet(controller: controller),
-  );
-}
-
-class MarkerManagerSheet extends StatelessWidget {
-  const MarkerManagerSheet({super.key, required this.controller});
+/// 沉浸式标记列表（替换播放页主体界面，不使用原生弹窗）。
+class MarkerManagerPanel extends StatelessWidget {
+  const MarkerManagerPanel({super.key, required this.controller});
 
   final PlaybackController controller;
 
@@ -139,8 +139,8 @@ class MarkerManagerSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final track = controller.current;
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.72,
+    return Container(
+      key: const Key('marker-panel'),
       child: ListenableBuilder(
         listenable: controller.markerStore,
         builder: (context, _) {
@@ -150,75 +150,81 @@ class MarkerManagerSheet extends StatelessWidget {
               .toList();
           final total = trackMarkers.length + workMarkers.length;
           return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 2, 8, 4),
+                padding: const EdgeInsets.fromLTRB(4, 0, 0, 4),
                 child: Row(
                   children: [
-                    Text('播放标记', style: theme.textTheme.titleMedium),
-                    const SizedBox(width: 8),
                     Text(
-                      '$total 个',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                      '$total 个标记',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: Colors.white38,
                       ),
                     ),
                     const Spacer(),
-                    TextButton.icon(
+                    IconButton(
+                      key: const Key('marker-panel-export'),
+                      tooltip: '导出本作品标记',
                       onPressed: total == 0
                           ? null
                           : () =>
                                 unawaited(_exportMarkers(context, controller)),
-                      icon: const Icon(Icons.ios_share_rounded, size: 18),
-                      label: const Text('导出'),
+                      icon: Icon(
+                        Icons.ios_share_rounded,
+                        size: 20,
+                        color: total == 0 ? Colors.white24 : Colors.white70,
+                      ),
                     ),
                     if (trackMarkers.isNotEmpty)
                       IconButton(
+                        key: const Key('marker-panel-clear'),
                         tooltip: '清除本曲标记',
                         onPressed: () =>
                             unawaited(_clearTrackMarkers(context, controller)),
-                        icon: const Icon(Icons.delete_sweep_outlined),
+                        icon: const Icon(
+                          Icons.delete_sweep_outlined,
+                          size: 20,
+                          color: Colors.white70,
+                        ),
                       ),
-                    IconButton(
-                      key: const Key('marker-manager-close'),
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                    ),
                   ],
                 ),
               ),
-              const Divider(height: 1),
               Expanded(
                 child: total == 0
-                    ? const EmptyState(
-                        icon: Icons.flag_outlined,
-                        title: '暂无播放标记',
-                        subtitle: '单击 A-B 按钮标记时间点/时间段，长按可命名保存',
+                    ? Center(
+                        child: Text(
+                          '暂无播放标记\n播放中长按 A-B 按钮可命名保存标记',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: Colors.white38,
+                            height: 1.6,
+                          ),
+                        ),
                       )
                     : ListView(
-                        padding: const EdgeInsets.only(bottom: 16),
+                        key: const Key('marker-panel-list'),
+                        padding: EdgeInsets.zero,
                         children: [
-                          if (trackMarkers.isNotEmpty) ...[
+                          if (trackMarkers.isNotEmpty)
                             _SectionLabel(
                               label: '当前曲目 · ${track?.trackTitle ?? ''}',
                             ),
-                            for (final marker in trackMarkers)
-                              _MarkerTile(
-                                controller: controller,
-                                marker: marker,
-                                showTrackTitle: false,
-                              ),
-                          ],
-                          if (workMarkers.isNotEmpty) ...[
+                          for (final marker in trackMarkers)
+                            _MarkerTile(
+                              controller: controller,
+                              marker: marker,
+                              showTrackTitle: false,
+                            ),
+                          if (workMarkers.isNotEmpty)
                             const _SectionLabel(label: '本作品其他曲目'),
-                            for (final marker in workMarkers)
-                              _MarkerTile(
-                                controller: controller,
-                                marker: marker,
-                                showTrackTitle: true,
-                              ),
-                          ],
+                          for (final marker in workMarkers)
+                            _MarkerTile(
+                              controller: controller,
+                              marker: marker,
+                              showTrackTitle: true,
+                            ),
                         ],
                       ),
               ),
@@ -265,13 +271,14 @@ class _SectionLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+      padding: const EdgeInsets.fromLTRB(6, 12, 6, 2),
       child: Text(
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: Colors.white38,
+          letterSpacing: 0.3,
         ),
       ),
     );
@@ -295,70 +302,102 @@ class _MarkerTile extends StatelessWidget {
     final subtitle = showTrackTitle
         ? '${marker.kind.label} · ${marker.timeLabel} · ${marker.trackTitle}'
         : '${marker.kind.label} · ${marker.timeLabel}';
-    return ListTile(
-      onTap: () {
-        Navigator.of(context).pop();
-        unawaited(controller.applyMarkerLoop(marker));
-        showSnack(
-          context,
-          marker.isSegment ? '已开始循环「${marker.name}」' : '已跳转到「${marker.name}」',
-        );
-      },
-      leading: Icon(
-        marker.isSegment ? Icons.linear_scale_rounded : Icons.flag_rounded,
-        color: marker.isSegment
-            ? theme.colorScheme.tertiary
-            : theme.colorScheme.primary,
-      ),
-      title: Text(marker.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        subtitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
+    return InkWell(
+      key: Key('marker-item-${marker.id}'),
+      onTap: () => unawaited(controller.applyMarkerLoop(marker)),
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Row(
+          children: [
+            Icon(
+              marker.isSegment
+                  ? Icons.linear_scale_rounded
+                  : Icons.flag_rounded,
+              size: 20,
+              color: marker.isSegment
+                  ? Colors.orangeAccent
+                  : theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    marker.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: Colors.white,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: Colors.white38,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: Key('marker-item-loop-${marker.id}'),
+              tooltip: marker.isSegment ? '开始 A-B 循环' : '跳转到标记点',
+              onPressed: () => unawaited(controller.applyMarkerLoop(marker)),
+              icon: Icon(
+                marker.isSegment
+                    ? Icons.repeat_rounded
+                    : Icons.play_arrow_rounded,
+                size: 20,
+                color: Colors.white70,
+              ),
+            ),
+            IconButton(
+              key: Key('marker-item-rename-${marker.id}'),
+              tooltip: '重命名',
+              onPressed: () => unawaited(_rename(context)),
+              icon: const Icon(
+                Icons.edit_outlined,
+                size: 18,
+                color: Colors.white70,
+              ),
+            ),
+            IconButton(
+              key: Key('marker-item-delete-${marker.id}'),
+              tooltip: '删除',
+              onPressed: () => unawaited(_delete(context)),
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                size: 19,
+                color: Colors.white54,
+              ),
+            ),
+          ],
         ),
-      ),
-      trailing: PopupMenuButton<String>(
-        tooltip: '更多',
-        onSelected: (value) => unawaited(_handleMenu(context, value)),
-        itemBuilder: (context) => [
-          if (marker.isSegment)
-            const PopupMenuItem(value: 'loop', child: Text('开始 A-B 循环')),
-          if (marker.trackKey == controller.current?.trackKey)
-            const PopupMenuItem(value: 'queue', child: Text('加入队列')),
-          const PopupMenuItem(value: 'rename', child: Text('重命名')),
-          const PopupMenuItem(value: 'delete', child: Text('删除')),
-        ],
       ),
     );
   }
 
-  Future<void> _handleMenu(BuildContext context, String value) async {
-    switch (value) {
-      case 'loop':
-        Navigator.of(context).pop();
-        await controller.applyMarkerLoop(marker);
-      case 'rename':
-        final name = await promptMarkerName(
-          context,
-          title: '重命名标记',
-          initialName: marker.name,
-        );
-        if (name == null || name.trim().isEmpty) return;
-        await controller.renameMarker(marker.id, name.trim());
-        if (!context.mounted) return;
-        showSnack(context, '已重命名');
-      case 'queue':
-        final track = controller.current;
-        if (track == null) return;
-        await controller.addToQueue(track);
-        if (!context.mounted) return;
-        showSnack(context, '已把当前曲目加入队列');
-      case 'delete':
-        await controller.deleteMarker(marker.id);
-        if (!context.mounted) return;
-        showSnack(context, '已删除「${marker.name}」');
-    }
+  Future<void> _rename(BuildContext context) async {
+    final name = await promptMarkerName(
+      context,
+      title: '重命名标记',
+      initialName: marker.name,
+    );
+    if (name == null || name.trim().isEmpty) return;
+    await controller.renameMarker(marker.id, name.trim());
+    if (!context.mounted) return;
+    showSnack(context, '已重命名');
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    await controller.deleteMarker(marker.id);
+    if (!context.mounted) return;
+    showSnack(context, '已删除「${marker.name}」');
   }
 }

@@ -43,7 +43,7 @@ void main() {
     await pumpShell(tester);
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    for (final label in ['首页', '资料库', '设置']) {
+    for (final label in ['首页', '资料库', '档案']) {
       expect(navLabel(label), findsOneWidget, reason: '缺少导航标签 $label');
     }
     // 第四轮：搜索入口只在首页 AppBar，不再有 AppShell 顶部搜索栏。
@@ -72,11 +72,12 @@ void main() {
     expect(find.text('Track1 第1轨'), findsOneWidget, reason: '迷你播放器应常驻');
     expect(find.byKey(const ValueKey('home-search-field')), findsNothing);
 
-    await tester.tap(navLabel('设置'));
+    await tester.tap(navLabel('档案'));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 80);
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('账号与服务器'), findsOneWidget);
+    expect(find.text('档案'), findsWidgets);
+    expect(find.text('本地内容'), findsOneWidget);
     expect(find.text('Track1 第1轨'), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-field')), findsNothing);
   });

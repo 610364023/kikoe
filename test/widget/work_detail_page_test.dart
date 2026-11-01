@@ -154,16 +154,23 @@ void main() {
     await pumpFrames(tester, count: 6);
 
     expect(find.text('曲目'), findsWidgets);
-    expect(find.textContaining('音频'), findsWidgets);
     expect(find.textContaining('第一轨'), findsWidgets);
-    // 字幕文件不出现在目录树。
+    // 专辑模式下字幕文件不出现在目录树；txt 文档行显示在「其他内容」。
     expect(find.textContaining('.vtt'), findsNothing);
-    // txt 文档行显示并可交互。
     expect(find.text('台本.txt'), findsOneWidget);
     expect(find.textContaining('台本 / 文本文档'), findsOneWidget);
-    expect(find.byTooltip('查看/翻译文档'), findsWidgets);
 
-    // 点击文件夹折叠/展开。
+    // 回到顶部切换「原始」模式（模式切换控件随列表滚动，不能先滚走）。
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    await tester.tap(find.text('原始'));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(find.textContaining('音频'), findsWidgets);
     await tester.tap(find.textContaining('音频').first);
     await tester.pump();
     await pumpFrames(tester, count: 4);

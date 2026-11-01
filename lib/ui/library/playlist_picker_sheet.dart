@@ -7,14 +7,14 @@ import '../../state/search_state.dart';
 import '../common/states.dart';
 import 'playlist_cover.dart';
 
-/// 新建 / 重命名歌单的输入对话框。
+/// 新建 / 重命名收藏夹的输入对话框。
 ///
 /// 返回用户确认后的名称；取消或输入为空时返回 null。
 Future<String?> showPlaylistNameDialog(
   BuildContext context, {
-  String title = '新建歌单',
+  String title = '新建收藏夹',
   String confirmLabel = '创建',
-  String hint = '给歌单起个名字',
+  String hint = '给收藏夹起个名字',
   String? initialName,
 }) async {
   final result = await showDialog<String>(
@@ -88,7 +88,7 @@ class _PlaylistNameDialogState extends State<_PlaylistNameDialog> {
   }
 }
 
-/// 打开「添加到歌单」底部面板，供作品详情页与收藏页复用。
+/// 打开「添加到收藏夹」底部面板，供作品详情页与收藏页复用。
 Future<void> showAddToPlaylistSheet(BuildContext context, Work work) {
   final collection = context.read<CollectionState>();
   return showModalBottomSheet<void>(
@@ -134,7 +134,7 @@ class _AddToPlaylistSheet extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('添加到歌单', style: theme.textTheme.titleMedium),
+                        Text('添加到收藏夹', style: theme.textTheme.titleMedium),
                         Text(
                           work.title,
                           maxLines: 1,
@@ -155,8 +155,8 @@ class _AddToPlaylistSheet extends StatelessWidget {
                   ? const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: EmptyState(
-                        title: '还没有歌单',
-                        subtitle: '先新建一个歌单，再把作品放进去',
+                        title: '还没有收藏夹',
+                        subtitle: '先新建一个收藏夹，再把作品放进去',
                         icon: Icons.queue_music_rounded,
                         compact: true,
                       ),
@@ -200,7 +200,7 @@ class _AddToPlaylistSheet extends StatelessWidget {
                           onTap: contains
                               ? () => showSnack(
                                   context,
-                                  '已在歌单「${playlist.name}」中',
+                                  '已在收藏夹「${playlist.name}」中',
                                 )
                               : () async {
                                   await collection.addToPlaylist(
@@ -222,7 +222,7 @@ class _AddToPlaylistSheet extends StatelessWidget {
                 color: theme.colorScheme.primary,
               ),
               title: Text(
-                '新建歌单并添加',
+                '新建收藏夹并添加',
                 style: TextStyle(color: theme.colorScheme.primary),
               ),
               onTap: () async {

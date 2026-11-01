@@ -1,19 +1,74 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 
 import '../../state/playback/playback_controller.dart';
+import '../asr/asr_sheet.dart';
+import '../common/states.dart';
+import 'player_common.dart';
 
-/// 「选择字幕」底部菜单：内嵌字幕 / ASR 歌词 / 关闭歌词。
+/// 「选择字幕」底部菜单：内嵌字幕 / ASR 歌词 / 关闭歌词，以及生成 ASR 歌词。
 ///
-/// 只切换已有资源，不提供生成入口（生成 ASR 的提示统一从播放页移除）。
+/// 浅色 App 下也使用暗色模糊层，避免亮白弹窗突兀。
 Future<void> showLyricSourceSheet(
   BuildContext context,
   PlaybackController controller,
-) {
-  return showModalBottomSheet<void>(
+) async {
+  final baseTheme = Theme.of(context);
+  final darkTheme = ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.dark,
+    colorScheme: ColorScheme.fromSeed(
+      seedColor: baseTheme.colorScheme.primary,
+      brightness: Brightness.dark,
+    ),
+    textTheme: baseTheme.textTheme,
+  );
+  final action = await showModalBottomSheet<_LyricSourceAction>(
     context: context,
     useSafeArea: true,
-    builder: (_) => _LyricSourceSheet(controller: controller),
+    isScrollControlled: true,
+    showDragHandle: false,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    builder: (_) => Theme(
+      data: darkTheme,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: ColoredBox(
+            color: Colors.black.withValues(alpha: 0.78),
+            child: _LyricSourceSheet(controller: controller),
+          ),
+        ),
+      ),
+    ),
   );
+  if (action == _LyricSourceAction.generateAsr && context.mounted) {
+    await _generateAsr(context, controller);
+  }
+}
+
+enum _LyricSourceAction { generateAsr }
+
+Future<void> _generateAsr(
+  BuildContext context,
+  PlaybackController controller,
+) async {
+  final track = controller.current;
+  if (track == null) return;
+  final work = workForTrack(track, controller.currentWork);
+  await showAsrSheetForPlayback(context, work: work, track: track);
+  await controller.reloadLyric();
+  if (!context.mounted) return;
+  if (!controller.hasLyric) {
+    showSnack(context, '暂未生成 ASR 歌词，可稍后重试', error: true);
+    return;
+  }
+  await controller.selectLyricSource(LyricSource.asr);
+  if (!context.mounted) return;
+  showSnack(context, '已生成并切换到 ASR 歌词');
 }
 
 class _LyricSourceSheet extends StatefulWidget {
@@ -32,20 +87,12 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // 顶部 drag handle 由全局 BottomSheetThemeData.showDragHandle 提供，这里不再自绘。
     return SafeArea(
       top: false,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const SizedBox(height: 8),
-          Container(
-            width: 36,
-            height: 4,
-            decoration: BoxDecoration(
-              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 6, 8, 0),
             child: Row(
@@ -102,7 +149,20 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
                       ),
                       child: Text('当前曲目暂无可用字幕'),
                     ),
-                  const SizedBox(height: 10),
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const Key('lyric-source-generate-asr'),
+                    enabled: widget.controller.current != null,
+                    onTap: widget.controller.current == null
+                        ? null
+                        : () => Navigator.of(
+                            context,
+                          ).pop(_LyricSourceAction.generateAsr),
+                    leading: const Icon(Icons.auto_awesome_rounded, size: 22),
+                    title: const Text('生成 ASR 歌词'),
+                    subtitle: const Text('为当前曲目基于音频生成字幕'),
+                  ),
+                  const SizedBox(height: 8),
                 ],
               );
             },

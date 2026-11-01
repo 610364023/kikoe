@@ -21,6 +21,7 @@ import 'package:kikoe/data/models/download.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/download/disk_space.dart';
+import 'package:kikoe/services/playback/persistent_playlist_store.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
@@ -188,6 +189,7 @@ void main() {
       subtitles: SubtitleRepository(api: api, cache: cache),
       tagCatalog: TagCatalog(api: api),
       markerStore: MarkerStore(),
+      persistentPlaylist: PersistentPlaylistStore(),
     );
   });
 

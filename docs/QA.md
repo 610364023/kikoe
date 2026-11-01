@@ -2,17 +2,17 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-01（第四轮功能回归）
+> 负责人：qa-verifier · 最后更新：2026-11-01（第五轮功能回归）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | --- | --- |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（447 / 447） |
-| 测试文件 | 29 个（单元 / 服务 / 翻译 19 + widget 测试 10） |
+| `flutter test` | ✅ 全部通过（455 / 455） |
+| 测试文件 | 30 个（单元 / 服务 / 翻译 19 + widget 测试 11） |
 | 截图 | ✅ Android 模拟器真机截图 15 张（`real_*.png`，见 §5） |
-| 构建产物 | ✅ Release APK `build/app/outputs/flutter-apk/app-release.apk`（63.69 MB，见 §4）；Windows 桌面版（Lead 验证） |
+| 构建产物 | ✅ Release APK `build/app/outputs/flutter-apk/app-release.apk`（63.68 MB，见 §4）；Windows 桌面版可预览（无音频，见 §6） |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -42,19 +42,20 @@
 | `translation_widgets_test.dart` | 19 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板 |
 | `asr_dashscope_test.dart` | 24 | **新增**：阿里云百炼 ASR 客户端（qwen-audio-3.1-asr-flash）：请求构造、响应解析、错误与取消、Key 优先级 |
 
-### 2.2 Widget 测试（10 个文件 / 66 用例）
+### 2.2 Widget 测试（11 个文件 / 74 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
-| `app_shell_test.dart` | 3 | 3 Tab（首页/资料库/设置）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根 |
-| `home_page_test.dart` | 6 | 首页 AppBar 搜索框、最新/热门/推荐（推荐走 `fetchRecommendations`）、仅 masonry 卡片、无布局切换、隐藏 NSFW、进详情、错误态 |
+| `app_shell_test.dart` | 3 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根 |
+| `home_page_test.dart` | 6 | 首页 AppBar 搜索框、最新/热门/推荐（推荐走 `fetchRecommendations`）、仅 masonry 卡片、`WorkMetaPills` 彩色标签、无布局切换、隐藏 NSFW、进详情、错误态 |
 | `home_search_test.dart` | 5 | **新增（替代已删除的独立搜索页测试）**：聚焦预选词（历史/热门标签/筛选/高级搜索）、联想 `home-suggest-*` → token chip、DSL 提交、文本搜索结果、取消回信息流、筛选面板、高级搜索面板 |
-| `player_page_test.dart` | 24 | 封面模式单屏（真实比例封面、字幕预览、图标字幕/作品详情按钮、无分享/CV/角标）、三尺寸双模式无 overflow、播放控制、进度 seek、播放模式四态图标、选择字幕面板（无 ASR 生成）、A-B 三态与进度标记、标记管理与保存、歌词模式（进入/跟随/点行 seek/退出播放页/回封面/系统返回）、下滑退出、缓冲环、定时/队列/收藏/错误 |
+| `player_page_test.dart` | 25 | 封面模式单屏（真实比例封面、字幕纵深预览、三行标题、图标字幕/作品详情按钮、无分享/CV/角标）、三尺寸双模式无 overflow、播放控制、进度 seek、播放模式四态图标、选择字幕面板（含生成 ASR → AsrSheet）、A-B 三态与进度标记、**沉浸式标记列表**（marker-panel）、**沉浸式播放列表**（player-queue-list / 当前播放队列 / 最近播放 / 关闭返回封面）、歌词模式（进入/跟随/点行 seek/lyrics-close 退出）、下滑退出、缓冲环、定时/收藏/错误 |
 | `mini_player_test.dart` | 6 | 无播放隐藏、曲目/歌词、播放键、播放列表键、左右滑切歌、点击进播放页、无歌词回退 |
-| `work_detail_page_test.dart` | 7 | 封面+标题并列与 `detail-title-toggle`、信息内嵌头部（无模糊背景、标签无 #/DLsite、社团+声优合并）、目录树（文件夹折叠/`.vtt` 隐藏/`.txt` 文档行/查看翻译文档）、播放全部、收藏、失败重试 |
-| `collection_page_test.dart` | 4 | 资料库标题、下载管理二级入口、无布局切换、收藏/歌单/历史空态与新建歌单 |
+| `work_detail_page_test.dart` | 7 | 封面+标题并列与 `detail-title-toggle`、信息内嵌头部（标签无 #/DLsite、社团+声优统一彩色 pill）、**专辑/原始双模式**与目录树（原始模式文件夹折叠/`.vtt` 隐藏/`.txt` 文档行）、播放全部、收藏、失败重试 |
+| `collection_page_test.dart` | 5 | 资料库标题、下载管理二级入口、无布局切换、**收藏/播放列表/历史**三 Tab 空态、**新建收藏夹**（标题菜单→创建→切换）、**播放列表 Tab 展示持久化播放记录**（PersistentPlaylistStore） |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
-| `settings_page_test.dart` | 4 | 分组渲染与账号状态、主题模式、存储与关于、下载并发数、翻译分组、详情页标题默认原文开关 |
+| `settings_page_test.dart` | 4 | 分组渲染与账号状态、主题模式、存储与关于、下载并发数、翻译分组、详情页标题默认原文开关（设置页第五轮重设计后仍全绿） |
+| `profile_page_test.dart` | 6 | **新增**：档案页账号卡片（未登录/已登录+退出确认）、云端同步区、统计 4 项、数据区（存储占用/清理缓存确认/下载管理/导出弹窗/导入弹窗）、详细设置二级入口、360×640 无 overflow |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
 
 测试基础设施位于 `test/helpers/`：
@@ -73,16 +74,16 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (447 / 447)
+All tests passed!   (455 / 455)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 29（单元 / 服务 / 翻译 19 + widget 测试 10） |
-| 用例总数 | **447**（`flutter test` 统计 +447） |
+| 测试文件 | 30（单元 / 服务 / 翻译 19 + widget 测试 11） |
+| 用例总数 | **455**（`flutter test` 统计 +455） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
-> 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；截图由 Android 模拟器真机运行生成。
+> 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；截图由 Android 模拟器真机运行生成。
 
 ## 4. 构建与运行验证
 
@@ -90,32 +91,31 @@ All tests passed!   (447 / 447)
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
 | 测试 | `flutter test` | ✅ 447 / 447 |
-| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（66,787,863 bytes / 63.69 MB，debug 签名；2026-11-01 16:34 构建，Gradle `assembleRelease` 73.3s）；已同步 `dist/kikoe-1.0.0-release.apk` |
-| Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ 第四轮验收：3 Tab 框架、首页集成搜索（历史友好标签/联想/高级搜索）、推荐、彩色卡片标签、详情封面+标题与文档查看器、播放页字幕纵深/图标按钮/四态循环、歌词模式、资料库、翻译设置（DeepSeek/Bing）、ASR 设置与生成面板（百炼）全部通过 |
+| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（66,771,911 bytes / 63.68 MB，debug 签名；2026-11-01 21:13 构建，Gradle `assembleRelease` 65.0s）；已同步 `dist/kikoe-1.0.0-release.apk` |
+| Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ 第五轮验收：3 Tab（首页/资料库/档案）、档案页与设置页重设计（毛玻璃 AppBar/统一圆角）、首页集成搜索/推荐/彩色 pill 卡片、详情专辑·原始双模式/缓存秒开/长按多选、沉浸式播放列表与标记面板、歌词动画与滑动回封面、资料库收藏夹与持久播放列表、翻译（DeepSeek/Bing）、ASR（百炼）全部通过 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图清单（`docs/screenshots/`）
 
-> 第四轮功能验收后重新真机截图，命名 `real_*.png`（1080×2400 Android 模拟器，共 15 张）。
+> 第五轮功能验收后真机截图，命名 `real_*.png`（1080×2400 Android 模拟器，共 15 张；旧图已清理）。
 
 | 文件 | 内容 |
 | --- | --- |
-| `real_01_home_cards.png` | 首页卡片流：搜索框 + 最新/热门/推荐 + 彩色社团/声优标签 |
-| `real_02_home_search.png` | 首页聚焦搜索：搜索历史友好标签 + 热门标签 + 筛选/高级搜索按钮 |
-| `real_03_search_results.png` | 同页搜索结果：标签 chip + 取消搜索 + 结果数 |
-| `real_04_advanced_search.png` | 高级搜索面板：标签/社团/声优/排序/筛选 |
-| `real_05_recommend.png` | 推荐 Tab |
-| `real_06_detail.png` | 作品详情：封面与标题并列、单语言标题、彩色标签 |
-| `real_07_tracks.png` | 目录树曲目列表：文件夹/音频/文档行，文件名原文 + 小灰译文 |
-| `real_08_doc_viewer.png` | 台本文档查看器：右上角翻译/编码图标 |
-| `real_09_player.png` | 播放页：封面缩小 + 5~7 行字幕纵深 + 图标字幕/详情按钮 + 四态循环图标 |
-| `real_10_lyrics.png` | 歌词模式：跟随滚动 / 当前行平滑进度条 / 顶部退出 + 回封面 |
-| `real_11_library.png` | 资料库：收藏/歌单/历史 + 下载管理二级入口 |
-| `real_12_translation_settings.png` | 翻译设置：每场景开关 + 渠道下拉、Bing 免费、已是目标语言跳过 |
-| `real_13_asr_settings.png` | ASR 设置：阿里云百炼 qwen-audio-3.1-asr-flash、Key 已配置掩码 |
-| `real_14_asr_sheet.png` | ASR 生成面板：百炼已配置 / 开始生成 |
-| `real_15_settings.png` | 设置-外观：详情页标题默认显示原文等 |
-
+| `real_01_home_cards.png` | 首页卡片流：小阴影边框 + 淡灰标签 + 社团在前彩色 pill + 底栏 首页/资料库/档案 |
+| `real_02_home_search.png` | 首页内联搜索：历史 / 热门标签 / 筛选 / 高级搜索 |
+| `real_03_search_results.png` | 同页搜索结果 + 取消搜索 |
+| `real_04_recommend.png` | 推荐 Tab |
+| `real_05_detail_album.png` | 详情-专辑模式：主列表路径 WAV/无SE、平铺无序号、下载全部/收藏、多语言 pill |
+| `real_06_detail_original.png` | 详情-原始模式：完整目录树、显示扩展名与字幕文件 |
+| `real_07_detail_multiselect.png` | 长按多选：全选 / 加入播放队列 / 下载 / 退出 |
+| `real_08_player.png` | 播放页：译文标题三行、字幕纵深、图标字幕/作品详情 |
+| `real_09_player_queue.png` | 沉浸式播放列表：主体替换、模糊背景、当前队列、按钮高亮 |
+| `real_10_lyrics.png` | 歌词页：边缘渐隐、平滑进度条、右下角图标跟随按钮、行末时间 |
+| `real_11_lyric_source.png` | 选择字幕菜单：内嵌 / 关闭 / 生成 ASR 歌词，暗色模糊 |
+| `real_12_library.png` | 资料库：收藏 / 播放列表 / 历史 + 收藏夹倒三角菜单 |
+| `real_13_library_playlist.png` | 持久化播放列表：跨作品记录 / 清空 / 下载状态 |
+| `real_14_profile.png` | 档案页：账号 / 云端 / 统计 / 数据 / 设置入口 |
+| `real_15_settings.png` | 设置页重设计：分区卡片、统一圆角/对齐、毛玻璃 AppBar |
 ## 6. 已知问题与限制
 
 | 级别 | 问题 | 说明 / 处理 |
@@ -123,7 +123,7 @@ All tests passed!   (447 / 447)
 | 低 | 登录失败提示偏泛化 | 错误密码时显示「登录状态已失效，请重新登录」而非「账号或密码错误」；不影响登录流程 |
 | 低 | 登录输入框中文 IME 自动化测试限制 | widget 测试用 `enterText` 注入文本，不模拟真机中文输入法候选过程；真机可正常输入 |
 | 低 | 封面真实比例需要一次图片解码 | 首屏 4:3 占位，解码后按真实比例渲染并缓存（上限 800 条）；弱网首屏可能有轻微比例切换 |
-| 低 | AI 翻译拒答启发式 | 拒答/非法输出按启发式回退原文，个别模型措辞可能误判；可在后续调整启发式 |
+| 低 | 毛玻璃 AppBar 覆盖范围 | 第五轮已用于档案/设置/服务器页与底部导航；其余页面（首页/资料库/详情/播放）仍为不透明 AppBar，后续可按 `glassAppBar()` 逐步接入 |\n| 低 | AI 翻译拒答启发式 | 拒答/非法输出按启发式回退原文，个别模型措辞可能误判；可在后续调整启发式 |
 | 中 | AI 翻译 / ASR 需要用户自备 Key | 翻译：DeepSeek 需 Key，Bing 免费无需 Key；ASR：OpenAI 兼容或阿里云百炼需 Key。项目不内置任何凭证（release 未用 dart-define 注入）；文本/音频会发送到所配置服务，费用与合规由用户确认 |
 | 中 | 桌面端无音频输出 | Windows/Linux 缺少 `just_audio` 原生实现，播放降级为演示模式，仅用于 UI 预览 |
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
@@ -135,7 +135,7 @@ All tests passed!   (447 / 447)
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 447 / 447 全绿
+flutter test             # 455 / 455 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

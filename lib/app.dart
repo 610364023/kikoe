@@ -18,6 +18,7 @@ import 'state/auth_state.dart';
 import 'state/downloads_state.dart';
 import 'state/playback/playback_controller.dart';
 import 'state/playback/player_controller.dart';
+import 'state/playback_list_state.dart';
 import 'state/search_state.dart';
 import 'ui/shell/app_shell.dart';
 
@@ -40,6 +41,7 @@ class _KikoeAppState extends State<KikoeApp> {
   late final AsrState _asr;
   late final PlaybackController _playback;
   late final TranslationController _translation;
+  late final PlaybackListState _playbackList;
 
   @override
   void initState() {
@@ -64,6 +66,8 @@ class _KikoeAppState extends State<KikoeApp> {
     _translation.initialize();
     _asr.lyricsTranslationWarmer =
         (lines) async => _translation.translateLyricLines(lines);
+    _playbackList = PlaybackListState(store: _services.persistentPlaylist);
+    _playbackList.initialize();
     _playback = createPlaybackController(
       _services,
       mediaResolver: _mediaResolver,
@@ -90,6 +94,7 @@ class _KikoeAppState extends State<KikoeApp> {
     _asr.dispose();
     _search.dispose();
     _translation.dispose();
+    _playbackList.dispose();
     _services.auth.removeListener(_handleAuthChanged);
     _collection.dispose();
     super.dispose();
@@ -107,6 +112,7 @@ class _KikoeAppState extends State<KikoeApp> {
         ChangeNotifierProvider<DownloadsState>.value(value: _downloads),
         ChangeNotifierProvider<AsrState>.value(value: _asr),
         ChangeNotifierProvider<SearchState>.value(value: _search),
+        ChangeNotifierProvider<PlaybackListState>.value(value: _playbackList),
         ChangeNotifierProvider<CollectionState>.value(value: _collection),
         ChangeNotifierProvider<TagCatalog>.value(
           value: _services.tagCatalog,
@@ -159,6 +165,7 @@ class _MaterialAppRoot extends StatelessWidget {
     );
   }
 }
+
 
 
 

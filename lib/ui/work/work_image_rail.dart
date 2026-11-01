@@ -9,6 +9,28 @@ import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../common/states.dart';
 
+/// 打开作品图片全屏图集（供图片轨道与文件列表的图片行共用）。
+Future<void> showWorkImageGallery(
+  BuildContext context, {
+  required List<TrackNode> images,
+  int initialIndex = 0,
+}) {
+  if (images.isEmpty) return Future<void>.value();
+  final services = context.read<AppServices>();
+  final urls = [
+    for (final node in images)
+      services.api.resolveMediaUrl(
+        node.mediaStreamUrl ?? node.mediaDownloadUrl,
+      ),
+  ];
+  final safeIndex = initialIndex.clamp(0, urls.length - 1);
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black,
+    builder: (_) => _ImageGalleryDialog(urls: urls, initialIndex: safeIndex),
+  );
+}
+
 /// 作品图片轨道：横向缩略图 + 全屏查看。
 ///
 /// 优先使用详情页传入的 [images]（与曲目树共用同一份文件树，避免重复请求）；
@@ -145,18 +167,10 @@ class _WorkImageRailState extends State<WorkImageRail> {
     List<TrackNode> images,
     int initialIndex,
   ) {
-    final services = context.read<AppServices>();
-    final urls = [
-      for (final node in images)
-        services.api.resolveMediaUrl(
-          node.mediaStreamUrl ?? node.mediaDownloadUrl,
-        ),
-    ];
-    return showDialog<void>(
-      context: context,
-      barrierColor: Colors.black,
-      builder: (_) =>
-          _ImageGalleryDialog(urls: urls, initialIndex: initialIndex),
+    return showWorkImageGallery(
+      context,
+      images: images,
+      initialIndex: initialIndex,
     );
   }
 }

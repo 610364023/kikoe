@@ -293,6 +293,16 @@ class KikoPlaybackController extends PlaybackController
   }
 
   @override
+  Future<void> playPersistentTracks(
+    List<PlaybackTrack> tracks, {
+    int startIndex = 0,
+  }) async {
+    if (_disposed || tracks.isEmpty) return;
+    // 使用持久列表副本作为队列并从指定位置开始播放。
+    await playQueue(List<PlaybackTrack>.of(tracks), startIndex: startIndex);
+  }
+
+  @override
   Future<void> playNow(PlaybackTrack track) async {
     if (_disposed) return;
     if (_queue.isEmpty) {
@@ -813,7 +823,6 @@ class KikoPlaybackController extends PlaybackController
     }
   }
 
-
   // ---------------------------------------------------------------------------
   // 播放标记（点 / 时间段）
   // ---------------------------------------------------------------------------
@@ -1108,6 +1117,8 @@ class KikoPlaybackController extends PlaybackController
       track.workId,
       () => _workFromTrack(track),
     );
+    // 记录到「持久播放列表」（资料库播放列表页展示；自动去重）。
+    unawaited(services.persistentPlaylist.record(track));
     _position = initialPosition ?? Duration.zero;
     _duration = _estimatedDuration(track);
     _bufferedPosition = Duration.zero;
@@ -2062,4 +2073,3 @@ class KikoPlaybackController extends PlaybackController
     super.dispose();
   }
 }
-

@@ -10,6 +10,7 @@ import 'package:kikoe/data/models/auth.dart';
 import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
+import 'package:kikoe/services/playback/persistent_playlist_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
@@ -46,6 +47,7 @@ void main() {
   late MediaResolver resolver;
   late TagCatalog tagCatalog;
   late MarkerStore markerStore;
+  late PersistentPlaylistStore persistentPlaylist;
 
   setUp(() async {
     await setUpTestEnvironment();
@@ -57,6 +59,7 @@ void main() {
     tagCatalog = TagCatalog(api: api);
     markerStore = MarkerStore();
     await markerStore.initialize();
+    persistentPlaylist = PersistentPlaylistStore();
     services = AppServices(
       settings: settings,
       auth: auth,
@@ -65,11 +68,13 @@ void main() {
       subtitles: subtitles,
       tagCatalog: tagCatalog,
       markerStore: markerStore,
+      persistentPlaylist: persistentPlaylist,
     );
     resolver = MediaResolver(services);
   });
 
   tearDown(() {
+    persistentPlaylist.dispose();
     markerStore.dispose();
     tagCatalog.dispose();
     auth.dispose();
@@ -344,6 +349,7 @@ ASR 结果
       expect(booted.tagCatalog, isNotNull);
       expect(booted.markerStore, isNotNull);
       expect(booted.markerStore.loaded, isTrue);
+      expect(booted.persistentPlaylist, isNotNull);
       expect(booted.auth.status, AuthStatus.unauthenticated);
       booted.auth.dispose();
       booted.api.dispose();

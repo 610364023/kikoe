@@ -9,19 +9,22 @@ import 'package:provider/provider.dart';
 
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
+import '../../app_services.dart';
 import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/work.dart';
+import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
 import '../../state/playback/playback_controller.dart';
 import '../../state/search_state.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
+import '../translation/translated_text.dart';
+import '../translation/translation_scope.dart';
 import 'lyric_source_sheet.dart';
 import 'lyrics_fullscreen.dart';
 import 'marker_menu.dart';
 import 'player_common.dart';
-import 'queue_sheet.dart';
 import 'sleep_timer_sheet.dart';
 
 /// 全屏播放页：**固定单屏布局，不滚动**。
@@ -36,6 +39,9 @@ import 'sleep_timer_sheet.dart';
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key});
 
+  /// 打开播放页时直接进入沉浸式播放列表（迷你播放器「播放列表」键使用）。
+  static bool openQueueOnStart = false;
+
   @override
   State<PlayerPage> createState() => _PlayerPageState();
 }
@@ -46,10 +52,58 @@ enum _MoreAction { sleep, speed, volume, quality }
 /// 播放模式（列表单次 / 列表循环 / 单曲循环 / 列表随机）。
 enum _QueueMode { once, all, one, shuffle }
 
+_QueueMode _queueModeOf(PlaybackController controller) {
+  if (controller.shuffleEnabled) return _QueueMode.shuffle;
+  return switch (controller.repeatMode) {
+    RepeatMode.off => _QueueMode.once,
+    RepeatMode.all => _QueueMode.all,
+    RepeatMode.one => _QueueMode.one,
+  };
+}
+
+IconData _queueModeIcon(_QueueMode mode) => switch (mode) {
+  _QueueMode.once => Icons.playlist_play_rounded,
+  _QueueMode.all => Icons.repeat_rounded,
+  _QueueMode.one => Icons.repeat_one_rounded,
+  _QueueMode.shuffle => Icons.shuffle_rounded,
+};
+
+String _queueModeLabel(_QueueMode mode) => switch (mode) {
+  _QueueMode.once => '列表单次',
+  _QueueMode.all => '列表循环',
+  _QueueMode.one => '单曲循环',
+  _QueueMode.shuffle => '列表随机',
+};
+
+Future<void> _cycleQueueMode(PlaybackController controller) async {
+  final next = _QueueMode
+      .values[(_queueModeOf(controller).index + 1) % _QueueMode.values.length];
+  switch (next) {
+    case _QueueMode.once:
+      if (controller.shuffleEnabled) await controller.toggleShuffle();
+      await controller.setRepeatMode(RepeatMode.off);
+    case _QueueMode.all:
+      if (controller.shuffleEnabled) await controller.toggleShuffle();
+      await controller.setRepeatMode(RepeatMode.all);
+    case _QueueMode.one:
+      if (controller.shuffleEnabled) await controller.toggleShuffle();
+      await controller.setRepeatMode(RepeatMode.one);
+    case _QueueMode.shuffle:
+      if (!controller.shuffleEnabled) await controller.toggleShuffle();
+      await controller.setRepeatMode(RepeatMode.all);
+  }
+}
+
 class _PlayerPageState extends State<PlayerPage> {
   PlaybackController? _controller;
   String? _lastErrorShown;
   bool _lyricsMode = false;
+  bool _queueMode = false;
+  bool _markersMode = false;
+
+  // 歌词页左右滑动返回封面（跟手 + 动画）。
+  double _lyricsBackDx = 0;
+  bool _lyricsBackDragging = false;
 
   // 播放页下滑退出手势。
   double _pageDragOffset = 0;
@@ -77,6 +131,17 @@ class _PlayerPageState extends State<PlayerPage> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    if (PlayerPage.openQueueOnStart) {
+      PlayerPage.openQueueOnStart = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _queueMode = true);
+      });
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final controller = context.read<PlaybackController>();
@@ -95,8 +160,14 @@ class _PlayerPageState extends State<PlayerPage> {
   void _handleControllerEvent() {
     final controller = _controller;
     if (controller == null || !mounted) return;
-    if (controller.current == null && _lyricsMode) {
-      setState(() => _lyricsMode = false);
+    if (controller.current == null &&
+        (_lyricsMode || _queueMode || _markersMode)) {
+      setState(() {
+        _lyricsMode = false;
+        _queueMode = false;
+        _markersMode = false;
+        _lyricsBackDx = 0;
+      });
     }
     final message = controller.errorMessage;
     if (controller.hasError && message != null && message != _lastErrorShown) {
@@ -130,12 +201,64 @@ class _PlayerPageState extends State<PlayerPage> {
 
   void _openLyrics() {
     if (_lyricsMode) return;
-    setState(() => _lyricsMode = true);
+    setState(() {
+      _lyricsMode = true;
+      _queueMode = false;
+      _markersMode = false;
+      _lyricsBackDx = 0;
+    });
   }
 
-  void _closeLyrics() {
-    if (!_lyricsMode) return;
-    setState(() => _lyricsMode = false);
+  void _toggleQueueMode() {
+    setState(() {
+      _queueMode = !_queueMode;
+      if (_queueMode) {
+        _lyricsMode = false;
+        _markersMode = false;
+        _lyricsBackDx = 0;
+      }
+    });
+  }
+
+  void _openMarkersMode() {
+    setState(() {
+      _markersMode = true;
+      _queueMode = false;
+      _lyricsMode = false;
+      _lyricsBackDx = 0;
+    });
+  }
+
+  void _closeMarkersMode() {
+    if (!_markersMode) return;
+    setState(() => _markersMode = false);
+  }
+
+  /// 歌词页左右滑动返回封面页：跟手拖动，过阈值/快速滑动后动画滑出。
+  Future<void> _endLyricsBackDrag(
+    BuildContext context,
+    double velocityX,
+  ) async {
+    final width = MediaQuery.sizeOf(context).width;
+    final shouldClose =
+        _lyricsBackDx.abs() > width * 0.18 || velocityX.abs() > 600;
+    if (shouldClose) {
+      setState(() {
+        _lyricsBackDragging = false;
+        _lyricsBackDx = _lyricsBackDx >= 0 ? width : -width;
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      if (!mounted) return;
+      setState(() {
+        _lyricsMode = false;
+        _lyricsBackDx = 0;
+      });
+      return;
+    }
+    setState(() {
+      _lyricsBackDragging = false;
+      _lyricsBackDx = 0;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -287,22 +410,42 @@ class _PlayerPageState extends State<PlayerPage> {
           SafeArea(
             child: Column(
               children: [
-                _lyricsMode
-                    ? _buildLyricsTopBar(context, controller)
-                    : _buildTopBar(context, controller),
-                Expanded(
-                  child: _lyricsMode
-                      ? _buildLyricsBody(context, controller)
-                      : _buildCoverBody(context, controller),
-                ),
+                _buildModeTopBar(context, controller),
+                Expanded(child: _buildModeBody(context, controller)),
               ],
             ),
           ),
         ],
       ),
     );
+    // 播放页整体使用沉浸式暗色主题：浅色 App 下弹层/对话框也不再呈现亮白底。
+    final themed = Theme(data: _immersiveTheme(context), child: content);
 
-    if (_lyricsMode) return content;
+    if (_queueMode || _markersMode) return themed;
+
+    if (_lyricsMode) {
+      // 歌词页：左右滑动返回封面页（跟手 + 动画）。
+      final width = MediaQuery.sizeOf(context).width;
+      return AnimatedSlide(
+        offset: Offset((_lyricsBackDx / width).clamp(-1.0, 1.0), 0),
+        duration: _lyricsBackDragging
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onHorizontalDragStart: (_) =>
+              setState(() => _lyricsBackDragging = true),
+          onHorizontalDragUpdate: (details) => setState(() {
+            _lyricsBackDx += details.delta.dx;
+          }),
+          onHorizontalDragCancel: () => _endLyricsBackDrag(context, 0),
+          onHorizontalDragEnd: (details) =>
+              _endLyricsBackDrag(context, details.primaryVelocity ?? 0),
+          child: themed,
+        ),
+      );
+    }
 
     // 封面模式下支持下滑手势退出播放页（上滑进入由路由负责）。
     final height = MediaQuery.sizeOf(context).height;
@@ -325,9 +468,39 @@ class _PlayerPageState extends State<PlayerPage> {
         onVerticalDragCancel: () => _endPageDrag(context, 0),
         onVerticalDragEnd: (details) =>
             _endPageDrag(context, details.primaryVelocity ?? 0),
-        child: content,
+        child: themed,
       ),
     );
+  }
+
+  /// 播放页沉浸式暗色主题（浅色模式下的弹层/对话框也保持暗色）。
+  ThemeData _immersiveTheme(BuildContext context) {
+    final base = Theme.of(context);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: base.colorScheme.primary,
+      brightness: Brightness.dark,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: scheme,
+      textTheme: base.textTheme,
+      primaryTextTheme: base.primaryTextTheme,
+    );
+  }
+
+  Widget _buildModeTopBar(BuildContext context, PlaybackController controller) {
+    if (_queueMode) return _buildQueueTopBar(context, controller);
+    if (_markersMode) return _buildMarkersTopBar(context, controller);
+    if (_lyricsMode) return _buildLyricsTopBar(context, controller);
+    return _buildTopBar(context, controller);
+  }
+
+  Widget _buildModeBody(BuildContext context, PlaybackController controller) {
+    if (_queueMode) return _buildQueueBody(context, controller);
+    if (_markersMode) return _buildMarkersBody(context, controller);
+    if (_lyricsMode) return _buildLyricsBody(context, controller);
+    return _buildCoverBody(context, controller);
   }
 
   // ---------------------------------------------------------------------------
@@ -337,7 +510,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildTopBar(BuildContext context, PlaybackController controller) {
     final theme = Theme.of(context);
     final title = cleanPlayerWorkTitle(
-        controller.currentWork?.title ?? controller.current?.workTitle ?? '',
+      controller.currentWork?.title ?? controller.current?.workTitle ?? '',
     );
     return SizedBox(
       height: 46,
@@ -354,31 +527,29 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: _PlayerTranslatedText(
+              text: title,
+              scene: TranslationScene.title,
               textAlign: TextAlign.center,
+              maxLines: 1,
               style: theme.textTheme.titleSmall?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          PopupMenuButton<_MoreAction>(
+          IconButton(
             key: const Key('player-more'),
             tooltip: '更多',
+            onPressed: () => unawaited(_showMoreMenu(context, controller)),
             icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
-            onSelected: (action) =>
-                _handleMoreAction(context, controller, action),
-            itemBuilder: (context) => _buildMoreMenuItems(controller),
           ),
         ],
       ),
     );
   }
 
-  /// 歌词模式顶栏：退出播放页 / 回到封面模式 / 缩略封面 + 标题 / 更多。
+  /// 歌词模式顶栏：退出播放页 / 缩略封面 + 标题 / 更多。
   Widget _buildLyricsTopBar(
     BuildContext context,
     PlaybackController controller,
@@ -402,16 +573,6 @@ class _PlayerPageState extends State<PlayerPage> {
               size: 30,
             ),
           ),
-          IconButton(
-            key: const Key('lyrics-back-to-cover'),
-            tooltip: '回到封面',
-            onPressed: _closeLyrics,
-            icon: const Icon(
-              Icons.fullscreen_exit_rounded,
-              color: Colors.white70,
-              size: 22,
-            ),
-          ),
           const SizedBox(width: 2),
           PlayerCoverThumb(
             url: track == null ? null : trackCoverUrl(context, track),
@@ -424,20 +585,22 @@ class _PlayerPageState extends State<PlayerPage> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  track?.trackTitle ?? '歌词',
+                _PlayerTranslatedText(
+                  text: track?.trackTitle ?? '歌词',
+                  scene: TranslationScene.fileName,
+                  textAlign: TextAlign.left,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 if (workTitle.isNotEmpty)
-                  Text(
-                    workTitle,
+                  _PlayerTranslatedText(
+                    text: workTitle,
+                    scene: TranslationScene.title,
+                    textAlign: TextAlign.left,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: Colors.white54,
                     ),
@@ -445,41 +608,199 @@ class _PlayerPageState extends State<PlayerPage> {
               ],
             ),
           ),
-          PopupMenuButton<_MoreAction>(
+          IconButton(
             key: const Key('player-more'),
             tooltip: '更多',
+            onPressed: () => unawaited(_showMoreMenu(context, controller)),
             icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
-            onSelected: (action) =>
-                _handleMoreAction(context, controller, action),
-            itemBuilder: (context) => _buildMoreMenuItems(controller),
           ),
         ],
       ),
     );
   }
 
-  List<PopupMenuEntry<_MoreAction>> _buildMoreMenuItems(
+  // ---------------------------------------------------------------------------
+  // 沉浸式顶栏 / 更多菜单（暗色模糊层，浅色模式下不突兀）
+  // ---------------------------------------------------------------------------
+
+  Widget _buildQueueTopBar(
+    BuildContext context,
     PlaybackController controller,
   ) {
-    return [
-      const PopupMenuItem(
-        value: _MoreAction.sleep,
-        child: _MenuRow(icon: Icons.bedtime_rounded, label: '定时关闭'),
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 46,
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('player-queue-close'),
+            tooltip: '收起播放列表',
+            onPressed: _toggleQueueMode,
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.white,
+              size: 30,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              '播放列表',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 48),
+        ],
       ),
-      const PopupMenuItem(
-        value: _MoreAction.speed,
-        child: _MenuRow(icon: Icons.speed_rounded, label: '播放速度'),
-      ),
-      const PopupMenuItem(
-        value: _MoreAction.volume,
-        child: _MenuRow(icon: Icons.volume_up_rounded, label: '音量'),
-      ),
+    );
+  }
 
-      const PopupMenuItem(
-        value: _MoreAction.quality,
-        child: _MenuRow(icon: Icons.high_quality_rounded, label: '音质与缓存'),
+  Widget _buildMarkersTopBar(
+    BuildContext context,
+    PlaybackController controller,
+  ) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      height: 46,
+      child: Row(
+        children: [
+          IconButton(
+            key: const Key('marker-panel-close'),
+            tooltip: '收起标记列表',
+            onPressed: _closeMarkersMode,
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.white,
+              size: 30,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              '播放标记',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(width: 48),
+        ],
       ),
+    );
+  }
+
+  List<(IconData, String, _MoreAction)> _moreMenuItems(
+    PlaybackController controller,
+  ) {
+    return const [
+      (Icons.bedtime_rounded, '定时关闭', _MoreAction.sleep),
+      (Icons.speed_rounded, '播放速度', _MoreAction.speed),
+      (Icons.volume_up_rounded, '音量', _MoreAction.volume),
+      (Icons.high_quality_rounded, '音质与缓存', _MoreAction.quality),
     ];
+  }
+
+  /// 沉浸式更多菜单：高斯模糊遮罩 + 暗色圆角面板（替代原生 PopupMenu）。
+  Future<void> _showMoreMenu(
+    BuildContext context,
+    PlaybackController controller,
+  ) async {
+    final theme = Theme.of(context);
+    final action = await showGeneralDialog<_MoreAction>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '更多',
+      barrierColor: Colors.black.withValues(alpha: 0.22),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (dialogContext, _, __) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: const ColoredBox(color: Color(0x22000000)),
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.topRight,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 50, right: 12),
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.86),
+                    elevation: 0,
+                    borderRadius: BorderRadius.circular(18),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final item in _moreMenuItems(controller))
+                            InkWell(
+                              key: Key('player-more-${item.$3.name}'),
+                              onTap: () =>
+                                  Navigator.of(dialogContext).pop(item.$3),
+                              borderRadius: BorderRadius.circular(12),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 11,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      item.$1,
+                                      size: 19,
+                                      color: Colors.white70,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Text(
+                                      item.$2,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: Colors.white,
+                                            fontSize: 14,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.94, end: 1).animate(curved),
+            alignment: Alignment.topRight,
+            child: child,
+          ),
+        );
+      },
+    );
+    if (action != null && context.mounted) {
+      _handleMoreAction(context, controller, action);
+    }
   }
 
   void _handleMoreAction(
@@ -570,11 +891,19 @@ class _PlayerPageState extends State<PlayerPage> {
                 child: Column(
                   key: const Key('player-bottom-controls'),
                   children: [
-                    _SecondaryActionsRow(controller: controller),
+                    _SecondaryActionsRow(
+                      controller: controller,
+                      onOpenMarkers: _openMarkersMode,
+                    ),
                     SizedBox(height: compact ? 2 : 6),
                     _ProgressRow(controller: controller),
                     SizedBox(height: compact ? 2 : 4),
-                    _MainControlsRow(controller: controller, compact: compact),
+                    _MainControlsRow(
+                      controller: controller,
+                      compact: compact,
+                      queueActive: _queueMode,
+                      onToggleQueue: _toggleQueueMode,
+                    ),
                   ],
                 ),
               ),
@@ -659,11 +988,19 @@ class _PlayerPageState extends State<PlayerPage> {
             children: [
               Expanded(child: FullLyricsView(controller: controller)),
               SizedBox(height: compact ? 2 : 6),
-              _SecondaryActionsRow(controller: controller),
+              _SecondaryActionsRow(
+                controller: controller,
+                onOpenMarkers: _openMarkersMode,
+              ),
               SizedBox(height: compact ? 2 : 6),
               _ProgressRow(controller: controller),
               SizedBox(height: compact ? 2 : 4),
-              _MainControlsRow(controller: controller, compact: compact),
+              _MainControlsRow(
+                controller: controller,
+                compact: compact,
+                queueActive: _queueMode,
+                onToggleQueue: _toggleQueueMode,
+              ),
             ],
           ),
         );
@@ -672,10 +1009,259 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // 分享 / 更多面板
+  // 沉浸式播放列表（替换主体界面，非弹窗）
   // ---------------------------------------------------------------------------
 
+  Widget _buildQueueBody(BuildContext context, PlaybackController controller) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 600;
+        final track = controller.current;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 6 : 10),
+          child: Column(
+            children: [
+              if (track != null)
+                _buildQueueNowPlaying(context, controller, track),
+              SizedBox(height: compact ? 4 : 8),
+              Expanded(child: _buildQueueList(context, controller)),
+              SizedBox(height: compact ? 2 : 6),
+              _ProgressRow(controller: controller),
+              SizedBox(height: compact ? 2 : 4),
+              _MainControlsRow(
+                controller: controller,
+                compact: compact,
+                queueActive: true,
+                onToggleQueue: _toggleQueueMode,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 
+  Widget _buildQueueNowPlaying(
+    BuildContext context,
+    PlaybackController controller,
+    PlaybackTrack track,
+  ) {
+    final theme = Theme.of(context);
+    final mode = _queueModeOf(controller);
+    return Row(
+      children: [
+        PlayerCoverThumb(
+          url: trackCoverUrl(context, track),
+          size: 46,
+          borderRadius: 8,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _PlayerTranslatedText(
+                text: track.trackTitle,
+                scene: TranslationScene.fileName,
+                textAlign: TextAlign.left,
+                maxLines: 1,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              _PlayerTranslatedText(
+                text: cleanPlayerWorkTitle(track.workTitle),
+                scene: TranslationScene.title,
+                textAlign: TextAlign.left,
+                maxLines: 1,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: Colors.white54,
+                ),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          key: const Key('player-queue-mode'),
+          tooltip: '播放模式：${_queueModeLabel(mode)}（点击切换）',
+          onPressed: () => unawaited(_cycleQueueMode(controller)),
+          icon: Icon(_queueModeIcon(mode), color: Colors.white70),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQueueList(BuildContext context, PlaybackController controller) {
+    final queue = controller.queue;
+    final currentIndex = controller.currentIndex;
+    final persistent = context.watch<AppServices>().persistentPlaylist;
+    return ListenableBuilder(
+      listenable: persistent,
+      builder: (context, _) {
+        final recent = persistent.tracks.reversed.take(30).toList();
+        return ListView(
+          key: const Key('player-queue-list'),
+          padding: EdgeInsets.zero,
+          children: [
+            _QueueSectionLabel(label: '当前播放队列 · ${queue.length} 首'),
+            for (var index = 0; index < queue.length; index++)
+              _buildQueueItem(
+                context,
+                controller,
+                queue[index],
+                index,
+                active: index == currentIndex,
+              ),
+            if (recent.isNotEmpty) ...[
+              _QueueSectionLabel(label: '最近播放 · ${recent.length} 首'),
+              for (var index = 0; index < recent.length; index++)
+                _buildRecentItem(context, controller, recent, index),
+            ],
+            const SizedBox(height: 8),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildQueueItem(
+    BuildContext context,
+    PlaybackController controller,
+    PlaybackTrack track,
+    int index, {
+    required bool active,
+  }) {
+    final theme = Theme.of(context);
+    return Dismissible(
+      key: ValueKey<String>('queue-dismiss-$index-${track.trackKey}'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => unawaited(controller.removeAt(index)),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 18),
+        decoration: BoxDecoration(
+          color: Colors.red.withValues(alpha: 0.32),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white70),
+      ),
+      child: ListTile(
+        key: Key('player-queue-item-$index'),
+        onTap: () => unawaited(controller.playAt(index)),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        visualDensity: VisualDensity.compact,
+        leading: SizedBox(
+          width: 24,
+          child: Center(
+            child: active
+                ? Icon(
+                    Icons.equalizer_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  )
+                : Text(
+                    '${index + 1}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: Colors.white38,
+                    ),
+                  ),
+          ),
+        ),
+        title: Text(
+          track.trackTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: active ? theme.colorScheme.primary : Colors.white,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+            fontSize: 14.5,
+          ),
+        ),
+        subtitle: Text(
+          track.workTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white38),
+        ),
+        trailing: Text(
+          FormatUtils.duration(track.duration),
+          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white38),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRecentItem(
+    BuildContext context,
+    PlaybackController controller,
+    List<PlaybackTrack> recent,
+    int index,
+  ) {
+    final theme = Theme.of(context);
+    final track = recent[index];
+    final currentKey = controller.current?.trackKey;
+    final active = currentKey == track.trackKey;
+    return Dismissible(
+      key: ValueKey<String>('recent-dismiss-$index-${track.trackKey}'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => unawaited(
+        context.read<AppServices>().persistentPlaylist.remove(track.trackKey),
+      ),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 18),
+        decoration: BoxDecoration(
+          color: Colors.red.withValues(alpha: 0.32),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.white70),
+      ),
+      child: ListTile(
+        key: Key('player-recent-item-$index'),
+        onTap: () => unawaited(
+          controller.playPersistentTracks(recent, startIndex: index),
+        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        visualDensity: VisualDensity.compact,
+        leading: Icon(
+          Icons.history_rounded,
+          size: 18,
+          color: active ? theme.colorScheme.primary : Colors.white38,
+        ),
+        title: Text(
+          track.trackTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: active ? theme.colorScheme.primary : Colors.white70,
+            fontSize: 14.5,
+          ),
+        ),
+        subtitle: Text(
+          track.workTitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white30),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 沉浸式标记列表（替换主体界面，非弹窗）
+  // ---------------------------------------------------------------------------
+
+  Widget _buildMarkersBody(
+    BuildContext context,
+    PlaybackController controller,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+      child: MarkerManagerPanel(controller: controller),
+    );
+  }
 
   Future<void> _showSpeedSheet(
     BuildContext context,
@@ -845,21 +1431,6 @@ class _PlayerBackground extends StatelessWidget {
   }
 }
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [Icon(icon, size: 20), const SizedBox(width: 10), Text(label)],
-    );
-  }
-}
-
 // -----------------------------------------------------------------------------
 // 封面区（真实比例完整显示，无角标 / 无 CV 叠层）
 // -----------------------------------------------------------------------------
@@ -945,6 +1516,64 @@ String cleanPlayerWorkTitle(String title) {
       .trim();
   return cleaned.isEmpty ? title.trim() : cleaned;
 }
+
+/// 播放页标题/作品名的「译文优先」文本。
+///
+/// - 曲目名使用 [TranslationScene.fileName]，作品名使用 [TranslationScene.title]；
+/// - 设置 [AppSettings.playerTitleTranslation] 关闭时始终显示原文；
+/// - 翻译未就绪 / 未配置 Key / 场景关闭时显示原文，就绪后由
+///   [AutoTranslatedText] 的监听自动更新为译文；翻译失败回退原文。
+class _PlayerTranslatedText extends StatelessWidget {
+  const _PlayerTranslatedText({
+    super.key,
+    required this.text,
+    required this.scene,
+    this.style,
+    this.textAlign = TextAlign.center,
+    this.maxLines,
+  });
+
+  final String text;
+  final TranslationScene scene;
+  final TextStyle? style;
+  final TextAlign textAlign;
+  final int? maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = context.watch<AppSettings>().playerTitleTranslation;
+    final translation = maybeTranslationController(context);
+    final usable =
+        enabled &&
+        translation != null &&
+        translation.ready &&
+        translation.enabled &&
+        translation.configured &&
+        translation.isSceneEnabled(scene);
+    final effectiveOverflow = maxLines == null
+        ? TextOverflow.visible
+        : TextOverflow.ellipsis;
+    if (!usable) {
+      return Text(
+        text,
+        style: style,
+        textAlign: textAlign,
+        maxLines: maxLines,
+        overflow: effectiveOverflow,
+        softWrap: true,
+      );
+    }
+    return AutoTranslatedText(
+      text: text,
+      scene: scene,
+      style: style,
+      textAlign: textAlign,
+      maxLines: maxLines,
+      overflow: effectiveOverflow,
+    );
+  }
+}
+
 class _TrackHeading extends StatelessWidget {
   const _TrackHeading({required this.controller, required this.compact});
 
@@ -957,17 +1586,16 @@ class _TrackHeading extends StatelessWidget {
     final track = controller.current;
     if (track == null) return const SizedBox.shrink();
     final workTitle = cleanPlayerWorkTitle(track.workTitle);
-    final subtitle = track.groupPath.isEmpty
-        ? workTitle
-        : '$workTitle · ${track.groupPath}';
+    final path = track.groupPath.trim();
     return Column(
       children: [
-        Text(
-          track.trackTitle,
-          maxLines: compact ? 1 : 2,
-          overflow: TextOverflow.ellipsis,
+        // 曲目名：完整显示不截断（可换行）。
+        _PlayerTranslatedText(
+          key: const Key('player-track-title'),
+          text: track.trackTitle,
+          scene: TranslationScene.fileName,
           textAlign: TextAlign.center,
-          style: theme.textTheme.titleLarge?.copyWith(
+          style: (theme.textTheme.titleLarge ?? const TextStyle()).copyWith(
             color: Colors.white,
             fontWeight: FontWeight.w700,
             fontSize: compact ? 19 : 22,
@@ -975,16 +1603,35 @@ class _TrackHeading extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 2),
-        Text(
-          subtitle,
+        // 作品标题一行、文件路径另起一行（小灰字）。
+        _PlayerTranslatedText(
+          key: const Key('player-work-title'),
+          text: workTitle,
+          scene: TranslationScene.title,
           textAlign: TextAlign.center,
-          softWrap: true,
+          maxLines: 1,
           style: theme.textTheme.bodySmall?.copyWith(
             color: Colors.white.withValues(alpha: 0.62),
             fontSize: compact ? 11.5 : 12.5,
-            height: 1.35,
+            height: 1.3,
           ),
         ),
+        if (path.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Text(
+              path,
+              key: const Key('player-path'),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white.withValues(alpha: 0.38),
+                fontSize: compact ? 10 : 10.5,
+                height: 1.2,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1053,8 +1700,8 @@ class _LyricsPreviewState extends State<_LyricsPreview>
         final radius = height >= 252
             ? 3
             : height >= 160
-                ? 2
-                : 1;
+            ? 2
+            : 1;
         _syncCenter(center);
 
         return GestureDetector(
@@ -1126,14 +1773,23 @@ class _LyricsPreviewState extends State<_LyricsPreview>
       opacity: opacity.clamp(0.0, 1.0),
       child: Transform.translate(
         offset: Offset(0, translateY),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (var offset = -radius; offset <= radius; offset++)
-              _buildLine(context, cues, center + offset, offset, radius),
-          ],
+        child: LayoutBuilder(
+          builder: (context, constraints) => FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: SizedBox(
+              width: constraints.maxWidth,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var offset = -radius; offset <= radius; offset++)
+                    _buildLine(context, cues, center + offset, offset, radius),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -1152,7 +1808,9 @@ class _LyricsPreviewState extends State<_LyricsPreview>
     }
     final active = offset == 0;
     final depth = (offset / (radius == 0 ? 1 : radius)).clamp(-1.0, 1.0);
-    final lineOpacity = active ? 1.0 : (1 - depth.abs() * 0.52).clamp(0.28, 1.0);
+    final lineOpacity = active
+        ? 1.0
+        : (1 - depth.abs() * 0.52).clamp(0.28, 1.0);
     final scale = 1 - depth.abs() * 0.06;
     return Transform(
       alignment: Alignment.center,
@@ -1186,9 +1844,13 @@ class _LyricsPreviewState extends State<_LyricsPreview>
 }
 
 class _SecondaryActionsRow extends StatelessWidget {
-  const _SecondaryActionsRow({required this.controller});
+  const _SecondaryActionsRow({
+    required this.controller,
+    required this.onOpenMarkers,
+  });
 
   final PlaybackController controller;
+  final VoidCallback onOpenMarkers;
 
   @override
   Widget build(BuildContext context) {
@@ -1221,8 +1883,13 @@ class _SecondaryActionsRow extends StatelessWidget {
             active: loop.enabled,
             badge: loop.isComplete ? 'A-B' : (loop.a != null ? 'A' : null),
             onTap: () => _cycleAbLoop(context),
-            onLongPress: () =>
-                unawaited(handleAbButtonLongPress(context, controller)),
+            onLongPress: () => unawaited(
+              handleAbButtonLongPress(
+                context,
+                controller,
+                onOpenManager: onOpenMarkers,
+              ),
+            ),
           ),
           const SizedBox(width: 2),
           _RoundAction(
@@ -1244,15 +1911,16 @@ class _SecondaryActionsRow extends StatelessWidget {
           const SizedBox(width: 2),
           _RoundAction(
             key: const Key('player-work-detail'),
-            icon: Icons.album_outlined,
+            icon: Icons.album_rounded,
             tooltip: '作品详情',
             onTap: () {
               if (track == null) return;
               final work = workForTrack(track, controller.currentWork);
               unawaited(
-                Navigator.of(context, rootNavigator: true).push(
-                  AppRoutes.workDetail(work),
-                ),
+                Navigator.of(
+                  context,
+                  rootNavigator: true,
+                ).push(AppRoutes.workDetail(work)),
               );
             },
           ),
@@ -1395,6 +2063,31 @@ class _RoundAction extends StatelessWidget {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// 沉浸式播放列表分节标题
+// -----------------------------------------------------------------------------
+
+class _QueueSectionLabel extends StatelessWidget {
+  const _QueueSectionLabel({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 10, 6, 2),
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: Colors.white38,
+          letterSpacing: 0.3,
         ),
       ),
     );
@@ -1744,10 +2437,17 @@ class _AbMarker extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _MainControlsRow extends StatelessWidget {
-  const _MainControlsRow({required this.controller, required this.compact});
+  const _MainControlsRow({
+    required this.controller,
+    required this.compact,
+    required this.onToggleQueue,
+    this.queueActive = false,
+  });
 
   final PlaybackController controller;
   final bool compact;
+  final VoidCallback onToggleQueue;
+  final bool queueActive;
 
   @override
   Widget build(BuildContext context) {
@@ -1757,9 +2457,12 @@ class _MainControlsRow extends StatelessWidget {
       children: [
         _MainIconButton(
           key: const Key('player-queue'),
-          icon: Icons.queue_music_rounded,
-          tooltip: '播放队列',
-          onTap: () => unawaited(showQueueSheet(context)),
+          icon: queueActive
+              ? Icons.queue_music_rounded
+              : Icons.queue_music_outlined,
+          tooltip: queueActive ? '收起播放列表' : '播放队列',
+          active: queueActive,
+          onTap: onToggleQueue,
         ),
         _MainIconButton(
           key: const Key('player-previous'),
@@ -1785,50 +2488,6 @@ class _MainControlsRow extends StatelessWidget {
       ],
     );
   }
-
-  Future<void> _cycleQueueMode(PlaybackController controller) async {
-    final next =
-        _QueueMode.values[(_queueModeOf(controller).index + 1) %
-            _QueueMode.values.length];
-    switch (next) {
-      case _QueueMode.once:
-        if (controller.shuffleEnabled) await controller.toggleShuffle();
-        await controller.setRepeatMode(RepeatMode.off);
-      case _QueueMode.all:
-        if (controller.shuffleEnabled) await controller.toggleShuffle();
-        await controller.setRepeatMode(RepeatMode.all);
-      case _QueueMode.one:
-        if (controller.shuffleEnabled) await controller.toggleShuffle();
-        await controller.setRepeatMode(RepeatMode.one);
-      case _QueueMode.shuffle:
-        if (!controller.shuffleEnabled) await controller.toggleShuffle();
-        await controller.setRepeatMode(RepeatMode.all);
-    }
-  }
-
-  /// 四种播放模式：列表单次 → 列表循环 → 单曲循环 → 列表随机。
-  static _QueueMode _queueModeOf(PlaybackController controller) {
-    if (controller.shuffleEnabled) return _QueueMode.shuffle;
-    return switch (controller.repeatMode) {
-      RepeatMode.off => _QueueMode.once,
-      RepeatMode.all => _QueueMode.all,
-      RepeatMode.one => _QueueMode.one,
-    };
-  }
-
-  static IconData _queueModeIcon(_QueueMode mode) => switch (mode) {
-        _QueueMode.once => Icons.playlist_play_rounded,
-        _QueueMode.all => Icons.repeat_rounded,
-        _QueueMode.one => Icons.repeat_one_rounded,
-        _QueueMode.shuffle => Icons.shuffle_rounded,
-      };
-
-  static String _queueModeLabel(_QueueMode mode) => switch (mode) {
-        _QueueMode.once => '列表单次',
-        _QueueMode.all => '列表循环',
-        _QueueMode.one => '单曲循环',
-        _QueueMode.shuffle => '列表随机',
-      };
 }
 
 class _MainIconButton extends StatelessWidget {
@@ -1838,22 +2497,44 @@ class _MainIconButton extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.iconSize = 24,
+    this.active = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
   final double iconSize;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final iconWidget = Icon(
+      icon,
+      size: iconSize,
+      color: active ? theme.colorScheme.primary : Colors.white,
+    );
     return IconButton(
       tooltip: tooltip,
       onPressed: onTap,
       iconSize: iconSize,
       visualDensity: VisualDensity.compact,
       color: Colors.white,
-      icon: Icon(icon),
+      icon: active
+          ? Container(
+              width: iconSize + 18,
+              height: iconSize + 18,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: theme.colorScheme.primary.withValues(alpha: 0.18),
+                border: Border.all(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.45),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: iconWidget,
+            )
+          : iconWidget,
     );
   }
 }
@@ -2102,10 +2783,3 @@ class _ScrubRulerPainter extends CustomPainter {
       oldDelegate.color != color ||
       oldDelegate.highlight != highlight;
 }
-
-
-
-
-
-
-
