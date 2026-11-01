@@ -9,14 +9,17 @@ import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../common/states.dart';
 
-/// 作品图片轨道：懒加载作品文件树中的 image 节点，横向缩略图 + 全屏查看。
+/// 作品图片轨道：横向缩略图 + 全屏查看。
 ///
-/// 只在滚动到详情页底部时才发起 [KikoeruApi.fetchTracks] 请求，
-/// 不影响首屏的两路并行加载，也避免对所有作品都产生额外请求。
+/// 优先使用详情页传入的 [images]（与曲目树共用同一份文件树，避免重复请求）；
+/// 未提供时才懒加载 [KikoeruApi.fetchTracks]。
 class WorkImageRail extends StatefulWidget {
-  const WorkImageRail({super.key, required this.work});
+  const WorkImageRail({super.key, required this.work, this.images});
 
   final Work work;
+
+  /// 已解析好的图片节点；为 null 时自行请求作品文件树。
+  final List<TrackNode>? images;
 
   @override
   State<WorkImageRail> createState() => _WorkImageRailState();
@@ -29,7 +32,25 @@ class _WorkImageRailState extends State<WorkImageRail> {
   @override
   void initState() {
     super.initState();
-    _load();
+    final provided = widget.images;
+    if (provided != null) {
+      _images = provided;
+      _loading = false;
+    } else {
+      _load();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkImageRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final provided = widget.images;
+    if (provided != null && !identical(provided, oldWidget.images)) {
+      setState(() {
+        _images = provided;
+        _loading = false;
+      });
+    }
   }
 
   Future<void> _load() async {

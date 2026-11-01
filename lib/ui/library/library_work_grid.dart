@@ -16,12 +16,16 @@ class LibraryWorkGrid extends StatelessWidget {
     required this.works,
     required this.onTapWork,
     this.onLongPressWork,
+    this.onRefresh,
+    this.emptyState,
     this.padding = const EdgeInsets.fromLTRB(16, 8, 16, 24),
   });
 
   final List<Work> works;
   final void Function(Work work) onTapWork;
   final void Function(Work work)? onLongPressWork;
+  final Future<void> Function()? onRefresh;
+  final Widget? emptyState;
   final EdgeInsetsGeometry padding;
 
   @override
@@ -35,6 +39,8 @@ class LibraryWorkGrid extends StatelessWidget {
       padding: padding,
       onTapWork: onTapWork,
       onLongPressWork: onLongPressWork,
+      onRefresh: onRefresh,
+      emptyState: emptyState,
     );
   }
 }

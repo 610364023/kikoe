@@ -25,7 +25,7 @@ class AppRoutes {
       Navigator.of(context).push(workDetail(work));
 
   static Future<void> openPlayer(BuildContext context) =>
-      Navigator.of(context).push(player());
+      Navigator.of(context, rootNavigator: true).push(player());
 
   static Future<void> openServerSetup(BuildContext context,
           {bool firstRun = false}) =>

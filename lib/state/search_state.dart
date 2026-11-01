@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../core/constants.dart';
 import '../core/storage/local_store.dart';
 import '../core/utils/rj_utils.dart';
+import '../data/api/api_exception.dart';
 import '../data/api/kikoeru_api.dart';
 import '../data/models/collection.dart';
+import '../data/models/review.dart';
 import '../data/models/work.dart';
+import 'auth_state.dart';
 import 'work_list_controller.dart';
 
 /// 搜索状态：关键词、历史、结果列表。
@@ -191,19 +196,37 @@ class SearchState extends ChangeNotifier {
 
 /// 本地收藏 / 歌单 / 播放历史。
 class CollectionState extends ChangeNotifier {
-  CollectionState() {
+  CollectionState({KikoeruApi? api, AuthState? auth})
+      : _api = api,
+        _auth = auth {
     _store = LocalJsonStore(StorageKeys.collection);
     _load();
   }
 
   late final LocalJsonStore _store;
+  final KikoeruApi? _api;
+  final AuthState? _auth;
 
   final List<FavoriteEntry> _favorites = [];
   final List<LocalPlaylist> _playlists = [];
   final List<HistoryEntry> _history = [];
   bool _loaded = false;
 
+  bool _syncingFavorites = false;
+  DateTime? _lastFavoritesSyncedAt;
+  String? _favoritesSyncError;
+
   bool get loaded => _loaded;
+
+  /// 是否有可用的登录态用于云端收藏同步。
+  bool get canSyncFavorites =>
+      _api != null && (_auth?.isLoggedIn ?? false);
+
+  bool get isSyncingFavorites => _syncingFavorites;
+
+  DateTime? get lastFavoritesSyncedAt => _lastFavoritesSyncedAt;
+
+  String? get favoritesSyncError => _favoritesSyncError;
 
   List<FavoriteEntry> get favorites => List.unmodifiable(_favorites);
 
@@ -233,6 +256,8 @@ class CollectionState extends ChangeNotifier {
         _history.addAll(history.whereType<Map>().map(
             (e) => HistoryEntry.fromJson(Map<String, dynamic>.from(e))));
       }
+      _lastFavoritesSyncedAt =
+          DateTime.tryParse('${data['favoritesSyncedAt'] ?? ''}');
     } catch (_) {}
     _loaded = true;
     notifyListeners();
@@ -243,6 +268,8 @@ class CollectionState extends ChangeNotifier {
       'favorites': _favorites.map((e) => e.toJson()).toList(),
       'playlists': _playlists.map((e) => e.toJson()).toList(),
       'history': _history.map((e) => e.toJson()).toList(),
+      if (_lastFavoritesSyncedAt != null)
+        'favoritesSyncedAt': _lastFavoritesSyncedAt!.toIso8601String(),
     });
   }
 
@@ -259,6 +286,7 @@ class CollectionState extends ChangeNotifier {
       _favorites.removeAt(index);
       _save();
       notifyListeners();
+      _deleteFavoriteFromCloud(work.id);
       return false;
     }
     _favorites.insert(
@@ -267,6 +295,7 @@ class CollectionState extends ChangeNotifier {
     );
     _save();
     notifyListeners();
+    _pushFavoriteToCloud(work);
     return true;
   }
 
@@ -274,6 +303,136 @@ class CollectionState extends ChangeNotifier {
     _favorites.removeWhere((e) => e.work.id == workId);
     _save();
     notifyListeners();
+    _deleteFavoriteFromCloud(workId);
+  }
+
+  /// 收藏后推送到服务器（静默失败：下次同步会重试）。
+  void _pushFavoriteToCloud(Work work) {
+    final api = _api;
+    if (api == null || !canSyncFavorites) return;
+    unawaited(() async {
+      try {
+        await api.putReview(workId: work.id, progress: 'marked');
+        final index = _favorites.indexWhere((e) => e.work.id == work.id);
+        if (index >= 0) {
+          _favorites[index] = _favorites[index].copyWith(
+            cloudProgress: 'marked',
+            cloudSynced: true,
+            cloudUpdatedAt: DateTime.now(),
+          );
+          _save();
+          notifyListeners();
+        }
+      } catch (_) {}
+    }());
+  }
+
+  /// 取消收藏时同步删除云端标记（静默失败）。
+  void _deleteFavoriteFromCloud(int workId) {
+    final api = _api;
+    if (api == null || !canSyncFavorites) return;
+    unawaited(() async {
+      try {
+        await api.deleteReview(workId);
+      } catch (_) {}
+    }());
+  }
+
+  // ---------------------------------------------------------------------------
+  // 云端收藏同步（/api/review）
+  // ---------------------------------------------------------------------------
+
+  /// 与账号云端收藏双向同步：
+  /// 1. 拉取全部云端标记（works + userRating/review_text/progress）；
+  /// 2. 云端 → 本地（新增/更新）；
+  /// 3. 本地 → 云端（推送尚未同步的收藏，progress=marked）；
+  /// 4. 云端已删除的已同步条目从本地移除。
+  Future<void> syncFavorites() async {
+    final api = _api;
+    final auth = _auth;
+    if (api == null || auth == null) return;
+    if (!auth.isLoggedIn) {
+      _favoritesSyncError = '登录后可同步云端收藏';
+      notifyListeners();
+      return;
+    }
+    if (_syncingFavorites) return;
+    _syncingFavorites = true;
+    _favoritesSyncError = null;
+    notifyListeners();
+    try {
+      final remote = <int, RemoteReview>{};
+      var page = 1;
+      var hasMore = true;
+      while (hasMore && page <= 20) {
+        final result = await api.fetchMyReviews(page: page, pageSize: 50);
+        for (final review in result.reviews) {
+          if (review.work.id > 0) remote[review.work.id] = review;
+        }
+        hasMore = result.pagination.hasMore;
+        page += 1;
+      }
+      final now = DateTime.now();
+      final remoteIds = remote.keys.toSet();
+      // 云端 → 本地
+      for (final review in remote.values) {
+        final index =
+            _favorites.indexWhere((e) => e.work.id == review.work.id);
+        if (index >= 0) {
+          _favorites[index] = _favorites[index].copyWith(
+            work: review.work,
+            cloudRating: review.rating,
+            cloudProgress: review.progress,
+            cloudUpdatedAt: review.updatedAt,
+            cloudSynced: true,
+          );
+        } else {
+          _favorites.add(FavoriteEntry(
+            work: review.work,
+            addedAt: review.updatedAt ?? now,
+            cloudRating: review.rating,
+            cloudProgress: review.progress,
+            cloudUpdatedAt: review.updatedAt,
+            cloudSynced: true,
+          ));
+        }
+      }
+      // 云端已删除 → 移除本地已同步项
+      _favorites.removeWhere(
+        (e) => e.cloudSynced && !remoteIds.contains(e.work.id),
+      );
+      // 本地 → 云端
+      for (final entry in List<FavoriteEntry>.of(_favorites)) {
+        if (entry.cloudSynced) continue;
+        try {
+          await api.putReview(
+            workId: entry.work.id,
+            progress: entry.cloudProgress ?? 'marked',
+          );
+          final index =
+              _favorites.indexWhere((e) => e.work.id == entry.work.id);
+          if (index >= 0) {
+            _favorites[index] = _favorites[index].copyWith(
+              cloudProgress: entry.cloudProgress ?? 'marked',
+              cloudSynced: true,
+              cloudUpdatedAt: now,
+            );
+          }
+        } catch (_) {
+          // 单条失败不阻塞整体同步
+        }
+      }
+      _lastFavoritesSyncedAt = now;
+      _save();
+      notifyListeners();
+    } on ApiException catch (error) {
+      _favoritesSyncError = error.friendlyMessage;
+    } catch (_) {
+      _favoritesSyncError = '同步失败，请检查网络或稍后重试';
+    } finally {
+      _syncingFavorites = false;
+      notifyListeners();
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -382,4 +541,5 @@ class CollectionState extends ChangeNotifier {
     super.dispose();
   }
 }
+
 

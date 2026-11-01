@@ -60,6 +60,8 @@ class _CollectionPageState extends State<CollectionPage>
       appBar: AppBar(
         title: const Text('收藏'),
         actions: [
+          // 收藏 Tab：云端收藏同步入口（带同步中刷新态）。
+          if (_index == 0) const _FavoritesSyncButton(),
           // 收藏 / 歌单两个 Tab 提供卡片流 / 列表布局切换；历史固定为列表行。
           if (_index != 2)
             const Padding(
@@ -110,23 +112,53 @@ class _FavoritesTab extends StatelessWidget {
     return Selector<CollectionState, List<FavoriteEntry>>(
       selector: (_, state) => state.favorites,
       builder: (context, favorites, _) {
-        if (favorites.isEmpty) {
-          return const EmptyState(
-            title: '还没有收藏',
-            subtitle: '在作品详情页点击右上角的 ♥ 收藏喜欢的作品，就会出现在这里',
-            icon: Icons.favorite_border_rounded,
-          );
-        }
-        return LibraryWorkGrid(
-          works: [for (final entry in favorites) entry.work],
-          onTapWork: (work) => AppRoutes.openWork(context, work),
-          onLongPressWork: (work) => _showFavoriteActions(context, work),
+        final canSync = context.select<CollectionState, bool>(
+          (state) => state.canSyncFavorites,
+        );
+        return Column(
+          children: [
+            const _FavoritesSyncStatusBar(),
+            Expanded(
+              child: LibraryWorkGrid(
+                works: [for (final entry in favorites) entry.work],
+                onTapWork: (work) => AppRoutes.openWork(context, work),
+                onLongPressWork: (work) => _showFavoriteActions(context, work),
+                onRefresh: canSync ? () => _refreshFavorites(context) : null,
+                emptyState: const EmptyState(
+                  title: '还没有收藏',
+                  subtitle: '在作品详情页点击右上角的 ♥ 收藏喜欢的作品，就会出现在这里',
+                  icon: Icons.favorite_border_rounded,
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
   }
 
+  /// 下拉刷新：已登录时先双向同步云端收藏，再展示最新本地列表。
+  Future<void> _refreshFavorites(BuildContext context) async {
+    final state = context.read<CollectionState>();
+    if (!state.canSyncFavorites) return;
+    await state.syncFavorites();
+    if (!context.mounted) return;
+    final error = state.favoritesSyncError;
+    if (error != null && error.isNotEmpty) {
+      showSnack(context, error, error: true);
+    } else {
+      showSnack(context, '云端收藏已同步');
+    }
+  }
+
   Future<void> _showFavoriteActions(BuildContext context, Work work) async {
+    FavoriteEntry? entry;
+    for (final favorite in context.read<CollectionState>().favorites) {
+      if (favorite.work.id == work.id) {
+        entry = favorite;
+        break;
+      }
+    }
     final action = await showModalBottomSheet<_FavoriteAction>(
       context: context,
       showDragHandle: true,
@@ -135,7 +167,11 @@ class _FavoritesTab extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _SheetHeader(work: work),
+            _SheetHeader(
+              work: work,
+              cloudRating: entry?.cloudRating,
+              cloudProgress: entry?.cloudProgress,
+            ),
             const Divider(height: 1),
             ListTile(
               leading: const Icon(Icons.info_outline_rounded),
@@ -558,14 +594,26 @@ class _HistoryTab extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({required this.work, this.subtitle});
+  const _SheetHeader({
+    required this.work,
+    this.subtitle,
+    this.cloudRating,
+    this.cloudProgress,
+  });
 
   final Work work;
   final String? subtitle;
 
+  /// 云端收藏评分（`/api/review` 返回），可选展示。
+  final int? cloudRating;
+
+  /// 云端收藏进度枚举（marked/listening/listened/replay/postponed）。
+  final String? cloudProgress;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final cloudLabel = _cloudProgressLabel(cloudProgress);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
       child: Column(
@@ -590,9 +638,291 @@ class _SheetHeader extends StatelessWidget {
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
+          if (cloudRating != null || cloudLabel != null) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Icon(
+                  Icons.cloud_done_rounded,
+                  size: 13,
+                  color: theme.colorScheme.primary,
+                ),
+                if (cloudRating != null)
+                  _CloudBadge(
+                    text: '★$cloudRating',
+                    background: Colors.amber.withValues(alpha: 0.18),
+                    foreground: Colors.amber.shade800,
+                  ),
+                if (cloudLabel != null)
+                  _CloudBadge(
+                    text: cloudLabel,
+                    background: theme.colorScheme.primaryContainer,
+                    foreground: theme.colorScheme.onPrimaryContainer,
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
+  }
+}
+
+/// 云端收藏进度枚举 → 中文小标签。
+String? _cloudProgressLabel(String? progress) {
+  switch ((progress ?? '').trim().toLowerCase()) {
+    case 'marked':
+      return '想听';
+    case 'listening':
+      return '在听';
+    case 'listened':
+      return '听过';
+    case 'replay':
+      return '重听';
+    case 'postponed':
+      return '搁置';
+    default:
+      return null;
+  }
+}
+
+class _CloudBadge extends StatelessWidget {
+  const _CloudBadge({
+    required this.text,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String text;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 10.5,
+          height: 1.2,
+          color: foreground,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 云端收藏同步
+// ---------------------------------------------------------------------------
+
+/// AppBar 里的云端收藏同步按钮：同步中显示刷新态，未登录时提示登录。
+class _FavoritesSyncButton extends StatelessWidget {
+  const _FavoritesSyncButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final syncing = context.select<CollectionState, bool>(
+      (state) => state.isSyncingFavorites,
+    );
+    final canSync = context.select<CollectionState, bool>(
+      (state) => state.canSyncFavorites,
+    );
+    return IconButton(
+      tooltip: syncing ? '正在同步云端收藏' : (canSync ? '同步云端收藏' : '登录后可同步云端收藏'),
+      onPressed: syncing ? null : () => _sync(context, canSync),
+      icon: syncing
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2.2),
+            )
+          : const Icon(Icons.sync_rounded),
+    );
+  }
+
+  Future<void> _sync(BuildContext context, bool canSync) async {
+    if (!canSync) {
+      showSnack(context, '登录后可同步云端收藏');
+      return;
+    }
+    final state = context.read<CollectionState>();
+    await state.syncFavorites();
+    if (!context.mounted) return;
+    final error = state.favoritesSyncError;
+    if (error != null && error.isNotEmpty) {
+      showSnack(context, error, error: true);
+    } else {
+      showSnack(context, '云端收藏已同步');
+    }
+  }
+}
+
+/// 收藏 Tab 顶部的同步状态条：未登录提示 / 同步中 / 上次同步时间 / 失败重试。
+class _FavoritesSyncStatusBar extends StatelessWidget {
+  const _FavoritesSyncStatusBar();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final canSync = context.select<CollectionState, bool>(
+      (state) => state.canSyncFavorites,
+    );
+    final syncing = context.select<CollectionState, bool>(
+      (state) => state.isSyncingFavorites,
+    );
+    final error = context.select<CollectionState, String?>(
+      (state) => state.favoritesSyncError,
+    );
+    final lastSynced = context.select<CollectionState, DateTime?>(
+      (state) => state.lastFavoritesSyncedAt,
+    );
+
+    late final Widget content;
+    late final Color background;
+    late final Color foreground;
+    if (!canSync) {
+      background = theme.colorScheme.surfaceContainerLow;
+      foreground = theme.colorScheme.onSurfaceVariant;
+      content = Row(
+        children: [
+          Icon(Icons.cloud_off_rounded, size: 15, color: foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '登录后可同步云端收藏',
+              style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+            ),
+          ),
+        ],
+      );
+    } else if (error != null && error.isNotEmpty) {
+      background = theme.colorScheme.errorContainer;
+      foreground = theme.colorScheme.onErrorContainer;
+      content = Row(
+        children: [
+          Icon(Icons.sync_problem_rounded, size: 15, color: foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              error,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _retrySync(context),
+            style: TextButton.styleFrom(
+              foregroundColor: foreground,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const Text('重试'),
+          ),
+        ],
+      );
+    } else if (syncing) {
+      background = theme.colorScheme.surfaceContainerLow;
+      foreground = theme.colorScheme.onSurfaceVariant;
+      content = Row(
+        children: [
+          const SizedBox(
+            width: 13,
+            height: 13,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '正在同步云端收藏…',
+            style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+          ),
+        ],
+      );
+    } else if (lastSynced != null) {
+      background = theme.colorScheme.surfaceContainerLow;
+      foreground = theme.colorScheme.onSurfaceVariant;
+      content = Row(
+        children: [
+          Icon(Icons.cloud_done_rounded, size: 15, color: foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '云端已同步 · ${FormatUtils.date(lastSynced.toIso8601String(), pattern: 'MM-dd HH:mm')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _retrySync(context),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.primary,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const Text('同步'),
+          ),
+        ],
+      );
+    } else {
+      background = theme.colorScheme.surfaceContainerLow;
+      foreground = theme.colorScheme.onSurfaceVariant;
+      content = Row(
+        children: [
+          Icon(Icons.cloud_queue_rounded, size: 15, color: foreground),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              '尚未同步云端收藏',
+              style: theme.textTheme.bodySmall?.copyWith(color: foreground),
+            ),
+          ),
+          TextButton(
+            onPressed: () => _retrySync(context),
+            style: TextButton.styleFrom(
+              foregroundColor: theme.colorScheme.primary,
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: const Text('同步'),
+          ),
+        ],
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: content,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _retrySync(BuildContext context) async {
+    final state = context.read<CollectionState>();
+    await state.syncFavorites();
+    if (!context.mounted) return;
+    final error = state.favoritesSyncError;
+    if (error != null && error.isNotEmpty) {
+      showSnack(context, error, error: true);
+    } else {
+      showSnack(context, '云端收藏已同步');
+    }
   }
 }
 

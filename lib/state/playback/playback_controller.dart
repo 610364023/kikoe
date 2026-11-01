@@ -2,9 +2,11 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/api/kikoeru_api.dart';
+import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/markers/marker_store.dart';
 import '../../services/subtitle/subtitle_repository.dart';
 
 /// 循环模式。
@@ -271,5 +273,42 @@ abstract class PlaybackController extends ChangeNotifier {
   void clearAbLoop();
 
   void setAbLoopEnabled(bool enabled);
-}
 
+  // ---------------------------------------------------------------------------
+  // 播放标记（点 / 时间段）
+  // ---------------------------------------------------------------------------
+
+  /// 标记本地存储（供管理菜单导出等使用）。
+  MarkerStore get markerStore;
+
+  /// 当前曲目的标记（按时间升序）。
+  List<PlaybackMarker> get markers;
+
+  /// 当前作品的标记（跨曲目）。
+  List<PlaybackMarker> get workMarkers;
+
+  /// 保存「标记点」：优先取 A 点，否则当前播放位置；保存后回到初始状态。
+  Future<PlaybackMarker?> savePointMarker(String name);
+
+  /// 保存「标记时间段」（需已标记完整 A/B）；保存后回到初始状态。
+  Future<PlaybackMarker?> saveSegmentMarker(String name);
+
+  /// 使用标记进行 A-B 循环（点则跳转，段则标记 A/B 并循环）。
+  Future<void> applyMarkerLoop(PlaybackMarker marker);
+
+  Future<void> deleteMarker(String id);
+
+  Future<void> renameMarker(String id, String name);
+
+  /// 导出当前作品标记为 JSON 文件，返回文件路径。
+  Future<String?> exportMarkers();
+  /// 当前曲目可选的字幕来源（含 none；subtitle / asr 仅在有资源时出现）。
+  Future<List<LyricSource>> availableLyricSources();
+
+  /// 手动选择歌词来源：none=关闭歌词；subtitle=内嵌字幕；asr=ASR 缓存；
+  /// local=恢复自动（优先内嵌，其次 ASR）。
+  Future<void> selectLyricSource(LyricSource source);
+
+  /// 是否正在使用外部字幕（供界面提示）。
+  bool get hasLyric => lyric != null;
+}

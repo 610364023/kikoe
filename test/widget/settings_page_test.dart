@@ -48,6 +48,10 @@ void main() {
     expect(find.text('播放'), findsWidgets);
     await tester.scrollUntilVisible(find.text('歌词'), 250);
     expect(find.text('歌词'), findsWidgets);
+    // 第三轮新增：AI 翻译分组。
+    await tester.scrollUntilVisible(find.text('翻译'), 300);
+    expect(find.text('翻译'), findsOneWidget);
+    expect(find.textContaining('AI 翻译'), findsWidgets);
   });
 
   testWidgets('主题模式切换立即生效并持久化到设置', (tester) async {

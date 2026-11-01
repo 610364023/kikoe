@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import '../../core/constants.dart';
 import '../models/auth.dart';
 import '../models/track.dart';
+import '../models/review.dart';
 import '../models/work.dart';
 import 'api_exception.dart';
 
@@ -412,6 +413,111 @@ class KikoeruApi {
   }
 
   // ---------------------------------------------------------------------------
+  // 收藏 / 进度 / 评分（/api/review，需登录）
+  // ---------------------------------------------------------------------------
+
+  /// 拉取当前账号的收藏 / 进度标记（分页）。
+  Future<ReviewPage> fetchMyReviews({
+    int page = 1,
+    int pageSize = 50,
+    String? filter,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/review',
+      query: {
+        'page': page,
+        'pageSize': pageSize,
+        'order': 'updated_at',
+        'sort': 'desc',
+        if (filter != null && filter.isNotEmpty) 'filter': filter,
+      },
+    );
+    final works = json['works'];
+    final reviews = <RemoteReview>[];
+    if (works is List) {
+      for (final item in works.whereType<Map>()) {
+        reviews.add(RemoteReview.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    return ReviewPage(
+      reviews: reviews,
+      pagination: Pagination.fromJson(
+        json['pagination'] is Map
+            ? Map<String, dynamic>.from(json['pagination'] as Map)
+            : null,
+      ),
+    );
+  }
+
+  /// 写入/更新收藏标记（progress: marked 即「想听/收藏」）。
+  Future<void> putReview({
+    required int workId,
+    int? rating,
+    String? reviewText,
+    String? progress,
+  }) async {
+    await _requestJson('PUT', '/review', body: {
+      'work_id': workId,
+      if (rating != null) 'rating': rating,
+      if (reviewText != null) 'review_text': reviewText,
+      if (progress != null) 'progress': progress,
+    });
+  }
+
+  /// 删除收藏标记。
+  Future<void> deleteReview(int workId) async {
+    await _requestJson('DELETE', '/review', query: {'work_id': workId});
+  }
+
+  /// 带登录态的分页 JSON 请求（PUT/DELETE 兼容）。
+  Future<Map<String, dynamic>> _requestJson(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, dynamic>? query,
+  }) async {
+    try {
+      final response = await _dio.request<dynamic>(
+        path,
+        data: body == null ? null : jsonEncode(body),
+        queryParameters: query,
+        options: Options(
+          method: method,
+          contentType: 'application/json',
+          responseType: ResponseType.json,
+          headers: authHeaders,
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      dynamic data = response.data;
+      if (data is String && data.isNotEmpty) {
+        try {
+          data = jsonDecode(data);
+        } catch (_) {}
+      }
+      Map<String, dynamic>? json;
+      if (data is Map) json = Map<String, dynamic>.from(data);
+      if (status >= 200 && status < 300) {
+        return json ?? <String, dynamic>{};
+      }
+      if (status == 401) {
+        throw ApiException('请先登录后再同步云端收藏',
+            type: ApiErrorType.unauthorized, statusCode: status);
+      }
+      final message = (json?['error'] ?? '请求失败（$status）').toString();
+      throw ApiException(
+        message,
+        type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
+        statusCode: status,
+      );
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // 媒体 / 字幕
   // ---------------------------------------------------------------------------
 
@@ -552,5 +658,6 @@ class KikoeruApi {
 
   void dispose() => _dio.close(force: true);
 }
+
 
 

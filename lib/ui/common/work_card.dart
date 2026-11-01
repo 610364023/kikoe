@@ -5,6 +5,8 @@ import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
+import '../../services/translation/translation_models.dart';
+import '../translation/translated_text.dart';
 import '../../state/search_state.dart';
 import 'work_cover.dart';
 
@@ -66,8 +68,9 @@ class WorkCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 8),
-            Text(
-              work.title,
+            AutoTranslatedText(
+              text: work.title,
+              scene: TranslationScene.title,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontWeight: FontWeight.w600,
                 height: 1.25,
@@ -162,8 +165,9 @@ class WorkListRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        work.title,
+                      AutoTranslatedText(
+                        text: work.title,
+                        scene: TranslationScene.title,
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w600,
                           height: 1.3,
@@ -314,14 +318,13 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// 作者 / 声优行。
+/// 作者行：有社团时只显示社团（CV 已由下方徽章/标签展示，不重复）。
 String authorLine(Work work) {
   final circle = work.displayCircle;
+  if (circle.isNotEmpty) return circle;
   final va = work.vaNames;
-  if (circle.isEmpty && va.isEmpty) return '未知作者';
-  if (circle.isEmpty) return 'CV: $va';
-  if (va.isEmpty) return circle;
-  return '$circle · CV: $va';
+  if (va.isEmpty) return '未知作者';
+  return 'CV: $va';
 }
 
 /// 兼容旧代码：列表行别名。
@@ -383,4 +386,7 @@ class WorkCompactCard extends StatelessWidget {
     return SizedBox(width: width, child: WorkCard(work: work, onTap: onTap));
   }
 }
+
+
+
 

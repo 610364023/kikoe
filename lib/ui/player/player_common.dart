@@ -8,6 +8,7 @@ import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../state/playback/playback_controller.dart';
+import '../common/work_cover.dart';
 
 /// 取曲目的封面 URL（优先接口返回的完整封面地址，否则按作品 id 拼）。
 String? trackCoverUrl(
@@ -167,6 +168,160 @@ class PlayerToolButton extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 解析封面真实宽高比后再交给 [builder] 布局。
+///
+/// 先查 [WorkCover.cachedAspect] 的内存缓存；未命中则通过 [ImageStream]
+/// 读取图片真实尺寸。加载失败时使用 [fallbackAspectRatio]（默认 4:3）。
+/// 用于播放页大封面与迷你播放器/顶栏缩略图「按真实比例完整显示」。
+class PlayerAspectCover extends StatefulWidget {
+  const PlayerAspectCover({
+    super.key,
+    this.url,
+    required this.builder,
+    this.fallbackAspectRatio = 4 / 3,
+  });
+
+  final String? url;
+  final Widget Function(BuildContext context, double aspectRatio) builder;
+  final double fallbackAspectRatio;
+
+  @override
+  State<PlayerAspectCover> createState() => _PlayerAspectCoverState();
+}
+
+class _PlayerAspectCoverState extends State<PlayerAspectCover> {
+  String? _url;
+  double? _ratio;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void initState() {
+    super.initState();
+    _update();
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerAspectCover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.url != widget.url) _update();
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  void _detach() {
+    if (_stream != null && _listener != null) {
+      _stream!.removeListener(_listener!);
+    }
+    _stream = null;
+    _listener = null;
+  }
+
+  void _update() {
+    final url = widget.url;
+    if (url == _url) return;
+    _detach();
+    _url = url;
+    _ratio = null;
+    if (url == null || url.isEmpty) return;
+    final cached = WorkCover.cachedAspect(url);
+    if (cached > 0) {
+      _ratio = cached.clamp(0.25, 4.0).toDouble();
+      return;
+    }
+    _resolve(url);
+  }
+
+  void _resolve(String url) {
+    try {
+      final provider = CachedNetworkImageProvider(url);
+      final stream = provider.resolve(const ImageConfiguration());
+      final listener = ImageStreamListener((info, _) {
+        if (!mounted || _url != url) return;
+        final width = info.image.width;
+        final height = info.image.height;
+        if (width <= 0 || height <= 0) return;
+        final ratio = (width / height).clamp(0.25, 4.0).toDouble();
+        setState(() => _ratio = ratio);
+        _detach();
+      }, onError: (_, __) => _detach());
+      _stream = stream;
+      _listener = listener;
+      stream.addListener(listener);
+    } catch (_) {
+      _detach();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = (_ratio ?? widget.fallbackAspectRatio)
+        .clamp(0.25, 4.0)
+        .toDouble();
+    return widget.builder(context, ratio);
+  }
+}
+
+/// 按真实比例显示的封面缩略图（迷你播放器 / 歌词模式顶栏）。
+///
+/// 在 [size] 的正方形盒内按封面宽高比完整显示（contain），不裁切、不留
+/// 固定方形白边。
+class PlayerCoverThumb extends StatelessWidget {
+  const PlayerCoverThumb({
+    super.key,
+    this.url,
+    this.size = 44,
+    this.borderRadius = 10,
+  });
+
+  final String? url;
+  final double size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final placeholder = Container(
+      color: theme.colorScheme.surfaceContainerHighest,
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.music_note_rounded,
+        size: size * 0.42,
+        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
+    );
+    final imageUrl = url;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: PlayerAspectCover(
+        url: imageUrl,
+        builder: (context, ratio) => Center(
+          child: AspectRatio(
+            aspectRatio: ratio,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(borderRadius),
+              child: imageUrl == null || imageUrl.isEmpty
+                  ? placeholder
+                  : CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      fit: BoxFit.cover,
+                      fadeInDuration: const Duration(milliseconds: 160),
+                      placeholder: (_, __) => placeholder,
+                      errorWidget: (_, __, ___) => placeholder,
+                    ),
+            ),
+          ),
         ),
       ),
     );

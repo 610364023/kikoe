@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
@@ -9,7 +11,9 @@ import 'data/models/collection.dart';
 import 'services/media/media_resolver.dart';
 import 'state/app_settings.dart';
 import 'state/asr_state.dart';
+import 'services/markers/marker_store.dart';
 import 'services/tags/tag_catalog.dart';
+import 'services/translation/translation_controller.dart';
 import 'state/auth_state.dart';
 import 'state/downloads_state.dart';
 import 'state/playback/playback_controller.dart';
@@ -35,13 +39,19 @@ class _KikoeAppState extends State<KikoeApp> {
   late final DownloadsState _downloads;
   late final AsrState _asr;
   late final PlaybackController _playback;
+  late final TranslationController _translation;
 
   @override
   void initState() {
     super.initState();
     _services = widget.services;
     _mediaResolver = MediaResolver(_services);
-    _collection = CollectionState();
+    _collection = CollectionState(api: _services.api, auth: _services.auth);
+    _services.auth.addListener(_handleAuthChanged);
+    if (_services.auth.isLoggedIn) {
+      _favoritesAutoSynced = true;
+      unawaited(_collection.syncFavorites());
+    }
     _search = SearchState(
       api: _services.api,
       historyLimit: _services.settings.searchHistoryLimit,
@@ -50,11 +60,25 @@ class _KikoeAppState extends State<KikoeApp> {
     _downloads.initialize();
     _asr = AsrState(_services);
     _asr.initialize();
+    _translation = TranslationController();
+    _translation.initialize();
     _playback = createPlaybackController(
       _services,
       mediaResolver: _mediaResolver,
       onHistory: (HistoryEntry entry) => _collection.recordHistory(entry),
     );
+  }
+
+  bool _favoritesAutoSynced = false;
+
+  void _handleAuthChanged() {
+    final auth = _services.auth;
+    if (auth.isLoggedIn && !_favoritesAutoSynced) {
+      _favoritesAutoSynced = true;
+      unawaited(_collection.syncFavorites());
+    } else if (!auth.isLoggedIn) {
+      _favoritesAutoSynced = false;
+    }
   }
 
   @override
@@ -63,6 +87,8 @@ class _KikoeAppState extends State<KikoeApp> {
     _downloads.dispose();
     _asr.dispose();
     _search.dispose();
+    _translation.dispose();
+    _services.auth.removeListener(_handleAuthChanged);
     _collection.dispose();
     super.dispose();
   }
@@ -82,6 +108,12 @@ class _KikoeAppState extends State<KikoeApp> {
         ChangeNotifierProvider<CollectionState>.value(value: _collection),
         ChangeNotifierProvider<TagCatalog>.value(
           value: _services.tagCatalog,
+        ),
+        ChangeNotifierProvider<MarkerStore>.value(
+          value: _services.markerStore,
+        ),
+        ChangeNotifierProvider<TranslationController>.value(
+          value: _translation,
         ),
       ],
       child: const _MaterialAppRoot(),
@@ -125,4 +157,8 @@ class _MaterialAppRoot extends StatelessWidget {
     );
   }
 }
+
+
+
+
 

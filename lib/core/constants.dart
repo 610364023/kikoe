@@ -127,6 +127,7 @@ class StorageKeys {
   static const String collection = 'collection';
   static const String searchHistory = 'search_history';
   static const String downloadsIndex = 'downloads_index';
+  static const String markers = 'playback_markers';
 
   static const String secureToken = 'auth_token';
   static const String securePassword = 'auth_password';
@@ -150,3 +151,4 @@ class AppSpacing {
   static const double radiusXl = 24;
   static const double pagePadding = 16;
 }
+

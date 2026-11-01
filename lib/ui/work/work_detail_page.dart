@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -38,6 +37,12 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
 
   Work? _work;
   List<PlayableTrack>? _tracks;
+
+  /// 台本/文本文档节点（.txt/.md 等），用于「查看/翻译文档」入口。
+  List<TrackNode> _scripts = const <TrackNode>[];
+
+  /// 作品图片节点（复用同一份文件树，避免图片轨道重复请求）。
+  List<TrackNode> _images = const <TrackNode>[];
   bool _loading = true;
   String? _error;
   bool _openingEdition = false;
@@ -86,12 +91,32 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
       final preferLossless = !services.settings.preferLowQuality;
       final results = await Future.wait<dynamic>([
         api.fetchWork(widget.work.id),
-        api.fetchPlayableTracks(widget.work, preferLossless: preferLossless),
+        api.fetchTracks(widget.work.id),
       ]);
       if (!mounted || token != _loadToken) return;
+      final work = results[0] as Work;
+      final nodes = (results[1] as List).cast<TrackNode>();
+      // 用同一份文件树生成可播放曲目（去重多版本）、台本文档与图片节点。
+      final tracks = TrackTreeParser.dedupeVersions(
+        TrackTreeParser.parse(work, nodes),
+        preferLossless: preferLossless,
+      );
+      final scripts = <TrackNode>[];
+      final images = <TrackNode>[];
+      void visit(List<TrackNode> children) {
+        for (final node in children) {
+          if (node.isScriptFile) scripts.add(node);
+          if (node.isImage) images.add(node);
+          if (node.children.isNotEmpty) visit(node.children);
+        }
+      }
+
+      visit(nodes);
       setState(() {
-        _work = results[0] as Work;
-        _tracks = (results[1] as List).cast<PlayableTrack>();
+        _work = work;
+        _tracks = tracks;
+        _scripts = scripts;
+        _images = images;
         _loading = false;
         _error = null;
       });
@@ -194,18 +219,23 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
               collapse: _collapse,
               onReload: () => _load(showLoading: false),
             ),
-            SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
             SliverToBoxAdapter(
-              child: WorkDetailInfoSection(
+              child: WorkDetailHeader(
                 work: work,
-                tracks: tracks,
                 showLanguageEditions: showEditions,
                 onEditionTap: _openEdition,
               ),
             ),
-            TrackListSection(work: work, tracks: tracks),
             SliverToBoxAdapter(
-              child: WorkImageRail(key: ValueKey<int>(work.id), work: work),
+              child: WorkDetailInfoSection(work: work, tracks: tracks),
+            ),
+            TrackListSection(work: work, tracks: tracks, scripts: _scripts),
+            SliverToBoxAdapter(
+              child: WorkImageRail(
+                key: ValueKey<String>('${work.id}-${_images.length}'),
+                work: work,
+                images: _images,
+              ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 32)),
           ],
@@ -289,16 +319,11 @@ class _WorkDetailSkeleton extends StatelessWidget {
       slivers: [
         SliverAppBar(
           pinned: true,
-          expandedHeight: kWorkDetailHeaderHeight,
           backgroundColor: theme.colorScheme.surface,
           surfaceTintColor: Colors.transparent,
-          flexibleSpace: FlexibleSpaceBar(
-            background: _SkeletonBox(
-              height: kWorkDetailHeaderHeight,
-              width: double.infinity,
-              radius: 0,
-            ),
-          ),
+        ),
+        const SliverToBoxAdapter(
+          child: _SkeletonBox(height: 168, width: double.infinity, radius: 0),
         ),
         SliverToBoxAdapter(
           child: Padding(
@@ -367,4 +392,3 @@ class _WorkDetailSkeleton extends StatelessWidget {
     );
   }
 }
-

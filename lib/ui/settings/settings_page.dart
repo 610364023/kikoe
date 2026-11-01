@@ -15,6 +15,7 @@ import '../../state/downloads_state.dart';
 import '../asr/asr_settings_section.dart';
 import '../common/states.dart';
 import '../downloads/download_settings_section.dart';
+import '../translation/translation_settings_section.dart';
 import 'server_setup_page.dart';
 
 /// 设置页：账号与服务器、外观、播放、歌词、下载、ASR、存储、关于。
@@ -341,6 +342,11 @@ class _SettingsPageState extends State<SettingsPage> {
             title: 'ASR 歌词',
             subtitle: '用语音识别为无字幕音轨生成歌词',
             children: [AsrSettingsSection()],
+          ),
+          _SettingsSection(
+            title: '翻译',
+            subtitle: 'AI 翻译作品标题 / 文件名 / 台本 / 歌词（DeepSeek）',
+            children: [TranslationSettingsSection()],
           ),
           _buildStorageSection(context),
           _buildAboutSection(context, auth),

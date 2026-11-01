@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import '../../app_services.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
+import 'disk_space.dart';
 import 'download_utils.dart';
 
 /// 下载任务的附加信息。
@@ -86,8 +87,18 @@ class DownloadEngine {
   /// 进度回调间隔（节流），毫秒。
   static const int progressIntervalMs = 250;
 
-  /// 单任务最多自动重试次数。
-  static const int maxAttempts = 3;
+  /// 单任务自动重试次数上限（首次尝试之外的次数）。
+  static const int maxRetries = 3;
+
+  /// 指数退避间隔：第 1/2/3 次重试分别等待 2s / 4s / 8s。
+  static const List<Duration> retryDelays = <Duration>[
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+    Duration(seconds: 8),
+  ];
+
+  /// 兼容旧命名（等于 [maxRetries]）。
+  static const int maxAttempts = maxRetries;
 
   final List<DownloadTask> _tasks = <DownloadTask>[];
   final Map<String, _DownloadRuntime> _runtimes = <String, _DownloadRuntime>{};
@@ -125,21 +136,35 @@ class DownloadEngine {
     return null;
   }
 
+  /// 同一曲目的“未结束”任务（排队/下载/暂停/失败），用于入队去重。
+  DownloadTask? activeTaskForTrack(String trackKey) {
+    for (var i = _tasks.length - 1; i >= 0; i--) {
+      final task = _tasks[i];
+      if (task.trackKey != trackKey) continue;
+      if (!task.status.isFinished) return task;
+    }
+    return null;
+  }
+
   bool hasTrack(String trackKey) => taskForTrack(trackKey) != null;
 
-  /// 加入任务。`queued` 任务会立即排队；`paused` / `failed` 保持原状态
-  /// （用于启动时恢复队列），等待用户恢复或重试。
+  /// 加入任务。`queued` 任务会立即排队；`paused` / `failed` / `completed`
+  /// 保持原状态（用于启动时恢复队列与已完成记录）。
+  ///
+  /// [autoStart] 为 false 时只登记任务、不触发调度（恢复历史记录用）。
   void enqueue(
     DownloadTask task, {
     String? subtitleUrl,
     String? subtitlePath,
     bool includeSubtitle = true,
+    bool autoStart = true,
   }) {
     if (_disposed) return;
     if (_runtimes.containsKey(task.id)) return;
     final keepStatus =
         task.status == DownloadStatus.paused ||
-        task.status == DownloadStatus.failed;
+        task.status == DownloadStatus.failed ||
+        task.status == DownloadStatus.completed;
     final normalized = keepStatus
         ? task.copyWith(
             error: task.status == DownloadStatus.failed ? task.error : '',
@@ -159,8 +184,11 @@ class DownloadEngine {
     _runtimes[task.id] = runtime;
     _tasks.add(runtime.task);
     onTaskChanged(runtime.task);
-    _pump();
+    if (autoStart) _pump();
   }
+
+  /// 设置变化（如并发数调整）后重新调度排队任务。
+  void pump() => _pump();
 
   void pause(String id) {
     final runtime = _runtimes[id];
@@ -189,6 +217,7 @@ class DownloadEngine {
     if (runtime.task.status != DownloadStatus.paused) return;
     runtime.pauseRequested = false;
     runtime.cancelRequested = false;
+    runtime.removeWhenFinished = false;
     runtime.attempt = 0;
     _setTask(
       runtime,
@@ -210,6 +239,18 @@ class DownloadEngine {
     if (runtime.task.status == DownloadStatus.queued) {
       unawaited(_markCanceled(runtime));
     }
+  }
+
+  /// 取消任务并在结束后移除任务记录（同时删除 `.part` 临时文件）。
+  void cancelAndRemove(String id) {
+    final runtime = _runtimes[id];
+    if (runtime == null) return;
+    if (runtime.task.status.isFinished) {
+      _removeIds(<String>[id]);
+      return;
+    }
+    runtime.removeWhenFinished = true;
+    cancel(id);
   }
 
   void retry(String id) {
@@ -243,11 +284,19 @@ class DownloadEngine {
     }
   }
 
+  /// 恢复全部暂停的任务（失败任务请用 [retryAllFailed]）。
   void resumeAll() {
     for (final runtime in _runtimes.values.toList()) {
       if (runtime.task.status == DownloadStatus.paused) {
         resume(runtime.task.id);
-      } else if (runtime.task.status == DownloadStatus.failed) {
+      }
+    }
+  }
+
+  /// 重试全部失败的任务。
+  void retryAllFailed() {
+    for (final runtime in _runtimes.values.toList()) {
+      if (runtime.task.status == DownloadStatus.failed) {
         retry(runtime.task.id);
       }
     }
@@ -280,16 +329,23 @@ class DownloadEngine {
   void _removeIds(Iterable<String> ids) {
     final set = ids.toSet();
     for (final id in set) {
-      _runtimes.remove(id);
+      final runtime = _runtimes.remove(id);
+      if (runtime != null) {
+        // 让仍在运行的传输循环不再回写任务（避免被移除后又“复活”）。
+        runtime.abandoned = true;
+        runtime.cancelToken?.cancel('remove');
+      }
     }
     _tasks.removeWhere((task) => set.contains(task.id));
   }
 
-  /// 取消全部任务并清空列表（不删除磁盘文件）。
+  /// 取消全部任务并清空列表（不删除已下载的音频文件，仅清理 `.part`）。
   void clear() {
     for (final runtime in _runtimes.values.toList()) {
+      runtime.abandoned = true;
       runtime.cancelRequested = true;
       runtime.cancelToken?.cancel('clear');
+      unawaited(_deletePart(runtime.task.localPath));
     }
     _runtimes.clear();
     _tasks.clear();
@@ -298,10 +354,18 @@ class DownloadEngine {
   void dispose() {
     _disposed = true;
     for (final runtime in _runtimes.values) {
+      runtime.abandoned = true;
       runtime.cancelToken?.cancel('dispose');
     }
     _runtimes.clear();
     _tasks.clear();
+  }
+
+  Future<void> _deletePart(String localPath) async {
+    try {
+      final part = File('$localPath.part');
+      if (await part.exists()) await part.delete();
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
@@ -351,8 +415,15 @@ class DownloadEngine {
           speedBytesPerSecond: 0,
         ),
       );
+      // 开始前检查磁盘剩余空间（探测不到时跳过，写入阶段还有 ENOSPC 兜底）。
+      final spaceError = await _checkDiskSpace(runtime);
+      if (spaceError != null) {
+        _markFailed(runtime, spaceError);
+        return;
+      }
       while (true) {
         if (_disposed) return;
+        if (runtime.abandoned) return;
         if (runtime.cancelRequested) {
           await _markCanceled(runtime);
           return;
@@ -360,6 +431,11 @@ class DownloadEngine {
         if (runtime.pauseRequested) {
           _markPaused(runtime);
           return;
+        }
+        // 进入新的尝试前清掉上一次的「N 秒后自动重试」提示。
+        if ((runtime.task.error ?? '').isNotEmpty) {
+          runtime.task = runtime.task.copyWith(error: '');
+          _emit(runtime, force: true);
         }
         try {
           await _transfer(runtime);
@@ -372,6 +448,7 @@ class DownloadEngine {
           await _markCanceled(runtime);
           return;
         } on _TransferError catch (error) {
+          if (runtime.abandoned) return;
           if (runtime.cancelRequested) {
             await _markCanceled(runtime);
             return;
@@ -381,19 +458,23 @@ class DownloadEngine {
             return;
           }
           runtime.attempt += 1;
-          if (!error.retryable || runtime.attempt >= maxAttempts) {
+          if (!error.retryable || runtime.attempt > maxRetries) {
             _markFailed(runtime, error.message);
             return;
           }
+          final delay = retryDelays[runtime.attempt - 1];
           _setTask(
             runtime,
             runtime.task.copyWith(
-              error: '${error.message}，${runtime.attempt} 秒后自动重试',
+              error:
+                  '${error.message}，${delay.inSeconds} 秒后自动重试'
+                  '（第 ${runtime.attempt}/$maxRetries 次）',
               speedBytesPerSecond: 0,
             ),
           );
-          await Future<void>.delayed(Duration(seconds: runtime.attempt));
+          await Future<void>.delayed(delay);
         } catch (error) {
+          if (runtime.abandoned) return;
           _markFailed(runtime, '下载失败：${_describeError(error)}');
           return;
         }
@@ -404,6 +485,26 @@ class DownloadEngine {
     }
   }
 
+  /// 下载前空间预检；返回错误文案或 null（空间充足/无法探测）。
+  Future<String?> _checkDiskSpace(_DownloadRuntime runtime) async {
+    final total = runtime.task.totalBytes;
+    if (total <= 0) return null;
+    var received = runtime.task.receivedBytes;
+    try {
+      final part = File('${runtime.task.localPath}.part');
+      if (await part.exists()) received = await part.length();
+    } catch (_) {}
+    final remaining = total - received;
+    if (remaining <= 0) return null;
+    // 预留 8MB 余量，避免刚好写满磁盘。
+    final required = remaining + 8 * 1024 * 1024;
+    final free = await DiskSpaceProbe.freeBytes(runtime.task.localPath);
+    return DiskSpaceProbe.insufficientMessage(
+      requiredBytes: required,
+      freeBytes: free,
+    );
+  }
+
   /// 执行一次传输（支持断点续传）；成功时 .part 文件已完整落盘。
   Future<void> _transfer(_DownloadRuntime runtime) async {
     if (runtime.pauseRequested) throw const _PauseSignal();
@@ -411,7 +512,20 @@ class DownloadEngine {
 
     final target = File(runtime.task.localPath);
     final part = File('${runtime.task.localPath}.part');
-    await target.parent.create(recursive: true);
+    try {
+      await target.parent.create(recursive: true);
+    } catch (error) {
+      if (isNoSpaceError(error)) {
+        throw const _TransferError(
+          '磁盘空间不足，无法创建下载文件。请清理空间后重试。',
+          retryable: false,
+        );
+      }
+      throw _TransferError(
+        '创建下载目录失败：${_describeError(error)}',
+        retryable: false,
+      );
+    }
 
     // 已存在完整文件：直接视为完成（常用于重启后的恢复）。
     if (await target.exists()) {
@@ -433,6 +547,25 @@ class DownloadEngine {
     try {
       if (await part.exists()) received = await part.length();
     } catch (_) {}
+    // `.part` 已达到/超过声明长度：直接收尾（避免无意义的 Range 416）。
+    if (runtime.task.totalBytes > 0 && received >= runtime.task.totalBytes) {
+      try {
+        if (await target.exists()) await target.delete();
+        await part.rename(target.path);
+        final length = await target.length();
+        runtime.task = runtime.task.copyWith(
+          totalBytes: length,
+          receivedBytes: length,
+        );
+        return;
+      } catch (_) {
+        // 收尾失败则删除异常 .part，从头下载。
+        try {
+          if (await part.exists()) await part.delete();
+        } catch (_) {}
+        received = 0;
+      }
+    }
 
     final url = services.api.resolveMediaUrl(runtime.task.url);
     if (url.isEmpty) {
@@ -488,6 +621,10 @@ class DownloadEngine {
 
     final partial = status == 206 && received > 0;
     if (!partial) received = 0;
+    final startOffset = received;
+    final responseLength = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
     final total = _resolveTotalBytes(
       runtime.task.totalBytes,
       response.headers,
@@ -526,6 +663,9 @@ class DownloadEngine {
     } catch (error) {
       if (runtime.cancelRequested) throw const _CancelSignal();
       if (runtime.pauseRequested) throw const _PauseSignal();
+      if (isNoSpaceError(error)) {
+        throw const _TransferError('磁盘空间不足，下载已停止。请清理空间后重试。', retryable: false);
+      }
       throw _TransferError('写入文件失败：${_describeError(error)}', retryable: true);
     } finally {
       try {
@@ -539,6 +679,16 @@ class DownloadEngine {
     runtime.cancelToken = null;
     if (runtime.cancelRequested) throw const _CancelSignal();
     if (runtime.pauseRequested) throw const _PauseSignal();
+
+    // 响应长度校验：声明了 Content-Length 时，本次实际接收字节必须一致。
+    if (responseLength != null &&
+        responseLength > 0 &&
+        bytes - startOffset != responseLength) {
+      throw _TransferError(
+        '接收数据不完整（${bytes - startOffset}/$responseLength 字节）',
+        retryable: true,
+      );
+    }
 
     var partLength = bytes;
     try {
@@ -566,6 +716,32 @@ class DownloadEngine {
   Future<void> _finalize(_DownloadRuntime runtime) async {
     final target = File(runtime.task.localPath);
     final part = File('${runtime.task.localPath}.part');
+    // 先校验 .part 长度不小于声明总长度，再改名（异常时保留 .part 供下次续传）。
+    if (await part.exists()) {
+      var partLength = 0;
+      try {
+        partLength = await part.length();
+      } catch (_) {}
+      final expected = runtime.task.totalBytes;
+      if (expected > 0 && partLength < expected) {
+        throw _TransferError(
+          '文件大小校验失败（期望 ${FormatUtils.bytes(expected)}，'
+          '实际 ${FormatUtils.bytes(partLength)}）',
+          retryable: true,
+        );
+      }
+      if (partLength <= 0) {
+        try {
+          await part.delete();
+        } catch (_) {}
+        throw const _TransferError('下载到的文件为空', retryable: false);
+      }
+      // 服务端实际大小与提示大小可能不同（例如换用了低码率地址），以落盘为准。
+      runtime.task = runtime.task.copyWith(
+        totalBytes: partLength,
+        receivedBytes: partLength,
+      );
+    }
     try {
       if (await part.exists()) {
         if (await target.exists()) {
@@ -576,6 +752,9 @@ class DownloadEngine {
         await part.rename(target.path);
       }
     } catch (error) {
+      if (isNoSpaceError(error)) {
+        throw const _TransferError('磁盘空间不足，保存文件失败。请清理空间后重试。', retryable: false);
+      }
       throw _TransferError('保存文件失败：${_describeError(error)}', retryable: true);
     }
     if (!await target.exists()) {
@@ -587,6 +766,14 @@ class DownloadEngine {
         await target.delete();
       } catch (_) {}
       throw const _TransferError('下载到的文件为空', retryable: false);
+    }
+    if (runtime.task.totalBytes > 0 && size != runtime.task.totalBytes) {
+      // 落盘后再次校验，异常时标记失败（目标文件保留，便于用户排查）。
+      throw _TransferError(
+        '文件大小校验失败（期望 ${FormatUtils.bytes(runtime.task.totalBytes)}，'
+        '实际 ${FormatUtils.bytes(size)}）',
+        retryable: false,
+      );
     }
     if (runtime.includeSubtitle &&
         (runtime.subtitleUrl?.isNotEmpty ?? false) &&
@@ -642,6 +829,7 @@ class DownloadEngine {
     DownloadTask task, {
     bool finished = false,
   }) {
+    if (runtime.abandoned) return;
     runtime.task = task;
     final index = _tasks.indexWhere((item) => item.id == task.id);
     if (index >= 0) {
@@ -661,6 +849,7 @@ class DownloadEngine {
     bool force = false,
     bool finished = false,
   }) {
+    if (runtime.abandoned) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (!force && now - runtime.lastEmitMs < progressIntervalMs) return;
     final elapsed = now - runtime.lastSpeedMs;
@@ -701,10 +890,8 @@ class DownloadEngine {
     runtime.cancelToken = null;
     runtime.cancelRequested = false;
     runtime.pauseRequested = false;
-    try {
-      final part = File('${runtime.task.localPath}.part');
-      if (await part.exists()) await part.delete();
-    } catch (_) {}
+    // 取消时清理临时文件。
+    await _deletePart(runtime.task.localPath);
     _setTask(
       runtime,
       runtime.task.copyWith(
@@ -714,6 +901,9 @@ class DownloadEngine {
       ),
       finished: true,
     );
+    if (runtime.removeWhenFinished) {
+      _removeIds(<String>[runtime.task.id]);
+    }
   }
 
   void _markFailed(_DownloadRuntime runtime, String message) {
@@ -767,6 +957,13 @@ class _DownloadRuntime {
   bool starting = false;
   bool pauseRequested = false;
   bool cancelRequested = false;
+
+  /// 取消结束后是否移除任务记录（用户点「取消」时）。
+  bool removeWhenFinished = false;
+
+  /// 任务记录已被移除（清空/删除作品），运行循环不应再回写状态。
+  bool abandoned = false;
+
   int attempt = 0;
   CancelToken? cancelToken;
   double speed = 0;
@@ -816,8 +1013,9 @@ bool _isRetryableDioError(DioException error) {
     case DioExceptionType.unknown:
       return true;
     case DioExceptionType.badResponse:
+      // 只对 5xx 重试；4xx（401/403/404/408/429…）不重试，直接展示错误。
       final code = error.response?.statusCode ?? 0;
-      return code == 408 || code == 429 || code >= 500;
+      return code >= 500;
     case DioExceptionType.cancel:
     case DioExceptionType.badCertificate:
       return false;

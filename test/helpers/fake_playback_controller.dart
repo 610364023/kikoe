@@ -1,9 +1,11 @@
 import 'package:kikoe/app_services.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
+import 'package:kikoe/data/models/playback_marker.dart';
 import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
+import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/state/playback/playback_controller.dart';
 
@@ -38,6 +40,8 @@ class FakePlaybackController extends PlaybackController {
   AbLoopState _abLoop = AbLoopState.off;
   Work? _currentWork;
   SubtitleDocument? _lyric;
+  SubtitleDocument? _subtitleLyric;
+  SubtitleDocument? _asrLyric;
   LyricSource _lyricSource = LyricSource.none;
   final Map<int, Work> _works = {};
 
@@ -113,6 +117,32 @@ class FakePlaybackController extends PlaybackController {
   LyricSource get lyricSource => _lyricSource;
 
   @override
+  bool get hasLyric => _lyric != null;
+
+  /// 可选歌词来源（测试可覆盖）。
+  List<LyricSource> lyricSources = const [LyricSource.subtitle, LyricSource.asr, LyricSource.none];
+
+  @override
+  Future<List<LyricSource>> availableLyricSources() async => List.of(lyricSources);
+
+  @override
+  Future<void> selectLyricSource(LyricSource source) async {
+    calls.add('selectLyricSource:${source.name}');
+    _lyricSource = source;
+    switch (source) {
+      case LyricSource.none:
+        _lyric = null;
+      case LyricSource.subtitle:
+        _lyric = _subtitleLyric;
+      case LyricSource.asr:
+        _lyric = _asrLyric;
+      case LyricSource.local:
+        _lyric = _subtitleLyric ?? _asrLyric;
+    }
+    notifyListeners();
+  }
+
+  @override
   Duration get totalDuration =>
       _queue.fold(Duration.zero, (sum, t) => sum + t.duration);
 
@@ -176,7 +206,9 @@ class FakePlaybackController extends PlaybackController {
     _position = const Duration(seconds: 2);
     _buffered = const Duration(seconds: 30);
     _playing = true;
-    _lyric = withLyric ? TestData.lyric() : null;
+    _subtitleLyric = withLyric ? TestData.lyric() : null;
+    _asrLyric = null;
+    _lyric = _subtitleLyric;
     _lyricSource = withLyric ? LyricSource.subtitle : LyricSource.none;
     _currentWork = TestData.work(0);
     _works[track.workId] = TestData.work(0);
@@ -544,4 +576,121 @@ class FakePlaybackController extends PlaybackController {
 
   /// 当前曲目对应的作品（供详情页等查找）。
   Work? workFor(int workId) => _works[workId];
+
+  // ---------------------------------------------------------------------------
+  // 标记（点 / 段时间）
+  // ---------------------------------------------------------------------------
+
+  int _markerSeq = 0;
+
+  @override
+  MarkerStore get markerStore => services.markerStore;
+
+  @override
+  List<PlaybackMarker> get markers {
+    final track = _current;
+    if (track == null) return const [];
+    return markerStore.forTrack(track.workId, track.trackKey);
+  }
+
+  @override
+  List<PlaybackMarker> get workMarkers {
+    final work = _currentWork;
+    if (work == null) return const [];
+    return markerStore.forWork(work.id);
+  }
+
+  PlaybackMarker _buildMarker({
+    required MarkerKind kind,
+    required String name,
+    required Duration start,
+    Duration? end,
+  }) {
+    final track = _current!;
+    final work = _currentWork!;
+    _markerSeq++;
+    return PlaybackMarker(
+      id: 'marker-$_markerSeq',
+      workId: work.id,
+      workTitle: work.title,
+      trackKey: track.trackKey,
+      trackTitle: track.trackTitle,
+      kind: kind,
+      name: name.trim().isEmpty
+          ? (kind == MarkerKind.point ? '标记点' : '标记时间段')
+          : name.trim(),
+      start: start,
+      end: end,
+      createdAt: DateTime(2026, 1, 1, 12),
+    );
+  }
+
+  @override
+  Future<PlaybackMarker?> savePointMarker(String name) async {
+    calls.add('savePointMarker:$name');
+    if (_current == null || _currentWork == null) return null;
+    final marker = _buildMarker(
+      kind: MarkerKind.point,
+      name: name,
+      start: _abLoop.a ?? _position,
+    );
+    await markerStore.add(marker);
+    notifyListeners();
+    return marker;
+  }
+
+  @override
+  Future<PlaybackMarker?> saveSegmentMarker(String name) async {
+    calls.add('saveSegmentMarker:$name');
+    final a = _abLoop.a;
+    final b = _abLoop.b;
+    if (_current == null || _currentWork == null || a == null || b == null) {
+      return null;
+    }
+    if (b <= a) return null;
+    final marker = _buildMarker(
+      kind: MarkerKind.segment,
+      name: name,
+      start: a,
+      end: b,
+    );
+    await markerStore.add(marker);
+    notifyListeners();
+    return marker;
+  }
+
+  @override
+  Future<void> applyMarkerLoop(PlaybackMarker marker) async {
+    calls.add('applyMarkerLoop:${marker.id}');
+    if (marker.isSegment) {
+      setLoopPointA(marker.start);
+      setLoopPointB(marker.end);
+      setAbLoopEnabled(true);
+      await seek(marker.start);
+    } else {
+      await seek(marker.start);
+    }
+  }
+
+  @override
+  Future<void> deleteMarker(String id) async {
+    calls.add('deleteMarker:$id');
+    await markerStore.remove(id);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> renameMarker(String id, String name) async {
+    calls.add('renameMarker:$id:$name');
+    await markerStore.rename(id, name);
+    notifyListeners();
+  }
+
+  @override
+  Future<String?> exportMarkers() async {
+    calls.add('exportMarkers');
+    final work = _currentWork;
+    if (work == null) return null;
+    return markerStore.exportToFile(workId: work.id);
+  }
 }

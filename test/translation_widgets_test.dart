@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/services/translation/translation_cache.dart';
+import 'package:kikoe/services/translation/translation_client.dart';
+import 'package:kikoe/services/translation/translation_controller.dart';
+import 'package:kikoe/services/translation/translation_models.dart';
+import 'package:kikoe/services/translation/translation_settings.dart';
+import 'package:kikoe/ui/translation/document_sheet.dart';
+import 'package:kikoe/ui/translation/translated_text.dart';
+import 'package:kikoe/ui/translation/translation_settings_section.dart';
+import 'package:provider/provider.dart';
+
+/// 假翻译 API（不联网），译文格式为 `译:<原文>`。
+class _FakeApi implements TranslationApi {
+  int textCalls = 0;
+  bool refuse = false;
+
+  @override
+  Future<String?> translateText(
+    String text, {
+    required TranslationScene scene,
+  }) async {
+    textCalls++;
+    if (refuse) return null;
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return null;
+    return '译:$trimmed';
+  }
+
+  @override
+  Future<List<String>> translateLines(List<String> lines) async => lines
+      .map((line) => line.trim().isEmpty ? line : '译:${line.trim()}')
+      .toList();
+
+  @override
+  Future<bool> ping() async => true;
+
+  @override
+  void dispose() {}
+}
+
+Future<TranslationController> _controller({
+  bool enabled = true,
+  String? apiKey = 'sk-test-key',
+  bool refuse = false,
+  Map<TranslationScene, bool>? scenes,
+}) async {
+  final api = _FakeApi()..refuse = refuse;
+  final controller = TranslationController(
+    settings: TranslationSettings.memory(
+      enabled: enabled,
+      apiKey: apiKey,
+      scenes: scenes,
+    ),
+    cache: TranslationCache.memory(),
+    api: api,
+  );
+  await controller.initialize();
+  return controller;
+}
+
+Widget _wrap(TranslationController controller, Widget child) =>
+    ChangeNotifierProvider<TranslationController>.value(
+      value: controller,
+      child: MaterialApp(home: Scaffold(body: child)),
+    );
+
+Widget _text(String text, {bool showOriginal = false}) => AutoTranslatedText(
+  text: text,
+  scene: TranslationScene.title,
+  showOriginal: showOriginal,
+);
+
+void main() {
+  group('AutoTranslatedText', () {
+    testWidgets('先显示原文，防抖 200ms 后显示译文', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(_wrap(controller, _text('耳かき')));
+      expect(find.text('耳かき'), findsOneWidget);
+
+      // 防抖未到，不发请求。
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('耳かき'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+      expect(find.text('译:耳かき'), findsOneWidget);
+      expect(find.text('耳かき'), findsNothing);
+      controller.dispose();
+    });
+
+    testWidgets('缓存命中时首帧同步显示译文', (tester) async {
+      final controller = await _controller();
+      // 预先写入缓存，模拟其他页面已经翻译过。
+      await controller.translate('耳かき', TranslationScene.title);
+
+      await tester.pumpWidget(_wrap(controller, _text('耳かき')));
+      expect(find.text('译:耳かき'), findsOneWidget);
+      controller.dispose();
+    });
+
+    testWidgets('showOriginal=true 时原文与译文双行显示', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(controller, _text('耳かき', showOriginal: true)),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text('耳かき'), findsOneWidget);
+      expect(find.text('译:耳かき'), findsOneWidget);
+      controller.dispose();
+    });
+
+    testWidgets('总开关关闭时只显示原文', (tester) async {
+      final controller = await _controller(enabled: false);
+      await tester.pumpWidget(_wrap(controller, _text('耳かき')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('耳かき'), findsOneWidget);
+      expect(find.text('译:耳かき'), findsNothing);
+      controller.dispose();
+    });
+
+    testWidgets('未配置 Key 时只显示原文', (tester) async {
+      final controller = await _controller(apiKey: null);
+      await tester.pumpWidget(_wrap(controller, _text('耳かき')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('耳かき'), findsOneWidget);
+      expect(find.text('译:耳かき'), findsNothing);
+      controller.dispose();
+    });
+
+    testWidgets('模型拒答时回退原文，不抛错', (tester) async {
+      final controller = await _controller(refuse: true);
+      await tester.pumpWidget(_wrap(controller, _text('耳かき')));
+      await tester.pump(const Duration(milliseconds: 250));
+      await tester.pumpAndSettle();
+      expect(find.text('耳かき'), findsOneWidget);
+      expect(find.text('译:耳かき'), findsNothing);
+      expect(tester.takeException(), isNull);
+      controller.dispose();
+    });
+
+    testWidgets('Provider 未接入时显示原文，不抛错', (tester) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: _text('耳かき'))));
+      expect(find.text('耳かき'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('耳かき'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('DocumentTranslationSheet.splitChunks', () {
+    test('空文本返回空列表', () {
+      expect(DocumentTranslationSheet.splitChunks(''), isEmpty);
+    });
+
+    test('短文本保持完整且可无损还原', () {
+      const text = '第一段\n第二段\n第三段';
+      final chunks = DocumentTranslationSheet.splitChunks(text);
+      expect(chunks.length, 1);
+      expect(chunks.join(''), text);
+    });
+
+    test('长文本按 chunkSize 分块且可无损还原', () {
+      final lines = <String>[for (var i = 0; i < 80; i++) '第$i行：${'あ' * 60}'];
+      final text = lines.join('\n');
+      final chunks = DocumentTranslationSheet.splitChunks(
+        text,
+        chunkSize: 1000,
+      );
+      expect(chunks.length, greaterThan(1));
+      for (final chunk in chunks) {
+        expect(chunk.length, lessThanOrEqualTo(1000));
+      }
+      expect(chunks.join(''), text);
+    });
+
+    test('超长单行硬切且不丢字符', () {
+      final text = 'x' * 7000;
+      final chunks = DocumentTranslationSheet.splitChunks(
+        text,
+        chunkSize: 3000,
+      );
+      expect(chunks.length, 3);
+      expect(chunks.join(''), text);
+    });
+  });
+
+  group('DocumentTranslationSheet', () {
+    testWidgets('自动分块翻译并逐块渲染', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          DocumentTranslationSheet(
+            title: '台本译文',
+            loadText: () async => '第一段\n第二段',
+            chunkSize: 3000,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('台本译文'), findsOneWidget);
+      expect(find.textContaining('译:第一段'), findsOneWidget);
+      controller.dispose();
+    });
+
+    testWidgets('未配置 Key 时显示原文与提示', (tester) async {
+      final controller = await _controller(apiKey: null);
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          DocumentTranslationSheet(title: '台本', loadText: () async => '只有原文'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('只有原文'), findsOneWidget);
+      expect(find.textContaining('尚未配置 API Key'), findsOneWidget);
+      controller.dispose();
+    });
+  });
+
+  group('TranslationSettingsSection', () {
+    testWidgets('渲染各个设置项并可切换总开关', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      expect(find.text('启用 AI 翻译'), findsOneWidget);
+      expect(find.text('目标语言'), findsOneWidget);
+      expect(find.text('思考等级'), findsOneWidget);
+      expect(find.text('API Key'), findsOneWidget);
+      expect(find.text('测试连接'), findsOneWidget);
+      for (final scene in TranslationScene.values) {
+        expect(find.text(scene.label), findsOneWidget);
+      }
+      expect(controller.enabled, isTrue);
+      await tester.tap(find.widgetWithText(SwitchListTile, '启用 AI 翻译'));
+      await tester.pumpAndSettle();
+      expect(controller.enabled, isFalse);
+      controller.dispose();
+    });
+
+    testWidgets('Provider 未接入时降级提示，不抛错', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: TranslationSettingsSection())),
+      );
+      expect(find.text('翻译服务'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

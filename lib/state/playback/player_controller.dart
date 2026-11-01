@@ -22,12 +22,14 @@ import '../../core/storage/local_store.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/api/kikoeru_api.dart';
 import '../../data/models/collection.dart';
+import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/audio/audio_keep_awake.dart';
 import '../../services/audio/audio_service_bootstrap.dart';
 import '../../services/audio/kiko_audio_handler.dart';
+import '../../services/markers/marker_store.dart';
 import '../../services/media/media_resolver.dart';
 import '../../services/subtitle/subtitle_repository.dart';
 import 'playback_controller.dart';
@@ -65,6 +67,7 @@ class KikoPlaybackController extends PlaybackController
     _simulated = !_audioAvailable;
     _store = LocalJsonStore('playback_state');
     services.settings.addListener(_handleSettingsChanged);
+    services.markerStore.addListener(_onMarkersChanged);
     try {
       AudioServiceBootstrap.handler.attachDriver(this);
     } catch (error) {
@@ -468,6 +471,71 @@ class KikoPlaybackController extends PlaybackController
     await _loadLyric(track);
   }
 
+  @override
+  Future<List<LyricSource>> availableLyricSources() async {
+    final track = current;
+    if (track == null) return const [LyricSource.none];
+    final sources = <LyricSource>[LyricSource.none];
+    if (track.subtitleUrl != null && track.subtitleUrl!.isNotEmpty) {
+      sources.add(LyricSource.subtitle);
+    }
+    try {
+      final asr = await _subtitles.cache.readAsr(track.workId, track.trackKey);
+      if (asr != null && asr.cues.isNotEmpty) sources.add(LyricSource.asr);
+    } catch (_) {}
+    return sources;
+  }
+
+  @override
+  Future<void> selectLyricSource(LyricSource source) async {
+    if (_disposed) return;
+    final track = current;
+    if (track == null) return;
+    if (source == LyricSource.local) {
+      await _loadLyric(track);
+      return;
+    }
+    if (source == LyricSource.none) {
+      _lyric = null;
+      _lyricSource = LyricSource.none;
+      _notify(force: true);
+      _maybeUpdateNotificationLyric(force: true);
+      return;
+    }
+    final workId = track.workId;
+    final trackKey = track.trackKey;
+    SubtitleDocument? document;
+    try {
+      if (source == LyricSource.subtitle) {
+        document = await _subtitles.load(
+          workId: workId,
+          trackKey: trackKey,
+          subtitleUrl: track.subtitleUrl,
+        );
+      } else if (source == LyricSource.asr) {
+        document = await _subtitles.cache.readAsr(workId, trackKey);
+      }
+    } catch (error) {
+      debugPrint('[playback] 选择字幕失败: $error');
+    }
+    if (_disposed) return;
+    final nowTrack = current;
+    if (nowTrack == null ||
+        nowTrack.workId != workId ||
+        nowTrack.trackKey != trackKey) {
+      return;
+    }
+    if (document == null || document.cues.isEmpty) {
+      _lyric = null;
+      _lyricSource = LyricSource.none;
+    } else {
+      _lyric = document;
+      _lyricSource = source;
+    }
+    _notify(force: true);
+    _maybeUpdateNotificationLyric(force: true);
+  }
+
   // ---------------------------------------------------------------------------
   // 队列管理
   // ---------------------------------------------------------------------------
@@ -742,6 +810,117 @@ class KikoPlaybackController extends PlaybackController
       if (a != null && b != null && (_position < a || _position > b)) {
         unawaited(seek(a));
       }
+    }
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // 播放标记（点 / 时间段）
+  // ---------------------------------------------------------------------------
+
+  @override
+  MarkerStore get markerStore => services.markerStore;
+
+  @override
+  List<PlaybackMarker> get markers {
+    final track = current;
+    if (track == null) return const <PlaybackMarker>[];
+    return services.markerStore.forTrack(track.workId, track.trackKey);
+  }
+
+  @override
+  List<PlaybackMarker> get workMarkers {
+    final track = current;
+    if (track == null) return const <PlaybackMarker>[];
+    return services.markerStore.forWork(track.workId);
+  }
+
+  void _onMarkersChanged() {
+    _notify(force: true);
+  }
+
+  String _newMarkerId() {
+    final stamp = DateTime.now().microsecondsSinceEpoch.toRadixString(16);
+    return 'mk_${stamp}_${_random.nextInt(0x7fffffff).toRadixString(16)}';
+  }
+
+  @override
+  Future<PlaybackMarker?> savePointMarker(String name) async {
+    if (_disposed) return null;
+    final track = current;
+    if (track == null) return null;
+    final start = _abLoop.a ?? _position;
+    final marker = PlaybackMarker(
+      id: _newMarkerId(),
+      workId: track.workId,
+      workTitle: track.workTitle,
+      trackKey: track.trackKey,
+      trackTitle: track.trackTitle,
+      kind: MarkerKind.point,
+      name: name.trim().isEmpty
+          ? '标记点 ${PlaybackMarker.formatTime(start)}'
+          : name.trim(),
+      start: start,
+      createdAt: DateTime.now(),
+    );
+    await services.markerStore.add(marker);
+    clearAbLoop();
+    return marker;
+  }
+
+  @override
+  Future<PlaybackMarker?> saveSegmentMarker(String name) async {
+    if (_disposed) return null;
+    final track = current;
+    final loop = _abLoop;
+    if (track == null || !loop.isComplete) return null;
+    final marker = PlaybackMarker(
+      id: _newMarkerId(),
+      workId: track.workId,
+      workTitle: track.workTitle,
+      trackKey: track.trackKey,
+      trackTitle: track.trackTitle,
+      kind: MarkerKind.segment,
+      name: name.trim().isEmpty
+          ? '片段 ${PlaybackMarker.formatTime(loop.a!)}-${PlaybackMarker.formatTime(loop.b!)}'
+          : name.trim(),
+      start: loop.a!,
+      end: loop.b,
+      createdAt: DateTime.now(),
+    );
+    await services.markerStore.add(marker);
+    clearAbLoop();
+    return marker;
+  }
+
+  @override
+  Future<void> applyMarkerLoop(PlaybackMarker marker) async {
+    if (_disposed) return;
+    if (!marker.isSegment) {
+      await seek(marker.start);
+      return;
+    }
+    setLoopPointA(marker.start);
+    setLoopPointB(marker.end);
+    setAbLoopEnabled(true);
+    await seek(marker.start);
+  }
+
+  @override
+  Future<void> deleteMarker(String id) => services.markerStore.remove(id);
+
+  @override
+  Future<void> renameMarker(String id, String name) =>
+      services.markerStore.rename(id, name);
+
+  @override
+  Future<String?> exportMarkers() async {
+    final track = current;
+    try {
+      return await services.markerStore.exportToFile(workId: track?.workId);
+    } catch (error) {
+      debugPrint('[markers] 导出失败: $error');
+      return null;
     }
   }
 
@@ -1854,6 +2033,7 @@ class KikoPlaybackController extends PlaybackController
     final track = current;
     if (track != null) _reportHistory(track, _position);
     services.settings.removeListener(_handleSettingsChanged);
+    services.markerStore.removeListener(_onMarkersChanged);
     try {
       AudioServiceBootstrap.handler.detachDriver(this);
     } catch (_) {}
@@ -1882,3 +2062,4 @@ class KikoPlaybackController extends PlaybackController
     super.dispose();
   }
 }
+

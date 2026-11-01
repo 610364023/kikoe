@@ -50,27 +50,38 @@ class _DownloadsPageState extends State<DownloadsPage>
       appBar: AppBar(
         title: const Text('下载'),
         actions: [
-          if (downloads.hasOngoingTasks)
+          if (downloads.hasRunningTasks)
             IconButton(
               tooltip: '全部暂停',
               onPressed: () => downloads.pauseAll(),
               icon: const Icon(Icons.pause_circle_outline_rounded),
             ),
-          if (downloads.ongoingTasks.any(
-            (task) => task.status == DownloadStatus.paused,
-          ))
+          if (downloads.hasPausedTasks)
             IconButton(
               tooltip: '全部继续',
               onPressed: () => downloads.resumeAll(),
               icon: const Icon(Icons.play_circle_outline_rounded),
             ),
+          if (downloads.completedTaskCount > 0)
+            IconButton(
+              tooltip: '清除已完成',
+              onPressed: _clearCompleted,
+              icon: const Icon(Icons.cleaning_services_outlined),
+            ),
           PopupMenuButton<String>(
             tooltip: '更多',
             onSelected: _onMenuSelected,
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'retryFailed', child: Text('重试失败任务')),
-              PopupMenuItem(value: 'clearFinished', child: Text('清空已结束任务')),
-              PopupMenuItem(value: 'clearAll', child: Text('清空全部下载')),
+            itemBuilder: (context) => [
+              PopupMenuItem(
+                value: 'retryFailed',
+                enabled: downloads.hasFailedTasks,
+                child: Text(
+                  downloads.hasFailedTasks
+                      ? '重试失败任务（${downloads.failedCount}）'
+                      : '重试失败任务',
+                ),
+              ),
+              const PopupMenuItem(value: 'clearAll', child: Text('清空全部下载')),
             ],
           ),
         ],
@@ -111,12 +122,20 @@ class _DownloadsPageState extends State<DownloadsPage>
         subtitle: '在作品详情页选择曲目即可开始下载，支持断点续传与离线播放。',
       );
     }
+    final failedCount = downloads.failedCount;
+    final showBanner = failedCount > 0;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      itemCount: tasks.length,
+      itemCount: tasks.length + (showBanner ? 1 : 0),
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, index) {
-        final task = tasks[index];
+        if (showBanner && index == 0) {
+          return _FailedBanner(
+            count: failedCount,
+            onRetryAll: () => downloads.retryFailed(),
+          );
+        }
+        final task = tasks[index - (showBanner ? 1 : 0)];
         return _DownloadTaskCard(
           task: task,
           work: downloads.workSnapshot(task.workId),
@@ -127,6 +146,33 @@ class _DownloadsPageState extends State<DownloadsPage>
         );
       },
     );
+  }
+
+  Future<void> _clearCompleted() async {
+    final downloads = context.read<DownloadsState>();
+    final count = downloads.completedTaskCount;
+    if (count == 0) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清除已完成任务'),
+        content: Text('将清除 $count 条已完成任务记录（不会删除已下载的文件）。确定继续吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await downloads.clearCompleted();
+    if (!mounted) return;
+    showSnack(context, '已清除 $count 条已完成任务记录');
   }
 
   Widget _buildCompleted(DownloadsState downloads, List<DownloadedWork> works) {
@@ -207,11 +253,6 @@ class _DownloadsPageState extends State<DownloadsPage>
         await downloads.retryFailed();
         if (!mounted) return;
         showSnack(context, '已重新排队失败任务');
-        return;
-      case 'clearFinished':
-        await downloads.clearFinished();
-        if (!mounted) return;
-        showSnack(context, '已清空结束的任务记录');
         return;
       case 'clearAll':
         final playingPath = context
@@ -391,6 +432,9 @@ class _DownloadTaskCard extends StatelessWidget {
     final total = task.totalBytes;
     final received = task.receivedBytes;
     final hasTotal = total > 0;
+    final downloading = task.status == DownloadStatus.downloading;
+    final failed = task.status == DownloadStatus.failed;
+    final errorText = task.error?.trim() ?? '';
     final eta = hasTotal
         ? estimateRemaining(
             receivedBytes: received,
@@ -442,7 +486,7 @@ class _DownloadTaskCard extends StatelessWidget {
                         task.status.label,
                         maxLines: 1,
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: task.status == DownloadStatus.failed
+                          color: failed
                               ? theme.colorScheme.error
                               : theme.colorScheme.primary,
                           fontWeight: FontWeight.w600,
@@ -459,67 +503,94 @@ class _DownloadTaskCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (task.status == DownloadStatus.downloading &&
-                          task.speedBytesPerSecond > 0 &&
-                          eta > Duration.zero)
+                      if (downloading)
                         Text(
-                          '剩余 ${FormatUtils.remaining(eta)}',
+                          eta > Duration.zero
+                              ? '剩余 ${FormatUtils.remaining(eta)}'
+                              : '剩余计算中',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                     ],
                   ),
-                  if (task.error != null &&
-                      task.error!.isNotEmpty &&
-                      task.status == DownloadStatus.failed)
+                  // 每个任务的错误信息都展示出来（失败 / 自动重试提示）。
+                  if (errorText.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        task.error!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
-                        ),
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            failed
+                                ? Icons.error_outline_rounded
+                                : Icons.sync_rounded,
+                            size: 14,
+                            color: failed
+                                ? theme.colorScheme.error
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              errorText,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: failed
+                                    ? theme.colorScheme.error
+                                    : theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                 ],
               ),
             ),
             const SizedBox(width: 4),
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (task.status == DownloadStatus.failed)
-                  IconButton(
-                    tooltip: '重试',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded, size: 20),
-                  )
-                else if (task.status == DownloadStatus.paused ||
-                    task.status == DownloadStatus.queued)
-                  IconButton(
-                    tooltip: '继续',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onResume,
-                    icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                  )
-                else
-                  IconButton(
-                    tooltip: '暂停',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: onPause,
-                    icon: const Icon(Icons.pause_rounded, size: 20),
-                  ),
-                IconButton(
-                  tooltip: '取消',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onCancel,
-                  icon: const Icon(Icons.close_rounded, size: 20),
+            // 操作按钮分组：暂停/继续（或重试）+ 取消。
+            Container(
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.45,
                 ),
-              ],
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (failed)
+                    IconButton(
+                      tooltip: '重试',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onRetry,
+                      icon: const Icon(Icons.refresh_rounded, size: 20),
+                    )
+                  else if (task.status == DownloadStatus.paused ||
+                      task.status == DownloadStatus.queued)
+                    IconButton(
+                      tooltip: '继续',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onResume,
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                    )
+                  else
+                    IconButton(
+                      tooltip: '暂停',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: onPause,
+                      icon: const Icon(Icons.pause_rounded, size: 20),
+                    ),
+                  IconButton(
+                    tooltip: '取消',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onCancel,
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -527,13 +598,14 @@ class _DownloadTaskCard extends StatelessWidget {
     );
   }
 
-  /// 进度详情（字节 / 速度），状态标签由外层单独渲染。
+  /// 进度详情（字节 / 百分比 / 速度），状态标签与剩余时间由外层单独渲染。
   String _statusLine(DownloadTask task, bool hasTotal) {
     final parts = <String>[];
     if (hasTotal) {
       parts.add(
         '${FormatUtils.bytes(task.receivedBytes)} / ${FormatUtils.bytes(task.totalBytes)}',
       );
+      parts.add('${(task.progress * 100).round()}%');
     } else if (task.receivedBytes > 0) {
       parts.add(FormatUtils.bytes(task.receivedBytes));
     }
@@ -542,6 +614,44 @@ class _DownloadTaskCard extends StatelessWidget {
       parts.add(FormatUtils.speed(task.speedBytesPerSecond));
     }
     return parts.join(' · ');
+  }
+}
+
+/// 失败任务提示条：一键重试全部失败任务。
+class _FailedBanner extends StatelessWidget {
+  const _FailedBanner({required this.count, required this.onRetryAll});
+
+  final int count;
+  final VoidCallback onRetryAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        child: Row(
+          children: [
+            Icon(
+              Icons.error_outline_rounded,
+              size: 18,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '$count 个任务下载失败',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+            TextButton(onPressed: onRetryAll, child: const Text('全部重试')),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -578,7 +688,7 @@ class _DownloadedWorkCard extends StatelessWidget {
           padding: const EdgeInsets.all(12),
           child: Row(
             children: [
-              _Cover(work: work, size: 64),
+              _Cover(work: work, size: 72),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -637,7 +747,8 @@ class _DownloadedWorkCard extends StatelessWidget {
   }
 }
 
-/// 任务/作品封面（作品快照缺失时显示占位图标）。
+/// 任务/作品封面：有作品快照时用 [WorkCover]（保持封面完整比例，不裁切），
+/// 快照缺失时显示同尺寸占位图标。
 class _Cover extends StatelessWidget {
   const _Cover({required this.work, required this.size});
 
@@ -649,17 +760,21 @@ class _Cover extends StatelessWidget {
     final theme = Theme.of(context);
     final snapshot = work;
     if (snapshot == null) {
-      return Container(
+      return SizedBox(
         width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(
-          Icons.headphones_rounded,
-          size: size * 0.4,
-          color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+        child: AspectRatio(
+          aspectRatio: 4 / 3,
+          child: Container(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              Icons.headphones_rounded,
+              size: size * 0.34,
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+            ),
+          ),
         ),
       );
     }
@@ -674,5 +789,3 @@ class _Cover extends StatelessWidget {
     );
   }
 }
-
-

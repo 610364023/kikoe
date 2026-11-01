@@ -2,8 +2,24 @@ import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/data/api/api_exception.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
 import 'package:kikoe/data/models/auth.dart';
+import 'package:kikoe/data/models/review.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
+
+/// 一次 putReview 调用的参数快照。
+class PutReviewCall {
+  const PutReviewCall({
+    required this.workId,
+    this.rating,
+    this.reviewText,
+    this.progress,
+  });
+
+  final int workId;
+  final int? rating;
+  final String? reviewText;
+  final String? progress;
+}
 
 /// 一次 fetchWorks 调用的参数快照，便于断言。
 class WorkListCall {
@@ -295,5 +311,72 @@ class FakeKikoeruApi extends KikoeruApi {
     await _maybeDelay();
     _maybeFail();
     return tokenValid;
+  }
+
+  // ---------------------------------------------------------------------------
+  // /review 云端收藏（收藏同步用）
+  // ---------------------------------------------------------------------------
+
+  /// 云端收藏列表（fetchMyReviews 数据源）。
+  List<RemoteReview> myReviews = [];
+
+  /// 为 true 时 putReview 抛错（用于同步失败分支）。
+  bool putReviewFails = false;
+
+  int fetchMyReviewsCalls = 0;
+  final List<PutReviewCall> putReviewCalls = [];
+  final List<int> deleteReviewCalls = [];
+
+  @override
+  Future<ReviewPage> fetchMyReviews({
+    int page = 1,
+    int pageSize = 50,
+    String? filter,
+  }) async {
+    fetchMyReviewsCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    final start = (page - 1) * pageSize;
+    final slice = start >= myReviews.length
+        ? <RemoteReview>[]
+        : myReviews.sublist(
+            start,
+            (start + pageSize).clamp(0, myReviews.length),
+          );
+    return ReviewPage(
+      reviews: slice,
+      pagination: Pagination(
+        currentPage: page,
+        pageSize: pageSize,
+        totalCount: myReviews.length,
+      ),
+    );
+  }
+
+  @override
+  Future<void> putReview({
+    required int workId,
+    int? rating,
+    String? reviewText,
+    String? progress,
+  }) async {
+    putReviewCalls.add(PutReviewCall(
+      workId: workId,
+      rating: rating,
+      reviewText: reviewText,
+      progress: progress,
+    ));
+    await _maybeDelay();
+    _maybeFail();
+    if (putReviewFails) {
+      throw ApiException('评分保存失败', type: ApiErrorType.server);
+    }
+  }
+
+  @override
+  Future<void> deleteReview(int workId) async {
+    deleteReviewCalls.add(workId);
+    await _maybeDelay();
+    _maybeFail();
   }
 }

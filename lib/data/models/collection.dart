@@ -1,24 +1,70 @@
 import 'work.dart';
 
 /// 收藏条目。
+///
+/// 除本地收藏信息外，还记录与服务器 `/api/review` 同步的状态
+/// （评分 / 收听进度 / 更新时间 / 是否已同步）。
 class FavoriteEntry {
   const FavoriteEntry({
     required this.work,
     required this.addedAt,
+    this.cloudRating,
+    this.cloudProgress,
+    this.cloudUpdatedAt,
+    this.cloudSynced = false,
   });
 
   final Work work;
   final DateTime addedAt;
 
+  /// 云端评分（1-5，未评分为 null）。
+  final int? cloudRating;
+
+  /// 云端收听进度：marked / listening / listened / replay / postponed。
+  final String? cloudProgress;
+
+  /// 云端最后更新时间。
+  final DateTime? cloudUpdatedAt;
+
+  /// 是否已与云端同步。
+  final bool cloudSynced;
+
+  FavoriteEntry copyWith({
+    Work? work,
+    DateTime? addedAt,
+    int? cloudRating,
+    String? cloudProgress,
+    DateTime? cloudUpdatedAt,
+    bool? cloudSynced,
+    bool clearCloudRating = false,
+  }) =>
+      FavoriteEntry(
+        work: work ?? this.work,
+        addedAt: addedAt ?? this.addedAt,
+        cloudRating: clearCloudRating ? null : (cloudRating ?? this.cloudRating),
+        cloudProgress: cloudProgress ?? this.cloudProgress,
+        cloudUpdatedAt: cloudUpdatedAt ?? this.cloudUpdatedAt,
+        cloudSynced: cloudSynced ?? this.cloudSynced,
+      );
+
   factory FavoriteEntry.fromJson(Map<String, dynamic> json) => FavoriteEntry(
         work: Work.fromJson(
             Map<String, dynamic>.from(json['work'] as Map? ?? const {})),
         addedAt: DateTime.tryParse('${json['addedAt']}') ?? DateTime.now(),
+        cloudRating: int.tryParse('${json['cloudRating'] ?? ''}'),
+        cloudProgress: json['cloudProgress']?.toString(),
+        cloudUpdatedAt: DateTime.tryParse('${json['cloudUpdatedAt'] ?? ''}'),
+        cloudSynced: json['cloudSynced'] == true,
       );
 
   Map<String, dynamic> toJson() => {
         'work': work.toJson(),
         'addedAt': addedAt.toIso8601String(),
+        if (cloudRating != null) 'cloudRating': cloudRating,
+        if (cloudProgress != null) 'cloudProgress': cloudProgress,
+        if (cloudUpdatedAt != null)
+          'cloudUpdatedAt': cloudUpdatedAt!.toIso8601String(),
+        'cloudSynced': cloudSynced,
       };
 }
 

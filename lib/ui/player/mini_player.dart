@@ -57,12 +57,10 @@ class MiniPlayer extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
                 child: Row(
                   children: [
-                    PlayerCoverImage(
+                    PlayerCoverThumb(
                       url: trackCoverUrl(context, track),
-                      width: 44,
-                      height: 44,
+                      size: 44,
                       borderRadius: 10,
-                      iconSize: 20,
                     ),
                     const SizedBox(width: 10),
                     Expanded(

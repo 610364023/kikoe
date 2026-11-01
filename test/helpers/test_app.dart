@@ -10,6 +10,7 @@ import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
+import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
@@ -23,6 +24,7 @@ import 'package:kikoe/state/search_state.dart';
 import 'package:provider/provider.dart';
 
 import 'fake_api.dart';
+import 'fake_marker_store.dart';
 import 'fake_playback_controller.dart';
 import 'test_data.dart';
 import 'test_env.dart';
@@ -45,6 +47,7 @@ class TestHarness {
     required this.search,
     required this.collection,
     required this.tagCatalog,
+    required this.markerStore,
   });
 
   final Directory rootDir;
@@ -59,6 +62,7 @@ class TestHarness {
   final SearchState search;
   final CollectionState collection;
   final TagCatalog tagCatalog;
+  final MarkerStore markerStore;
 
   /// 构造测试环境。
   ///
@@ -72,6 +76,7 @@ class TestHarness {
     AsrState Function(AppServices services)? asrBuilder,
     SearchState Function(KikoeruApi api, int historyLimit)? searchBuilder,
     TagCatalog Function(KikoeruApi api)? tagCatalogBuilder,
+    MarkerStore Function()? markerStoreBuilder,
   }) async {
     final root = await setUpTestEnvironment(preferences: preferences);
     await SecureStore.instance.deleteAll();
@@ -87,6 +92,8 @@ class TestHarness {
     final subtitles = SubtitleRepository(api: fakeApi, cache: cache);
     final tagCatalog =
         tagCatalogBuilder?.call(fakeApi) ?? TagCatalog(api: fakeApi);
+    final markerStore = markerStoreBuilder?.call() ?? FakeMarkerStore();
+    await markerStore.initialize();
     final services = AppServices(
       settings: settings,
       auth: auth,
@@ -94,6 +101,7 @@ class TestHarness {
       lyricCache: cache,
       subtitles: subtitles,
       tagCatalog: tagCatalog,
+      markerStore: markerStore,
     );
     final mediaResolver = MediaResolver(services);
     final collection = CollectionState();
@@ -129,7 +137,8 @@ class TestHarness {
       search: search,
       collection: collection,
       tagCatalog: tagCatalog,
-    );
+      markerStore: markerStore,
+      );
   }
 
   static Future<void> _waitUntil(
@@ -188,6 +197,7 @@ class TestHarness {
         ChangeNotifierProvider<SearchState>.value(value: search),
         ChangeNotifierProvider<CollectionState>.value(value: collection),
         ChangeNotifierProvider<TagCatalog>.value(value: tagCatalog),
+        ChangeNotifierProvider<MarkerStore>.value(value: markerStore),
       ],
       child: MaterialApp(
         title: AppInfo.appName,
@@ -229,6 +239,7 @@ class TestHarness {
     search.dispose();
     collection.dispose();
     tagCatalog.dispose();
+    markerStore.dispose();
     auth.dispose();
     api.dispose();
   }

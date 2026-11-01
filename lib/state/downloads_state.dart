@@ -33,6 +33,8 @@ class DownloadsState extends ChangeNotifier {
       onTaskFinished: _onTaskFinished,
     );
     _cacheManager = CacheManager(services);
+    // 并发数等设置变化后立即重新调度排队任务。
+    services.settings.addListener(_onSettingsChanged);
   }
 
   final AppServices services;
@@ -84,6 +86,27 @@ class DownloadsState extends ChangeNotifier {
   bool get hasActiveDownloads => _engine.hasActive;
 
   bool get hasOngoingTasks => ongoingTasks.isNotEmpty;
+
+  /// 失败任务数（UI 顶部「一键重试」提示用）。
+  int get failedCount =>
+      tasks.where((task) => task.status == DownloadStatus.failed).length;
+
+  bool get hasFailedTasks => failedCount > 0;
+
+  /// 是否有暂停的任务（UI「全部继续」按钮）。
+  bool get hasPausedTasks =>
+      tasks.any((task) => task.status == DownloadStatus.paused);
+
+  /// 是否有排队/下载中的任务（UI「全部暂停」按钮）。
+  bool get hasRunningTasks => tasks.any(
+    (task) =>
+        task.status == DownloadStatus.queued ||
+        task.status == DownloadStatus.downloading,
+  );
+
+  /// 已完成的单曲任务记录数（UI「清除已完成」按钮）。
+  int get completedTaskCount =>
+      tasks.where((task) => task.status == DownloadStatus.completed).length;
 
   /// 当前所有下载任务的总速度（字节/秒）。
   double get totalSpeed => _engine.totalSpeed;
@@ -215,23 +238,85 @@ class DownloadsState extends ChangeNotifier {
       if (task.localPath.isEmpty || task.trackKey.isEmpty || task.workId <= 0) {
         continue;
       }
-      if (task.status == DownloadStatus.completed ||
-          task.status == DownloadStatus.canceled) {
+      final extras = DownloadExtras.fromJson(map);
+
+      // 已完成记录：目标文件仍在且长度匹配才恢复（内容由 manifest 校验）。
+      if (task.status == DownloadStatus.completed) {
+        var exists = false;
+        var length = 0;
+        try {
+          final target = File(task.localPath);
+          exists = await target.exists();
+          if (exists) length = await target.length();
+        } catch (_) {}
+        final expected = task.totalBytes;
+        if (exists && length > 0 && (expected <= 0 || length >= expected)) {
+          _extras[task.id] = extras;
+          _lastStatuses[task.id] = DownloadStatus.completed;
+          _engine.enqueue(
+            task.copyWith(status: DownloadStatus.completed, error: ''),
+            subtitleUrl: extras.subtitleUrl,
+            subtitlePath: extras.subtitlePath,
+            includeSubtitle: extras.includeSubtitle,
+            autoStart: false,
+          );
+          continue;
+        }
+        // 文件缺失/不完整：删除残留后按未完成任务重新下载。
+        if (exists) {
+          try {
+            await File(task.localPath).delete();
+          } catch (_) {}
+        }
+      } else if (task.status == DownloadStatus.canceled) {
         continue;
       }
-      // 最终文件已在：清单扫描会恢复“已下载”，不重复排队。
-      var targetExists = false;
-      try {
-        final target = File(task.localPath);
-        targetExists = await target.exists() && await target.length() > 0;
-      } catch (_) {}
-      if (targetExists) continue;
 
+      final target = File(task.localPath);
+      final part = File('${task.localPath}.part');
+
+      // 校验目标文件：完整则交给 manifest 扫描恢复；不完整则删除重下。
+      var targetExists = false;
+      var targetLength = 0;
+      try {
+        targetExists = await target.exists();
+        if (targetExists) targetLength = await target.length();
+      } catch (_) {}
+      if (targetExists) {
+        final expected = task.totalBytes;
+        if (targetLength > 0 && (expected <= 0 || targetLength >= expected)) {
+          continue;
+        }
+        try {
+          await target.delete();
+        } catch (_) {}
+      }
+
+      // 校验 .part：达到总长度则直接收尾；超过或损坏则丢弃。
       var received = 0;
       try {
-        final part = File('${task.localPath}.part');
         if (await part.exists()) received = await part.length();
       } catch (_) {}
+      final expected = task.totalBytes;
+      if (received > 0 && expected > 0 && received >= expected) {
+        try {
+          if (await target.exists()) await target.delete();
+          await part.rename(target.path);
+          continue;
+        } catch (_) {
+          try {
+            if (await part.exists()) await part.delete();
+          } catch (_) {}
+          received = 0;
+        }
+      } else if (received > 0 &&
+          expected > 0 &&
+          received > expected + 1024 * 1024) {
+        try {
+          await part.delete();
+        } catch (_) {}
+        received = 0;
+      }
 
       var status = DownloadStatus.queued;
       if (task.status == DownloadStatus.paused) {
@@ -256,7 +341,6 @@ class DownloadsState extends ChangeNotifier {
         durationSeconds: task.durationSeconds,
         createdAt: task.createdAt ?? DateTime.now(),
       );
-      final extras = DownloadExtras.fromJson(map);
       _extras[restored.id] = extras;
       _lastStatuses[restored.id] = status;
       _engine.enqueue(
@@ -288,11 +372,7 @@ class DownloadsState extends ChangeNotifier {
               continue;
             }
           } catch (_) {}
-          await _cacheSubtitleForLyrics(
-            work.work.id,
-            track.key,
-            subtitlePath,
-          );
+          await _cacheSubtitleForLyrics(work.work.id, track.key, subtitlePath);
         }
       }
     } catch (_) {}
@@ -379,6 +459,22 @@ class DownloadsState extends ChangeNotifier {
     required bool includeSubtitle,
   }) async {
     if (track.key.isEmpty) return;
+    // 并发去重：同一曲目只允许一个未结束任务；失败/取消的任务直接复用重试。
+    final existing = _engine.taskForTrack(track.key);
+    if (existing != null) {
+      if (!existing.status.isFinished) return;
+      if (existing.status == DownloadStatus.failed ||
+          existing.status == DownloadStatus.canceled) {
+        _engine.retry(existing.id);
+        _schedulePersist();
+        _notify();
+        return;
+      }
+      // 已完成但文件已丢失：移除旧记录后重新下载。
+      _engine.removeWhere((task) => task.id == existing.id);
+      _extras.remove(existing.id);
+      _lastStatuses.remove(existing.id);
+    }
     final rawUrl = _downloadUrlFor(track);
     if (rawUrl.isEmpty) return; // 没有可用地址（例如离线合成的曲目）
     Directory dir;
@@ -477,7 +573,8 @@ class DownloadsState extends ChangeNotifier {
   }
 
   Future<void> cancelTask(String id) async {
-    _engine.cancel(id);
+    // 取消并移除任务记录，同时由引擎清理 .part 临时文件。
+    _engine.cancelAndRemove(id);
     _schedulePersist();
     _notify();
   }
@@ -547,9 +644,7 @@ class DownloadsState extends ChangeNotifier {
         .where((task) => task.workId == workId)
         .map((task) => task.id)
         .toList();
-    for (final id in ids) {
-      _engine.cancel(id);
-    }
+    // removeWhere 会取消运行中的传输并清理 .part，避免删除后又被回写。
     _engine.removeWhere((task) => task.workId == workId);
     for (final id in ids) {
       _extras.remove(id);
@@ -568,9 +663,6 @@ class DownloadsState extends ChangeNotifier {
         .where((task) => task.trackKey == trackKey)
         .map((task) => task.id)
         .toList();
-    for (final id in ids) {
-      _engine.cancel(id);
-    }
     _engine.removeWhere((task) => task.trackKey == trackKey);
     for (final id in ids) {
       _extras.remove(id);
@@ -614,9 +706,7 @@ class DownloadsState extends ChangeNotifier {
     bool deleteFiles = true,
     Set<String> keepPaths = const {},
   }) async {
-    for (final id in _engine.tasks.map((task) => task.id).toList()) {
-      _engine.cancel(id);
-    }
+    // clear() 会取消全部传输、清理 .part，并阻止运行中的任务回写状态。
     _engine.clear();
     _extras.clear();
     _lastStatuses.clear();
@@ -735,19 +825,26 @@ class DownloadsState extends ChangeNotifier {
     if (_disposed) return;
     if (task.status == DownloadStatus.completed) {
       unawaited(_handleCompleted(task));
-    } else {
-      _schedulePersist();
-      _notify();
+      return;
     }
+    if (task.status == DownloadStatus.canceled) {
+      // 取消后任务记录由引擎移除，这里同步清理附加信息。
+      _extras.remove(task.id);
+      _lastStatuses.remove(task.id);
+    }
+    _schedulePersist();
+    _notify();
   }
 
   Future<void> _handleCompleted(DownloadTask task) async {
+    if (_disposed) return;
     try {
       final extras = _extras[task.id] ?? const DownloadExtras();
       final manifest = await DownloadManifestStore.instance.read(
         task.workId,
         refresh: true,
       );
+      if (_disposed) return;
       final work = manifest?.work ?? _fallbackWork(task);
       final existingTracks = manifest?.tracks ?? const <DownloadedTrack>[];
       final size = await _fileSize(task.localPath, task.totalBytes);
@@ -836,13 +933,13 @@ class DownloadsState extends ChangeNotifier {
 
   void _persistNow() {
     _persistTimer?.cancel();
+    // dispose 之后不再落盘，避免关闭/测试结束时用旧队列覆盖磁盘索引。
+    if (_disposed) return;
     try {
       final entries = <Map<String, dynamic>>[];
       for (final task in _engine.tasks) {
-        if (task.status == DownloadStatus.completed ||
-            task.status == DownloadStatus.canceled) {
-          continue;
-        }
+        // 已取消的任务不持久化；已完成任务作为历史记录保留（重启后可“清除已完成”）。
+        if (task.status == DownloadStatus.canceled) continue;
         final extras = _extras[task.id];
         entries.add(<String, dynamic>{
           'task': task.toJson(),
@@ -850,11 +947,16 @@ class DownloadsState extends ChangeNotifier {
         });
       }
       _indexStore.write(<String, dynamic>{
-        'version': 1,
+        'version': 2,
         'updatedAt': DateTime.now().toIso8601String(),
         'tasks': entries,
       });
     } catch (_) {}
+  }
+
+  void _onSettingsChanged() {
+    if (_disposed) return;
+    _engine.pump();
   }
 
   void _notify() {
@@ -865,6 +967,7 @@ class DownloadsState extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
+    services.settings.removeListener(_onSettingsChanged);
     _persistTimer?.cancel();
     _persistNow();
     // 取消 LocalJsonStore 的延迟落盘定时器，避免测试/退出时残留 Timer。
