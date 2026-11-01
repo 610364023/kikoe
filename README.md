@@ -85,43 +85,7 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
   - ASR：服务提供方（OpenAI 兼容 / 阿里云百炼）、地址、API Key（掩码）、模型、识别语言、分段/并发（OpenAI 兼容）、自动保存、测试连接
   - 下载、存储与关于（版本、项目链接、开源许可）
 
----
-
-## 截图
-
-> 以下截图来自 Android 模拟器真机运行（1080×2400，第五轮功能界面；真实网络数据，部分封面按隐私设置处理）。
-
-| 首页卡片流（搜索框 + 最新/热门/推荐 + 彩色标签） | 首页聚焦搜索（历史/热门标签/筛选/高级搜索） |
-| --- | --- |
-| ![首页卡片流](docs/screenshots/real_01_home_cards.png) | ![首页搜索](docs/screenshots/real_02_home_search.png) |
-
-| 同页搜索结果（标签 chip + 取消搜索） | 推荐 Tab |
-| --- | --- |
-| ![搜索结果](docs/screenshots/real_03_search_results.png) | ![推荐](docs/screenshots/real_04_recommend.png) |
-
-| 详情-专辑模式（主列表路径 / 平铺 / 下载全部+收藏 / 多语言 pill） | 详情-原始模式（完整目录树 / 扩展名 / 字幕文件） |
-| --- | --- |
-| ![详情专辑模式](docs/screenshots/real_05_detail_album.png) | ![详情原始模式](docs/screenshots/real_06_detail_original.png) |
-
-| 详情-长按多选（全选 / 加入播放队列 / 下载 / 退出） | 播放页（译文三行标题 + 字幕纵深 + 图标按钮） |
-| --- | --- |
-| ![详情多选](docs/screenshots/real_07_detail_multiselect.png) | ![播放页](docs/screenshots/real_08_player.png) |
-
-| 沉浸式播放列表（模糊背景 / 当前队列 / 高亮按钮） | 歌词页（边缘渐隐 / 平滑进度条 / 图标跟随） |
-| --- | --- |
-| ![播放列表](docs/screenshots/real_09_player_queue.png) | ![歌词页](docs/screenshots/real_10_lyrics.png) |
-
-| 选择字幕菜单（内嵌/关闭/生成 ASR 歌词） | 资料库（收藏/播放列表/历史 + 收藏夹菜单） |
-| --- | --- |
-| ![选择字幕](docs/screenshots/real_11_lyric_source.png) | ![资料库](docs/screenshots/real_12_library.png) |
-
-| 持久化播放列表（跨作品记录 / 清空） | 档案页（账号/云端/统计/数据/设置入口） |
-| --- | --- |
-| ![播放列表](docs/screenshots/real_13_library_playlist.png) | ![档案页](docs/screenshots/real_14_profile.png) |
-
-| 设置页重设计（分区卡片 / 统一圆角 / 毛玻璃 AppBar） |
-| --- |
-| ![设置页](docs/screenshots/real_15_settings.png) |
+> 说明：界面截图（可能含 R-18 封面内容）不随仓库分发，仅保留在本地 `docs/screenshots/`（已在 `.gitignore` 中排除）。
 
 ---
 
@@ -159,7 +123,7 @@ flutter test
 - Android APK：`build/app/outputs/flutter-apk/app-debug.apk`（release 为 `app-release.apk`）
 - Windows：`build/windows/x64/runner/Release/kikoe.exe`（debug 在 `Debug` 目录）
 
-> 本次交付已附带构建好的 Android release APK：`dist/kikoe-1.0.0-release.apk`（66,771,911 bytes / 约 63.7 MB，debug 签名，2026-11-01 21:13 构建；**构建未注入任何 API Key**，可直接 `adb install` 体验）。
+> 本地构建产物（APK、安装包）统一输出到 `dist/`，该目录已被 `.gitignore` 排除，**不随仓库提交**；构建过程未注入任何 API Key。
 > 已在 Android 模拟器（1080×2400）上完成第五轮真机级验收：3 Tab 档案页 / 首页集成搜索 / 推荐 / 详情专辑·原始双模式与多选 / 沉浸式播放列表与歌词动画 / 资料库收藏夹与持久播放列表 / 设置页重设计与毛玻璃 / 通知栏 MediaSession / 下载 / 断网离线播放 / AI 翻译 / ASR 百炼 / 深浅色主题均验证通过。
 
 ## 服务器与账号
@@ -227,7 +191,7 @@ lib/
     ├── translation/          # 翻译设置区块 / 译文组件 / 文档翻译面板
     └── common/               # 完整封面 WorkCover、作品卡片/网格（masonry）、空态/错误态等
 test/                         # 单元测试 + widget 测试 + 测试基础设施
-docs/                         # 接口调研文档、真实响应样例（probe_*）、QA 报告、真机截图
+docs/                         # 接口调研文档、真实响应样例（probe_*）、QA 报告
 ```
 
 ## 已知限制

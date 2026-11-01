@@ -91,31 +91,14 @@ All tests passed!   (455 / 455)
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
 | 测试 | `flutter test` | ✅ 447 / 447 |
-| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（66,771,911 bytes / 63.68 MB，debug 签名；2026-11-01 21:13 构建，Gradle `assembleRelease` 65.0s）；已同步 `dist/kikoe-1.0.0-release.apk` |
+| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（66,771,911 bytes / 63.68 MB，debug 签名；2026-11-01 21:13 构建，Gradle `assembleRelease` 65.0s）；构建产物同步到本地 `dist/`（该目录被 `.gitignore` 排除，不随仓库分发） |
 | Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ 第五轮验收：3 Tab（首页/资料库/档案）、档案页与设置页重设计（毛玻璃 AppBar/统一圆角）、首页集成搜索/推荐/彩色 pill 卡片、详情专辑·原始双模式/缓存秒开/长按多选、沉浸式播放列表与标记面板、歌词动画与滑动回封面、资料库收藏夹与持久播放列表、翻译（DeepSeek/Bing）、ASR（百炼）全部通过 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
-## 5. 截图清单（`docs/screenshots/`）
+## 5. 截图说明
 
-> 第五轮功能验收后真机截图，命名 `real_*.png`（1080×2400 Android 模拟器，共 15 张；旧图已清理）。
+> 第五轮功能验收的真机截图（1080×2400 Android 模拟器，`real_*.png`，共 15 张）仅保存在本地 `docs/screenshots/`。由于截图可能包含 R-18 封面内容，该目录已加入 `.gitignore`，不随仓库分发，也不进入 git 历史。
 
-| 文件 | 内容 |
-| --- | --- |
-| `real_01_home_cards.png` | 首页卡片流：小阴影边框 + 淡灰标签 + 社团在前彩色 pill + 底栏 首页/资料库/档案 |
-| `real_02_home_search.png` | 首页内联搜索：历史 / 热门标签 / 筛选 / 高级搜索 |
-| `real_03_search_results.png` | 同页搜索结果 + 取消搜索 |
-| `real_04_recommend.png` | 推荐 Tab |
-| `real_05_detail_album.png` | 详情-专辑模式：主列表路径 WAV/无SE、平铺无序号、下载全部/收藏、多语言 pill |
-| `real_06_detail_original.png` | 详情-原始模式：完整目录树、显示扩展名与字幕文件 |
-| `real_07_detail_multiselect.png` | 长按多选：全选 / 加入播放队列 / 下载 / 退出 |
-| `real_08_player.png` | 播放页：译文标题三行、字幕纵深、图标字幕/作品详情 |
-| `real_09_player_queue.png` | 沉浸式播放列表：主体替换、模糊背景、当前队列、按钮高亮 |
-| `real_10_lyrics.png` | 歌词页：边缘渐隐、平滑进度条、右下角图标跟随按钮、行末时间 |
-| `real_11_lyric_source.png` | 选择字幕菜单：内嵌 / 关闭 / 生成 ASR 歌词，暗色模糊 |
-| `real_12_library.png` | 资料库：收藏 / 播放列表 / 历史 + 收藏夹倒三角菜单 |
-| `real_13_library_playlist.png` | 持久化播放列表：跨作品记录 / 清空 / 下载状态 |
-| `real_14_profile.png` | 档案页：账号 / 云端 / 统计 / 数据 / 设置入口 |
-| `real_15_settings.png` | 设置页重设计：分区卡片、统一圆角/对齐、毛玻璃 AppBar |
 ## 6. 已知问题与限制
 
 | 级别 | 问题 | 说明 / 处理 |
