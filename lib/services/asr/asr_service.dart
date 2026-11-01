@@ -12,6 +12,8 @@ import '../download/download_manifest.dart';
 import '../download/download_utils.dart';
 import 'asr_chunker.dart';
 import 'asr_client.dart';
+import 'asr_provider.dart';
+import 'dashscope_client.dart';
 
 /// ASR 运行配置（由 `AsrState` 从设置中读取）。
 class AsrConfig {
@@ -22,13 +24,17 @@ class AsrConfig {
     required this.language,
     required this.chunkSeconds,
     required this.concurrency,
+    this.provider = AsrProvider.openai,
   });
+
+  /// 服务提供方（OpenAI 兼容 / 阿里云百炼）。
+  final AsrProvider provider;
 
   final String baseUrl;
   final String apiKey;
   final String model;
 
-  /// 识别语言，`auto` 表示不传（自动检测）。
+  /// 识别语言，`auto` 表示不传（自动检测）；百炼不使用该参数。
   final String language;
 
   /// 单段目标时长（秒）。
@@ -41,6 +47,7 @@ class AsrConfig {
       baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
 
   AsrConfig copyWith({
+    AsrProvider? provider,
     String? baseUrl,
     String? apiKey,
     String? model,
@@ -48,6 +55,7 @@ class AsrConfig {
     int? chunkSeconds,
     int? concurrency,
   }) => AsrConfig(
+    provider: provider ?? this.provider,
     baseUrl: baseUrl ?? this.baseUrl,
     apiKey: apiKey ?? this.apiKey,
     model: model ?? this.model,
@@ -152,6 +160,12 @@ class AsrService {
 
   /// 单次转写最多并发数（避免触发服务端限流）。
   static const int maxConcurrency = 4;
+
+  /// 百炼整段识别的音频大小上限（data URI base64 会膨胀约 1/3）。
+  ///
+  /// 现有 chunker 是裸字节切片（无容器头），百炼对不完整容器容错较差，
+  /// 因此百炼走“整段音频一次发送”；超过该上限时给出明确错误。
+  static const int dashscopeMaxWholeAudioBytes = 10 * 1024 * 1024;
 
   // ---------------------------------------------------------------------------
   // 音频来源
@@ -349,28 +363,64 @@ class AsrService {
       throw const AsrException('音频文件为空，无法生成歌词', kind: AsrErrorKind.badResponse);
     }
 
-    final chunks = planAsrChunks(
-      totalBytes: totalBytes,
-      totalDuration: track.duration,
-      chunkSeconds: config.chunkSeconds,
-      maxChunkBytes: maxChunkBytes,
-    );
+    final isDashScope = config.provider.isDashscope;
+    if (isDashScope && totalBytes > dashscopeMaxWholeAudioBytes) {
+      throw AsrException(
+        '音频文件较大（${(totalBytes / 1024 / 1024).toStringAsFixed(1)} MB），'
+        '百炼整段识别单次请求可能超限；请换用 OpenAI 兼容服务，'
+        '或截取较短音轨后重试。',
+        kind: AsrErrorKind.payloadTooLarge,
+      );
+    }
+    final chunks = isDashScope
+        ? <AsrChunk>[
+            AsrChunk(
+              index: 0,
+              byteStart: 0,
+              byteEnd: totalBytes,
+              timeOffset: Duration.zero,
+              timeSpan: track.duration,
+            ),
+          ]
+        : planAsrChunks(
+            totalBytes: totalBytes,
+            totalDuration: track.duration,
+            chunkSeconds: config.chunkSeconds,
+            maxChunkBytes: maxChunkBytes,
+          );
     if (chunks.isEmpty) {
       throw const AsrException('音频为空，无法生成歌词', kind: AsrErrorKind.badResponse);
     }
     final chunkCount = chunks.length;
-    report(0.10, '音频已就绪，共 $chunkCount 个分段', chunkCount: chunkCount);
+    if (isDashScope) {
+      report(0.10, '音频已就绪，正在上传到阿里云百炼…', chunkCount: chunkCount);
+    } else {
+      report(0.10, '音频已就绪，共 $chunkCount 个分段', chunkCount: chunkCount);
+    }
 
-    final client = AsrClient(
-      baseUrl: config.baseUrl,
-      apiKey: config.apiKey,
-      model: config.model,
-    );
+    // 按 provider 创建对应客户端。
+    final AsrClient? openaiClient = isDashScope
+        ? null
+        : AsrClient(
+            baseUrl: config.baseUrl,
+            apiKey: config.apiKey,
+            model: config.model,
+          );
+    final DashScopeClient? dashscopeClient = isDashScope
+        ? DashScopeClient(
+            baseUrl: config.baseUrl,
+            apiKey: config.apiKey,
+            model: config.model,
+          )
+        : null;
+    final dashscopeFormat = AsrAudioFormat.formatForPath(audio.path);
     final tempDir = await _createChunkTempDir(work.id, track.key);
     final results = <AsrChunkTranscript>[];
-    final concurrency = config.concurrency <= 0
+    final concurrency = isDashScope
         ? 1
-        : math.min(config.concurrency, maxConcurrency);
+        : (config.concurrency <= 0
+              ? 1
+              : math.min(config.concurrency, maxConcurrency));
     var nextIndex = 0;
     var completed = 0;
     Object? fatalError;
@@ -393,14 +443,27 @@ class AsrService {
         final dioCancel = CancelToken();
         token.register(dioCancel);
         try {
-          await _extractChunk(audio, chunk, chunkFile);
-          token.throwIfCanceled();
-          final transcript = await client.transcribeFile(
-            chunkFile,
-            language: config.language,
-            cancelToken: dioCancel,
-            filename: chunkFile.uri.pathSegments.last,
-          );
+          final AsrTranscript transcript;
+          if (dashscopeClient != null) {
+            // 百炼：整段音频以 base64 data URI 一次发送（裸字节切片易解码失败）。
+            final bytes = await audio.readAsBytes();
+            token.throwIfCanceled();
+            transcript = await dashscopeClient.transcribeBytes(
+              bytes,
+              format: dashscopeFormat,
+              cancelToken: dioCancel,
+              filename: audio.uri.pathSegments.last,
+            );
+          } else {
+            await _extractChunk(audio, chunk, chunkFile);
+            token.throwIfCanceled();
+            transcript = await openaiClient!.transcribeFile(
+              chunkFile,
+              language: config.language,
+              cancelToken: dioCancel,
+              filename: chunkFile.uri.pathSegments.last,
+            );
+          }
           if (token.isCanceled) return;
           if (!transcript.isEmpty) {
             results.add(
@@ -411,7 +474,7 @@ class AsrService {
           final ratio = completed / chunkCount;
           report(
             0.10 + 0.85 * ratio,
-            '正在转写第 $completed/$chunkCount 段…',
+            isDashScope ? '百炼识别完成，正在整理时间轴…' : '正在转写第 $completed/$chunkCount 段…',
             chunkIndex: completed,
             chunkCount: chunkCount,
           );

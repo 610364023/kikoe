@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import 'package:uuid/uuid.dart';
 
 /// 应用设置：全部持久化在 SharedPreferences 的一个 JSON 中，
 /// 并提供 [extra] 扩展点，方便各功能模块新增无需改本文件的键值。
@@ -183,6 +184,26 @@ class AppSettings extends ChangeNotifier {
 
   set hideNsfwInHome(bool value) {
     _values['hideNsfwInHome'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 推荐算法 UUID（首次访问时生成并持久化，匿名也可用推荐接口）。
+  String get recommenderUuid {
+    final existing = _values['recommenderUuid']?.toString();
+    if (existing != null && existing.isNotEmpty) return existing;
+    final generated = const Uuid().v4();
+    _values['recommenderUuid'] = generated;
+    _scheduleSave();
+    return generated;
+  }
+
+  /// 详情页标题默认显示原文（false = 默认显示译文）。
+  bool get detailTitleShowOriginal =>
+      _values['detailTitleShowOriginal'] == true;
+
+  set detailTitleShowOriginal(bool value) {
+    _values['detailTitleShowOriginal'] = value;
     _scheduleSave();
     notifyListeners();
   }
@@ -405,6 +426,8 @@ class AppSettings extends ChangeNotifier {
     super.dispose();
   }
 }
+
+
 
 
 

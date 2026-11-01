@@ -96,8 +96,11 @@ class TranslationClient implements TranslationApi {
   /// 批量翻译每批最大行数。
   static const int maxBatchSize = 20;
 
-  /// 文档场景单次最大输出 token（长文分块翻译时使用）。
-  static const int documentMaxTokens = 16384;
+  /// 文档场景单次最大输出 token。
+  ///
+  /// 文档不再分块（一次整段请求），实测服务端接受 max_tokens 到 65536；
+  /// 超长文本由 UI 侧截断到 30000 字符后再翻译。
+  static const int documentMaxTokens = 65536;
 
   final String baseUrl;
   final String apiKey;
@@ -318,17 +321,17 @@ class TranslationClient implements TranslationApi {
   static int estimateMaxTokens(int inputLength, TranslationScene scene) {
     final cap = switch (scene) {
       TranslationScene.document => documentMaxTokens,
-      TranslationScene.fileName => 1024,
-      TranslationScene.title => 1024,
-      TranslationScene.lyrics => 4096,
+      TranslationScene.fileName => 2048,
+      TranslationScene.title => 2048,
+      TranslationScene.lyrics => 8192,
     };
-    final estimate = inputLength * 3 + 512;
-    return estimate.clamp(512, cap);
+    final estimate = inputLength * 3 + 1024;
+    return estimate.clamp(1024, cap);
   }
 
   /// 估算批量请求的 max_tokens。
   static int estimateBatchMaxTokens(int totalInputLength) =>
-      (totalInputLength * 3 + 1024).clamp(1024, 8192);
+      (totalInputLength * 3 + 2048).clamp(2048, 16384);
 
   // ---------------------------------------------------------------------------
   // 连通性

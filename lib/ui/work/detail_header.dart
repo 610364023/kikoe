@@ -1,45 +1,25 @@
-import 'dart:ui' show ImageFilter;
-
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app_services.dart';
 import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/rj_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/translation/translation_controller.dart';
+import '../../services/translation/translation_language_detector.dart';
 import '../../services/translation/translation_models.dart';
-import '../../state/downloads_state.dart';
+import '../../state/app_settings.dart';
 import '../../state/search_state.dart';
+import '../../state/downloads_state.dart';
 import '../common/states.dart';
+import '../common/work_card.dart';
 import '../common/work_cover.dart';
 import '../library/playlist_picker_sheet.dart';
-import '../search/search_page.dart';
-import '../translation/translated_text.dart';
+import '../translation/translation_scope.dart';
 import 'work_actions.dart';
-
-/// 按 ASMR One 搜索 DSL 打开搜索页（标签 / 声优 / 社团）。
-///
-/// 使用简单的重入保护，避免连点 push 多个搜索页。
-bool _openingSearch = false;
-
-Future<void> _openSearch(BuildContext context, String keyword) async {
-  if (_openingSearch) return;
-  _openingSearch = true;
-  try {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => SearchPage(initialKeyword: keyword),
-      ),
-    );
-  } finally {
-    _openingSearch = false;
-  }
-}
 
 /// 详情页顶栏（固定紧凑）：折叠时显示返回/标题/操作。
 class WorkDetailAppBar extends StatelessWidget {
@@ -99,31 +79,343 @@ class WorkDetailAppBar extends StatelessWidget {
   }
 }
 
-/// 作品详情操作区（仅保留播放/下载/收藏等按钮与继续播放卡片）。
+// ---------------------------------------------------------------------------
+// 头部：封面与标题并列
+// ---------------------------------------------------------------------------
+
+/// 详情页顶部：封面与标题**并列**（封面不再占用整行），标题只显示一版，
+/// 单击标题切换翻译/原文；默认显示哪一版由设置项决定。
 ///
-/// 评分/销量/时长/评价数、社团、声优、语言版本、徽章与标签等元信息
-/// 已全部移入头部模糊背景内（[WorkDetailHeader]），此处保持紧凑。
+/// 其余元信息见 [WorkDetailInfoSection]。
+class WorkDetailHeader extends StatelessWidget {
+  const WorkDetailHeader({super.key, required this.work});
+
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Hero(
+            tag: 'work-cover-${work.id}',
+            child: _HeroCover(work: work, width: 124),
+          ),
+          const SizedBox(width: 14),
+          Expanded(child: _DetailTitle(work: work)),
+        ],
+      ),
+    );
+  }
+}
+
+/// 标题：单版本显示（原文或译文），点击切换；默认版本取自设置。
+class _DetailTitle extends StatefulWidget {
+  const _DetailTitle({required this.work});
+
+  final Work work;
+
+  @override
+  State<_DetailTitle> createState() => _DetailTitleState();
+}
+
+class _DetailTitleState extends State<_DetailTitle> {
+  bool _initialized = false;
+  bool _showOriginal = false;
+  String? _translated;
+  bool _requested = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initialized) {
+      _initialized = true;
+      _showOriginal = context.read<AppSettings>().detailTitleShowOriginal;
+    }
+  }
+
+  void _scheduleTranslate(TranslationController controller) {
+    if (_requested) return;
+    _requested = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        final value = await controller.translate(
+          widget.work.title,
+          TranslationScene.title,
+        );
+        if (!mounted) return;
+        final trimmed = value?.trim();
+        if (trimmed != null && trimmed.isNotEmpty) {
+          setState(() => _translated = trimmed);
+        }
+      } catch (_) {
+        // 翻译失败时保持原文。
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final controller = maybeTranslationController(context);
+    final original = widget.work.title;
+    var display = original;
+    var canToggle = false;
+    if (controller != null &&
+        controller.isSceneAvailable(TranslationScene.title)) {
+      final alreadyTarget = TranslationLanguageDetector.isTargetLanguage(
+        original,
+        controller.targetLanguage,
+      );
+      if (!alreadyTarget) {
+        canToggle = true;
+        _translated ??= controller
+            .cached(original, TranslationScene.title)
+            ?.trim();
+        if ((_translated == null || _translated!.isEmpty) && !_requested) {
+          _scheduleTranslate(controller);
+        }
+        if (!_showOriginal && _translated != null && _translated!.isNotEmpty) {
+          display = _translated!;
+        }
+      }
+    }
+    final style = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
+      color: theme.colorScheme.onSurface,
+      fontWeight: FontWeight.w700,
+      fontSize: 17,
+      height: 1.35,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          key: const ValueKey('detail-title-toggle'),
+          behavior: HitTestBehavior.opaque,
+          onTap: canToggle
+              ? () => setState(() => _showOriginal = !_showOriginal)
+              : null,
+          child: Text(
+            display,
+            softWrap: true,
+            style: style,
+          ),
+        ),
+        if (canToggle) ...[
+          const SizedBox(height: 5),
+          Row(
+            children: [
+              Icon(
+                Icons.translate_rounded,
+                size: 13,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  '点击标题切换语言',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _HeroCover extends StatelessWidget {
+  const _HeroCover({required this.work, required this.width});
+
+  final Work work;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: WorkCover(
+          work: work,
+          size: CoverSize.main,
+          borderRadius: 10,
+          showRjBadge: false,
+          showDateBadge: false,
+          showSubtitleBadge: false,
+          width: width,
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 信息区：评级/销量、徽章/标签、社团+声优、语言版本、操作按钮
+// ---------------------------------------------------------------------------
+
+/// 封面标题下方的全部信息与操作按钮。
+///
+/// - 评级 / 销量 / 时长 / 评价数；
+/// - 徽章（R18 / 全年龄 / 中文字幕）与全部标签（无 # 前缀，与作品卡片一致）；
+/// - 社团 + 声优合并一行（社团在前、声优 names 在后，无前缀）；
+/// - 语言版本 pill（可跳转）；
+/// - 播放 / 随机 / 歌单 / 下载 / 收藏操作区与继续播放卡片。
 class WorkDetailInfoSection extends StatelessWidget {
   const WorkDetailInfoSection({
     super.key,
     required this.work,
     required this.tracks,
+    required this.onEditionTap,
+    this.showLanguageEditions = true,
   });
 
   final Work work;
   final List<PlayableTrack> tracks;
 
+  /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
+  final void Function(String workno, String label) onEditionTap;
+
+  /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
+  final bool showLanguageEditions;
+
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final editions = showLanguageEditions
+        ? _collectEditions(work)
+        : const <_EditionEntry>[];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _RatingSalesRow(work: work),
+          const SizedBox(height: 10),
+          WorkMetaPills(work: work),
+          if (work.displayCircle.isNotEmpty || work.vas.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            WorkRelationPills(work: work),
+          ],
+          if (editions.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final edition in editions)
+                  ActionChip(
+                    avatar: Icon(
+                      Icons.translate_rounded,
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
+                    label: Text(edition.label),
+                    onPressed: () =>
+                        onEditionTap(edition.workno, edition.label),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 14),
           _ActionArea(work: work, tracks: tracks),
           _ContinueCard(work: work, tracks: tracks),
         ],
       ),
+    );
+  }
+}
+
+/// 评级 / 销量 / 时长 / 评价数（一行小字，必要时换行）。
+class _RatingSalesRow extends StatelessWidget {
+  const _RatingSalesRow({required this.work});
+
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final items = <Widget>[
+      if (work.rating > 0)
+        _MetaStat(
+          icon: Icons.star_rounded,
+          color: Colors.amber.shade600,
+          text: work.rateCount > 0
+              ? '${FormatUtils.rating(work.rating)}（${FormatUtils.count(work.rateCount)} 评分）'
+              : FormatUtils.rating(work.rating),
+          style: style,
+        ),
+      if (work.dlCount > 0)
+        _MetaStat(
+          icon: Icons.download_rounded,
+          text: '${FormatUtils.count(work.dlCount)} 销量',
+          style: style,
+        ),
+      if (work.durationLabel.isNotEmpty)
+        _MetaStat(
+          icon: Icons.schedule_rounded,
+          text: work.durationLabel,
+          style: style,
+        ),
+      if (work.reviewCount > 0)
+        _MetaStat(
+          icon: Icons.forum_outlined,
+          text: '${FormatUtils.count(work.reviewCount)} 评价',
+          style: style,
+        ),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 14, runSpacing: 6, children: items);
+  }
+}
+
+class _MetaStat extends StatelessWidget {
+  const _MetaStat({
+    required this.icon,
+    required this.text,
+    required this.style,
+    this.color,
+  });
+
+  final IconData icon;
+  final String text;
+  final TextStyle? style;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          size: 15,
+          color: color ?? theme.colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 4),
+        Text(text, style: style),
+      ],
     );
   }
 }
@@ -239,393 +531,8 @@ class _MenuItem extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 紧凑头部（封面 + 完整标题 + 元信息 + 徽章/标签）
+// 语言版本
 // ---------------------------------------------------------------------------
-
-/// 详情页可滚动头部：左侧小封面 + 右侧完整标题与全部元信息，高度紧凑。
-///
-/// 头部模糊背景内 = 封面 + 完整标题（可带译文）+ 社团/日期/评分/销量/时长/
-/// 评价数 + 全部徽章/标签 + 声优 + 语言版本；操作按钮紧跟其后（info section）。
-class WorkDetailHeader extends StatelessWidget {
-  const WorkDetailHeader({
-    super.key,
-    required this.work,
-    required this.onEditionTap,
-    this.showLanguageEditions = true,
-  });
-
-  final Work work;
-
-  /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
-  final void Function(String workno, String label) onEditionTap;
-
-  /// 是否展示语言版本（限制嵌套层数时关闭）。
-  final bool showLanguageEditions;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final services = context.read<AppServices>();
-    final coverUrl = services.api.coverUrl(work, size: CoverSize.main);
-    final editions = showLanguageEditions
-        ? _collectEditions(work)
-        : const <_EditionEntry>[];
-    // 详情页标题完整换行展示；开启翻译时由 AutoTranslatedText 在下方追加译文。
-    final titleStyle = (theme.textTheme.titleMedium ?? const TextStyle())
-        .copyWith(
-          color: Colors.white,
-          fontWeight: FontWeight.w700,
-          height: 1.28,
-          shadows: const [Shadow(color: Colors.black54, blurRadius: 10)],
-        );
-    final metaStyle = (theme.textTheme.labelSmall ?? const TextStyle())
-        .copyWith(color: Colors.white70, height: 1.2);
-    final smallStyle = (theme.textTheme.bodySmall ?? const TextStyle())
-        .copyWith(color: Colors.white70, height: 1.3);
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-            child: CachedNetworkImage(
-              imageUrl: coverUrl,
-              fit: BoxFit.cover,
-              placeholder: (_, __) =>
-                  ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
-              errorWidget: (_, __, ___) =>
-                  ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
-            ),
-          ),
-        ),
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.32),
-                  Colors.black.withValues(alpha: 0.58),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Hero(
-                    tag: 'work-cover-${work.id}',
-                    child: _HeroCover(work: work, width: 100),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AutoTranslatedText(
-                          text: work.title,
-                          scene: TranslationScene.title,
-                          style: titleStyle,
-                          originalStyle: titleStyle,
-                          showOriginal: true,
-                        ),
-                        if (work.displayCircle.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          InkWell(
-                            borderRadius: BorderRadius.circular(4),
-                            onTap: () => _openSearch(
-                              context,
-                              '\$circle:${work.displayCircle}\$',
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Padding(
-                                  padding: EdgeInsets.only(top: 2),
-                                  child: Icon(
-                                    Icons.groups_rounded,
-                                    size: 12,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Expanded(
-                                  child: Text(
-                                    work.displayCircle,
-                                    softWrap: true,
-                                    style: smallStyle,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 5),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 3,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(work.workNo, style: metaStyle),
-                            if (work.release != null &&
-                                work.release!.isNotEmpty)
-                              Text(
-                                FormatUtils.date(work.release),
-                                style: metaStyle,
-                              ),
-                            if (work.rating > 0)
-                              Text(
-                                '★ ${FormatUtils.rating(work.rating)}',
-                                style: metaStyle.copyWith(
-                                  color: Colors.amber.shade200,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            if (work.dlCount > 0)
-                              Text(
-                                '${FormatUtils.count(work.dlCount)} 销量',
-                                style: metaStyle,
-                              ),
-                            if (work.durationLabel.isNotEmpty)
-                              Text(work.durationLabel, style: metaStyle),
-                            if (work.reviewCount > 0)
-                              Text(
-                                '${FormatUtils.count(work.reviewCount)} 评价',
-                                style: metaStyle,
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              _HeaderPills(work: work),
-              if (work.vas.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                InkWell(
-                  borderRadius: BorderRadius.circular(4),
-                  onTap: () =>
-                      _openSearch(context, '\$va:${work.vas.first.name}\$'),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Padding(
-                        padding: EdgeInsets.only(top: 2),
-                        child: Icon(
-                          Icons.mic_rounded,
-                          size: 12,
-                          color: Colors.white70,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: Text(
-                          '声优：${work.vaNames}',
-                          softWrap: true,
-                          style: smallStyle,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (editions.isNotEmpty) ...[
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 5,
-                  runSpacing: 4,
-                  children: [
-                    for (final edition in editions)
-                      _HeaderPill(
-                        label: edition.label,
-                        icon: Icons.translate_rounded,
-                        background: Colors.white.withValues(alpha: 0.12),
-                        foreground: Colors.white.withValues(alpha: 0.9),
-                        borderColor: Colors.white.withValues(alpha: 0.22),
-                        onTap: () =>
-                            onEditionTap(edition.workno, edition.label),
-                      ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// 头部模糊背景内的徽章 + 全部标签。
-///
-/// 参考作品卡片 `WorkMetaPills` 的 pill 风格，在深色模糊背景上改为半透明白色/彩色
-/// pill；标签可点按按 DSL 打开搜索结果。徽章与标签全部展示、不截断。
-class _HeaderPills extends StatelessWidget {
-  const _HeaderPills({required this.work});
-
-  final Work work;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final source = work.sourceType?.toUpperCase();
-    final badges = <Widget>[
-      if (source != null && source.isNotEmpty)
-        _HeaderPill(
-          label: source == 'DLSITE' ? 'DLsite' : source,
-          background: const Color(0xFFF08A24).withValues(alpha: 0.34),
-          foreground: const Color(0xFFFFDCB8),
-        ),
-      if (work.nsfw)
-        _HeaderPill(
-          label: 'R18',
-          background: const Color(0xFFE05353).withValues(alpha: 0.4),
-          foreground: const Color(0xFFFFD6D6),
-        )
-      else
-        _HeaderPill(
-          label: '全年龄',
-          background: const Color(0xFF2E9E6B).withValues(alpha: 0.34),
-          foreground: const Color(0xFFC7F4DB),
-        ),
-      if (work.hasSubtitle)
-        _HeaderPill(
-          label: '中文字幕',
-          background: theme.colorScheme.primary.withValues(alpha: 0.78),
-          foreground: theme.colorScheme.onPrimary,
-        ),
-      if (work.hasChineseEdition)
-        _HeaderPill(
-          label: '中文版本',
-          background: theme.colorScheme.secondary.withValues(alpha: 0.72),
-          foreground: theme.colorScheme.onSecondary,
-        ),
-      if (work.languageEditions.length > 1 ||
-          work.otherLanguageEditions.isNotEmpty ||
-          (work.originalWorkno != null && work.originalWorkno!.isNotEmpty))
-        _HeaderPill(
-          label: '多语言版本',
-          background: Colors.white.withValues(alpha: 0.16),
-          foreground: Colors.white,
-        ),
-    ];
-    final tags = work.tags;
-    if (badges.isEmpty && tags.isEmpty) return const SizedBox.shrink();
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        ...badges,
-        for (final tag in tags)
-          _HeaderPill(
-            label: '#${tag.localizedName('zh-cn')}',
-            background: Colors.white.withValues(alpha: 0.12),
-            foreground: Colors.white.withValues(alpha: 0.9),
-            borderColor: Colors.white.withValues(alpha: 0.22),
-            onTap: () =>
-                _openSearch(context, '\$tag:${tag.localizedName('zh-cn')}\$'),
-          ),
-      ],
-    );
-  }
-}
-
-class _HeaderPill extends StatelessWidget {
-  const _HeaderPill({
-    required this.label,
-    required this.background,
-    required this.foreground,
-    this.borderColor,
-    this.icon,
-    this.onTap,
-  });
-
-  final String label;
-  final Color background;
-  final Color foreground;
-  final Color? borderColor;
-  final IconData? icon;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Text(
-      label,
-      style: TextStyle(
-        fontSize: 10.5,
-        height: 1.25,
-        color: foreground,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(6),
-        border: borderColor == null ? null : Border.all(color: borderColor!),
-      ),
-      child: icon == null
-          ? text
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 11, color: foreground),
-                const SizedBox(width: 3),
-                text,
-              ],
-            ),
-    );
-    if (onTap == null) return pill;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: onTap,
-      child: pill,
-    );
-  }
-}
-
-class _HeroCover extends StatelessWidget {
-  const _HeroCover({required this.work, required this.width});
-
-  final Work work;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: WorkCover(
-        work: work,
-        size: CoverSize.main,
-        borderRadius: 8,
-        showRjBadge: false,
-        showDateBadge: false,
-        showSubtitleBadge: false,
-        width: width,
-      ),
-    );
-  }
-}
 
 class _EditionEntry {
   const _EditionEntry({required this.workno, required this.label});
@@ -922,3 +829,7 @@ class _ContinueCard extends StatelessWidget {
     );
   }
 }
+
+
+
+

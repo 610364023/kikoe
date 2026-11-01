@@ -4,9 +4,10 @@ import 'package:provider/provider.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
+import '../../state/downloads_state.dart';
 import '../../state/search_state.dart';
 import '../common/states.dart';
-import '../common/work_grid.dart';
+import '../downloads/downloads_page.dart';
 import '../navigation/app_routes.dart';
 import 'history_tile.dart';
 import 'library_work_grid.dart';
@@ -58,16 +59,12 @@ class _CollectionPageState extends State<CollectionPage>
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('收藏'),
+        title: const Text('资料库'),
         actions: [
           // 收藏 Tab：云端收藏同步入口（带同步中刷新态）。
           if (_index == 0) const _FavoritesSyncButton(),
-          // 收藏 / 歌单两个 Tab 提供卡片流 / 列表布局切换；历史固定为列表行。
-          if (_index != 2)
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
-              child: WorkLayoutToggle(dense: true),
-            ),
+          // 下载管理二级入口（带进行中数量角标）。
+          const _DownloadsEntryButton(),
           const SizedBox(width: 4),
         ],
         bottom: TabBar(
@@ -923,6 +920,33 @@ class _FavoritesSyncStatusBar extends StatelessWidget {
     } else {
       showSnack(context, '云端收藏已同步');
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 下载管理入口
+// ---------------------------------------------------------------------------
+
+/// AppBar 下载管理二级入口：进行中任务数量以角标显示。
+class _DownloadsEntryButton extends StatelessWidget {
+  const _DownloadsEntryButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final active = context.select<DownloadsState, int>(
+      (state) => state.activeTasks.length,
+    );
+    return IconButton(
+      tooltip: '下载管理',
+      onPressed: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage())),
+      icon: Badge(
+        isLabelVisible: active > 0,
+        label: Text(active > 99 ? '99+' : '$active'),
+        child: const Icon(Icons.download_rounded),
+      ),
+    );
   }
 }
 

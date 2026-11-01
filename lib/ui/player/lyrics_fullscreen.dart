@@ -1,23 +1,24 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/playback/playback_controller.dart';
 import '../translation/translation_scope.dart';
-import 'lyric_source_sheet.dart';
 import 'player_common.dart';
 
-/// 歌词模式的主区域：**左对齐**、当前行高亮、自动滚动跟随。
+/// 歌词模式主区域：左对齐、当前行高亮、自动滚动跟随。
 ///
-/// - 顶部小条：歌词来源标签 + 重新生成 ASR 入口；
-/// - 点击歌词行 → seek 到该行时间；
-/// - 自动跟随时隐藏每行时间；用户自由滑动后停止跟随，行末显示时间并出现
-///   「回到跟随滚动」按钮；恢复播放时自动回到跟随；
+/// - 进入歌词模式后**立即跟随滚动**到当前行（列表懒加载时自动向下扫描）；
+/// - 点击歌词行 → seek；
+/// - 自由滑动后停止跟随，行末显示结束时间，最底部出现不显眼的
+///   「回到跟随滚动」灰色小按钮；恢复播放时自动回到跟随；
 /// - 当前行下方细进度条展示「当前行 → 下一行」的时间进度；
-/// - 无歌词时显示空态与「生成 ASR 歌词」按钮。
+/// - 无歌词时只显示极简空态，不提供生成 ASR 的入口。
 class FullLyricsView extends StatefulWidget {
   const FullLyricsView({super.key, required this.controller});
 
@@ -33,10 +34,11 @@ class _FullLyricsViewState extends State<FullLyricsView> {
 
   bool _following = true;
   int _lastFollowIndex = -2;
+  int _pendingFollowIndex = -1;
+  int _followRetries = 0;
   Object? _lastLyric;
   Object? _translationRequestedFor;
   bool _lastPlaying = false;
-  bool _generating = false;
 
   @override
   void dispose() {
@@ -48,35 +50,64 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       _itemKeys.putIfAbsent(index, () => GlobalKey());
 
   // ---------------------------------------------------------------------------
-  // ASR
+  // 自动跟随
   // ---------------------------------------------------------------------------
 
-  Future<void> _generateAsr() async {
-    if (_generating || widget.controller.current == null) return;
-    setState(() => _generating = true);
-    try {
-      await generateAsrForCurrentTrack(context, widget.controller);
-    } finally {
-      if (mounted) setState(() => _generating = false);
-    }
+  /// 进入歌词模式 / 切歌 / 回到跟随时滚动到当前行。
+  ///
+  /// 列表是懒加载的：目标行尚未构建时，先滚动列表再重试，避免「进入后
+  /// 不跟随」的问题。
+  void _scheduleFollow(int index) {
+    if (index < 0 || _pendingFollowIndex == index) return;
+    _pendingFollowIndex = index;
+    _followRetries = 0;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _performFollow(index));
   }
 
-  // ---------------------------------------------------------------------------
-  // 跟随滚动
-  // ---------------------------------------------------------------------------
-
-  void _scheduleFollowScroll(int index) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_following) return;
-      final itemContext = _itemKeys[index]?.currentContext;
-      if (itemContext == null) return;
+  void _performFollow(int index) {
+    if (!mounted || !_following) {
+      _pendingFollowIndex = -1;
+      return;
+    }
+    final lyric = widget.controller.lyric;
+    if (lyric == null || index >= lyric.cues.length) {
+      _pendingFollowIndex = -1;
+      return;
+    }
+    final itemContext = _itemKeys[index]?.currentContext;
+    if (itemContext != null) {
+      _lastFollowIndex = index;
+      _pendingFollowIndex = -1;
       Scrollable.ensureVisible(
         itemContext,
         alignment: 0.45,
         duration: const Duration(milliseconds: 240),
         curve: Curves.easeOutCubic,
       );
-    });
+      return;
+    }
+    if (!_scrollController.hasClients || _followRetries >= 24) {
+      _pendingFollowIndex = -1;
+      return;
+    }
+    _followRetries++;
+    final position = _scrollController.position;
+    final max = position.maxScrollExtent;
+    final current = position.pixels;
+    double next;
+    if (_followRetries == 1) {
+      // 先按行号比例估算目标位置，通常 1~2 帧即可命中；估算偏差时再逐屏扫描。
+      final count = math.max(lyric.cues.length - 1, 1);
+      next = (max * (index / count)).clamp(0.0, max);
+    } else {
+      next = math.min(max, current + position.viewportDimension * 0.8);
+      if (next <= current && current >= max - 1) {
+        _pendingFollowIndex = -1;
+        return;
+      }
+    }
+    _scrollController.jumpTo(next);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _performFollow(index));
   }
 
   void _enableFollow() {
@@ -84,6 +115,8 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     setState(() {
       _following = true;
       _lastFollowIndex = -2;
+      _pendingFollowIndex = -1;
+      _followRetries = 0;
     });
   }
 
@@ -134,7 +167,6 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     final controller = widget.controller;
     final lyric = controller.lyric;
     final hasLyric = lyric != null && lyric.cues.isNotEmpty;
-    final theme = Theme.of(context);
 
     // 恢复播放时自动回到跟随。
     final playing = controller.isPlaying;
@@ -148,6 +180,8 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     if (!identical(_lastLyric, lyric)) {
       _lastLyric = lyric;
       _lastFollowIndex = -2;
+      _pendingFollowIndex = -1;
+      _followRetries = 0;
     }
     if (hasLyric) _scheduleTranslationRequest(lyric);
 
@@ -156,7 +190,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildSourceRow(context, controller, hasLyric),
+          if (hasLyric) _buildSourceChip(context, controller),
           Expanded(
             child: Stack(
               children: [
@@ -170,29 +204,28 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                   Positioned(
                     left: 0,
                     right: 0,
-                    bottom: 8,
+                    bottom: 4,
                     child: Center(
-                      child: FilledButton.tonalIcon(
+                      child: TextButton(
                         key: const Key('lyrics-follow-button'),
                         onPressed: _enableFollow,
-                        icon: const Icon(
-                          Icons.vertical_align_center_rounded,
-                          size: 18,
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white.withValues(alpha: 0.34),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
                         ),
-                        label: const Text('回到跟随滚动'),
+                        child: const Text(
+                          '回到跟随滚动',
+                          style: TextStyle(fontSize: 11),
+                        ),
                       ),
                     ),
                   ),
               ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              _following ? '自动跟随歌词滚动' : '已暂停跟随 · 点击上方按钮恢复自动跟随',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: Colors.white.withValues(alpha: 0.24),
-              ),
             ),
           ),
         ],
@@ -200,56 +233,26 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     );
   }
 
-  Widget _buildSourceRow(
-    BuildContext context,
-    PlaybackController controller,
-    bool hasLyric,
-  ) {
+  Widget _buildSourceChip(BuildContext context, PlaybackController controller) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 2, 0, 2),
+      padding: const EdgeInsets.only(left: 8, top: 2, bottom: 4),
       child: Row(
         children: [
-          if (hasLyric)
-            Container(
-              key: const Key('lyrics-source'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                lyricSourceLabel(controller.lyricSource),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: Colors.white70,
-                ),
+          Container(
+            key: const Key('lyrics-source'),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              lyricSourceLabel(controller.lyricSource),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white54,
               ),
             ),
-          const Spacer(),
-          if (_generating)
-            const Padding(
-              padding: EdgeInsets.only(right: 12),
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white70,
-                ),
-              ),
-            )
-          else
-            IconButton(
-              key: const Key('lyrics-generate-asr'),
-              tooltip: '生成 ASR 歌词',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => unawaited(_generateAsr()),
-              icon: const Icon(
-                Icons.auto_awesome_rounded,
-                color: Colors.white70,
-                size: 20,
-              ),
-            ),
+          ),
         ],
       ),
     );
@@ -260,10 +263,11 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     PlaybackController controller,
     SubtitleDocument lyric,
   ) {
-    final currentIndex = lyric.indexAt(controller.position);
-    if (_following && currentIndex != _lastFollowIndex) {
-      _lastFollowIndex = currentIndex;
-      _scheduleFollowScroll(currentIndex);
+    final currentIndex = lyric.isSynced
+        ? lyric.indexAt(controller.position)
+        : -1;
+    if (_following && currentIndex >= 0 && currentIndex != _lastFollowIndex) {
+      _scheduleFollow(currentIndex);
     }
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
@@ -283,7 +287,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
           left: 2,
           right: 4,
           top: 8,
-          bottom: _following ? 16 : 56,
+          bottom: _following ? 16 : 46,
         ),
         itemCount: lyric.cues.length,
         itemBuilder: (context, index) => KeyedSubtree(
@@ -304,26 +308,16 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     final theme = Theme.of(context);
     final cue = lyric.cues[index];
     final active = index == currentIndex;
-    final position = controller.position;
     final nextStart = index + 1 < lyric.cues.length
         ? lyric.cues[index + 1].start
         : null;
-    double? progress;
-    if (active && nextStart != null && nextStart > cue.start) {
-      final span = (nextStart - cue.start).inMilliseconds;
-      if (span > 0) {
-        progress = ((position - cue.start).inMilliseconds / span).clamp(
-          0.0,
-          1.0,
-        );
-      }
-    }
+    final showProgress = active && nextStart != null && nextStart > cue.start;
     final textStyle = (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
       color: active
           ? Colors.white
           : Colors.white.withValues(alpha: _following ? 0.46 : 0.58),
       fontSize: active ? 19 : 17.5,
-      height: 1.22,
+      height: 1.4,
       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
       shadows: active
           ? [
@@ -359,7 +353,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                     fontSize: (textStyle.fontSize ?? 18) - 5.5,
                     color: Colors.white.withValues(alpha: 0.42),
                     fontWeight: FontWeight.w400,
-                    height: 1.25,
+                    height: 1.32,
                     shadows: null,
                   ),
                 ),
@@ -371,7 +365,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       key: ValueKey<String>('lyrics-line-$index'),
       onTap: () => unawaited(controller.seek(cue.start)),
       child: Padding(
-        padding: const EdgeInsets.only(left: 8, right: 4, top: 5, bottom: 5),
+        padding: const EdgeInsets.only(left: 8, right: 4, top: 9, bottom: 9),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -396,17 +390,17 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                   ),
                 ],
               ),
-            if (progress != null)
+            if (showProgress)
               Padding(
-                padding: const EdgeInsets.only(top: 4),
+                padding: const EdgeInsets.only(top: 5),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(2),
                   child: SizedBox(
                     width: 150,
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 2,
-                      backgroundColor: Colors.white.withValues(alpha: 0.12),
+                    child: _SmoothLineProgress(
+                      controller: controller,
+                      cue: cue,
+                      nextStart: nextStart,
                       color: theme.colorScheme.primary,
                     ),
                   ),
@@ -425,20 +419,20 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   ) {
     final theme = Theme.of(context);
     return ListView.builder(
-      padding: const EdgeInsets.only(left: 10, right: 12, top: 8, bottom: 16),
+      padding: const EdgeInsets.only(left: 10, right: 12, top: 10, bottom: 18),
       itemCount: lyric.cues.length,
       itemBuilder: (context, index) => InkWell(
         key: ValueKey<String>('lyrics-line-$index'),
         onTap: () => unawaited(controller.seek(lyric.cues[index].start)),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 5),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           child: Text(
             lyric.cues[index].text,
             textAlign: TextAlign.left,
             style: theme.textTheme.bodyLarge?.copyWith(
               color: Colors.white.withValues(alpha: 0.78),
               fontSize: 17.5,
-              height: 1.22,
+              height: 1.4,
               fontWeight: FontWeight.w500,
             ),
           ),
@@ -450,39 +444,111 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   Widget _buildEmpty(BuildContext context) {
     final theme = Theme.of(context);
     return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.lyrics_outlined,
-              size: 34,
-              color: Colors.white.withValues(alpha: 0.22),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '暂无歌词',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: Colors.white.withValues(alpha: 0.42),
-              ),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.tonalIcon(
-              key: const Key('lyrics-empty-asr'),
-              onPressed: _generating ? null : () => unawaited(_generateAsr()),
-              icon: _generating
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.auto_awesome_rounded, size: 18),
-              label: Text(_generating ? '正在打开…' : '生成 ASR 歌词'),
-            ),
-          ],
+      child: Text(
+        '暂无歌词',
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: Colors.white.withValues(alpha: 0.34),
         ),
       ),
+    );
+  }
+}
+
+/// 当前行进度条：以 Ticker 在帧间平滑推进，避免随播放器位置回调跳动。
+class _SmoothLineProgress extends StatefulWidget {
+  const _SmoothLineProgress({
+    required this.controller,
+    required this.cue,
+    required this.nextStart,
+    required this.color,
+  });
+
+  final PlaybackController controller;
+  final SubtitleCue cue;
+  final Duration? nextStart;
+  final Color color;
+
+  @override
+  State<_SmoothLineProgress> createState() => _SmoothLineProgressState();
+}
+
+class _SmoothLineProgressState extends State<_SmoothLineProgress>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker;
+  final Stopwatch _watch = Stopwatch();
+  Duration _anchorPosition = Duration.zero;
+  Duration? _cueStart;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = createTicker(_onTick);
+    _resync(force: true);
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    _watch.stop();
+    super.dispose();
+  }
+
+  void _onTick(Duration _) {
+    if (mounted) setState(() {});
+  }
+
+  /// 把本地平滑时钟与播放器位置对齐（切行/暂停/拖动进度时强制对齐）。
+  void _resync({bool force = false}) {
+    final controller = widget.controller;
+    final position = controller.position;
+    final playing = controller.isPlaying;
+    final cueChanged = _cueStart != widget.cue.start;
+    if (cueChanged) _cueStart = widget.cue.start;
+
+    if (force || cueChanged || !playing) {
+      _anchorPosition = position;
+      _watch.reset();
+      if (playing) _watch.start();
+      if (playing) {
+        if (!_ticker.isActive) _ticker.start();
+      } else {
+        if (_ticker.isActive) _ticker.stop();
+      }
+      return;
+    }
+
+    final predicted = _anchorPosition + _watch.elapsed;
+    final drift = (position - predicted).abs();
+    if (drift > const Duration(milliseconds: 400)) {
+      // 位置跳变（seek / 播放速率变化）：重新锚定，避免进度条漂移。
+      _anchorPosition = position;
+      _watch
+        ..reset()
+        ..start();
+    }
+    if (!_ticker.isActive) _ticker.start();
+  }
+
+  double _progress() {
+    final next = widget.nextStart;
+    if (next == null) return 0;
+    final span = (next - widget.cue.start).inMilliseconds;
+    if (span <= 0) return 0;
+    final position = _anchorPosition + _watch.elapsed;
+    return ((position - widget.cue.start).inMilliseconds / span).clamp(
+      0.0,
+      1.0,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _resync();
+    return LinearProgressIndicator(
+      value: _progress(),
+      minHeight: 2,
+      backgroundColor: Colors.white.withValues(alpha: 0.12),
+      color: widget.color,
     );
   }
 }

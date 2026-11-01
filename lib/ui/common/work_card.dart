@@ -6,17 +6,14 @@ import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
-import '../translation/translated_text.dart';
 import '../../state/search_state.dart';
+import '../translation/translated_text.dart';
 import 'work_cover.dart';
 
-/// 作品卡片（卡片流 / masonry 布局）。
+/// 作品卡片（唯一布局：信息流卡片）。
 ///
-/// 关键设计：
-/// - 封面按真实比例完整显示（[WorkCover]），不裁切、小圆角；
-/// - 标题、作者、标签全部完整展示，**不做省略/截断**，卡片高度可变；
-/// - 标签以 pill 形式换行排列；DLSITE / 年龄 / 字幕 / CV 使用彩色徽章；
-/// - 封面叠 RJ 编号与发售日期。
+/// 自上而下：封面（真实比例/RJ/日期遮罩）→ 标题（完整不截断）→ 评级/销量 →
+/// 徽章（年龄/字幕）+ 全部标签（无 # 前缀）→ 社团与声优一行（社团在前、不加 CV 前缀）。
 class WorkCard extends StatelessWidget {
   const WorkCard({
     super.key,
@@ -76,20 +73,8 @@ class WorkCard extends StatelessWidget {
                 height: 1.25,
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              authorLine(work),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                height: 1.3,
-              ),
-            ),
-            if (work.tags.isNotEmpty || work.hasSubtitle || work.nsfw) ...[
-              const SizedBox(height: 6),
-              WorkMetaPills(work: work, maxCv: 2),
-            ],
             if (work.rating > 0 || work.dlCount > 0) ...[
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 [
                   if (work.rating > 0) '★ ${FormatUtils.rating(work.rating)}',
@@ -101,6 +86,14 @@ class WorkCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (work.tags.isNotEmpty || work.hasSubtitle || work.nsfw) ...[
+              const SizedBox(height: 6),
+              WorkMetaPills(work: work),
+            ],
+            if (work.displayCircle.isNotEmpty || work.vas.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              WorkRelationPills(work: work),
+            ],
           ],
         ),
       ),
@@ -108,7 +101,7 @@ class WorkCard extends StatelessWidget {
   }
 }
 
-/// 列表布局的作品行：封面固定宽度、高度随比例自适应，信息完整展示。
+/// 作品行（历史/下载等场景仍在使用的精简行；不含任何布局切换）。
 class WorkListRow extends StatelessWidget {
   const WorkListRow({
     super.key,
@@ -173,19 +166,40 @@ class WorkListRow extends StatelessWidget {
                           height: 1.3,
                         ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle ?? authorLine(work),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          height: 1.3,
+                      if (work.rating > 0 || work.dlCount > 0) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (work.rating > 0)
+                              '★ ${FormatUtils.rating(work.rating)}',
+                            if (work.dlCount > 0)
+                              '${FormatUtils.count(work.dlCount)} 销量',
+                          ].join('  ·  '),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
+                      ],
                       if (work.tags.isNotEmpty ||
                           work.hasSubtitle ||
                           work.nsfw) ...[
                         const SizedBox(height: 5),
-                        WorkMetaPills(work: work, maxCv: 1),
+                        WorkMetaPills(work: work),
+                      ],
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          subtitle!,
+                          softWrap: true,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            height: 1.3,
+                          ),
+                        ),
+                      ] else if (work.displayCircle.isNotEmpty ||
+                          work.vas.isNotEmpty) ...[
+                        const SizedBox(height: 5),
+                        WorkRelationPills(work: work),
                       ],
                       if (showProgress && progress != null) ...[
                         const SizedBox(height: 6),
@@ -215,27 +229,20 @@ class WorkListRow extends StatelessWidget {
   }
 }
 
-/// 作品元信息徽章 + 标签（全部展示，不截断）。
+/// 作品徽章 + 标签（全部展示，不截断；无 DLsite、无 CV 徽章、标签无 # 前缀）。
 class WorkMetaPills extends StatelessWidget {
-  const WorkMetaPills({super.key, required this.work, this.maxCv = 2});
+  const WorkMetaPills({super.key, required this.work, this.maxCv = 0});
 
   final Work work;
+
+  /// 兼容旧参数（CV 不再以徽章展示）。
   final int maxCv;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final source = work.sourceType?.toUpperCase();
     final badges = <Widget>[
-      if (source != null && source.isNotEmpty)
-        _Pill(
-          text: source == 'DLSITE' ? 'DLsite' : source,
-          background: const Color(0xFFF08A24)
-              .withValues(alpha: isDark ? 0.28 : 0.16),
-          foreground:
-              isDark ? const Color(0xFFFFB877) : const Color(0xFFA65100),
-        ),
       if (work.nsfw)
         _Pill(
           text: 'R18',
@@ -257,18 +264,10 @@ class WorkMetaPills extends StatelessWidget {
           background: theme.colorScheme.primaryContainer,
           foreground: theme.colorScheme.onPrimaryContainer,
         ),
-      for (final va in work.vas.take(maxCv))
-        _Pill(
-          text: 'CV ${va.name}',
-          background:
-              const Color(0xFF2E9E6B).withValues(alpha: isDark ? 0.26 : 0.14),
-          foreground:
-              isDark ? const Color(0xFF8EE6B8) : const Color(0xFF166B47),
-        ),
     ];
     final tags = work.tags
         .map((tag) => _Pill(
-              text: '#${tag.localizedName('zh')}',
+              text: tag.localizedName('zh'),
               background: Colors.transparent,
               foreground: theme.colorScheme.onSurfaceVariant,
               borderColor: theme.colorScheme.outlineVariant,
@@ -299,7 +298,7 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(6),
@@ -307,9 +306,11 @@ class _Pill extends StatelessWidget {
       ),
       child: Text(
         text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: 10.5,
-          height: 1.25,
+          fontSize: 11,
+          height: 1.18,
           color: foreground,
           fontWeight: FontWeight.w500,
         ),
@@ -318,15 +319,40 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// 作者行：有社团时只显示社团（CV 已由下方徽章/标签展示，不重复）。
-String authorLine(Work work) {
-  final circle = work.displayCircle;
-  if (circle.isNotEmpty) return circle;
-  final va = work.vaNames;
-  if (va.isEmpty) return '未知作者';
-  return 'CV: $va';
-}
+/// 社团 + 声优：彩色小标签样式（社团在前、声优名在后，不加「CV」前缀）。
+class WorkRelationPills extends StatelessWidget {
+  const WorkRelationPills({super.key, required this.work});
 
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final pills = <Widget>[];
+    final circle = work.displayCircle;
+    if (circle.isNotEmpty) {
+      pills.add(
+        _Pill(
+          text: circle,
+          background: theme.colorScheme.secondaryContainer,
+          foreground: theme.colorScheme.onSecondaryContainer,
+        ),
+      );
+    }
+    for (final va in work.vas) {
+      if (va.name.isEmpty) continue;
+      pills.add(
+        _Pill(
+          text: va.name,
+          background: theme.colorScheme.tertiaryContainer,
+          foreground: theme.colorScheme.onTertiaryContainer,
+        ),
+      );
+    }
+    if (pills.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 5, runSpacing: 5, children: pills);
+  }
+}
 /// 兼容旧代码：列表行别名。
 @Deprecated('请使用 WorkListRow')
 class WorkListTile extends StatelessWidget {
@@ -364,26 +390,6 @@ class WorkListTile extends StatelessWidget {
       showProgress: showProgress,
       progress: progress,
     );
-  }
-}
-
-/// 兼容旧代码：横向紧凑卡片（首页已改为卡片信息流）。
-@Deprecated('首页已改为卡片信息流，请使用 WorkCard')
-class WorkCompactCard extends StatelessWidget {
-  const WorkCompactCard({
-    super.key,
-    required this.work,
-    this.onTap,
-    this.width = 180,
-  });
-
-  final Work work;
-  final VoidCallback? onTap;
-  final double width;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(width: width, child: WorkCard(work: work, onTap: onTap));
   }
 }
 

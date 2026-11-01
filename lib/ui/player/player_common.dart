@@ -335,3 +335,60 @@ String lyricSourceLabel(LyricSource source) => switch (source) {
   LyricSource.local => '本地歌词',
   LyricSource.none => '无歌词',
 };
+
+/// 左侧贴边、高度铺满的封面条（迷你播放器用）。
+///
+/// 按封面真实宽高比决定宽度（限制在 [minWidth]~[maxWidth]），图片使用
+/// [BoxFit.cover] 裁切填满，不留白边。
+class PlayerCoverStrip extends StatelessWidget {
+  const PlayerCoverStrip({
+    super.key,
+    required this.height,
+    this.url,
+    this.minWidth = 44,
+    this.maxWidth = 112,
+    this.borderRadius = 0,
+  });
+
+  final String? url;
+  final double height;
+  final double minWidth;
+  final double maxWidth;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final imageUrl = url;
+    final cachedRatio = imageUrl == null || imageUrl.isEmpty
+        ? 0.0
+        : WorkCover.cachedAspect(imageUrl);
+    final ratio = cachedRatio > 0 ? cachedRatio.clamp(0.25, 4.0) : (4 / 3);
+    final width = (height * ratio).clamp(minWidth, maxWidth).toDouble();
+    final placeholder = Container(
+      color: theme.colorScheme.surfaceContainerHighest,
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.music_note_rounded,
+        size: height * 0.42,
+        color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
+    );
+    return SizedBox(
+      width: width,
+      height: height,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: imageUrl == null || imageUrl.isEmpty
+            ? placeholder
+            : CachedNetworkImage(
+                imageUrl: imageUrl,
+                fit: BoxFit.cover,
+                fadeInDuration: const Duration(milliseconds: 160),
+                placeholder: (_, __) => placeholder,
+                errorWidget: (_, __, ___) => placeholder,
+              ),
+      ),
+    );
+  }
+}

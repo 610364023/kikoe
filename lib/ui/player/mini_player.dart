@@ -6,12 +6,15 @@ import 'package:provider/provider.dart';
 import '../../state/playback/playback_controller.dart';
 import '../navigation/app_routes.dart';
 import 'player_common.dart';
+import 'queue_sheet.dart';
 
-/// 全局迷你播放器：有当前曲目时显示封面 / 曲名 / 歌词行 / 播放控制。
+/// 全局迷你播放器：左侧贴边封面 + 曲名/歌词行 + 播放键 + 播放列表键。
 ///
-/// 点击进入全屏播放页；无播放内容时不占空间（由 AppShell 底部固定）。
+/// 交互：点击打开播放页；上滑打开播放页；左右滑动切换上一首/下一首。
 class MiniPlayer extends StatelessWidget {
   const MiniPlayer({super.key});
+
+  static const double _coverHeight = 62;
 
   @override
   Widget build(BuildContext context) {
@@ -31,87 +34,115 @@ class MiniPlayer extends StatelessWidget {
     final subtitle = (lyricLine != null && lyricLine.trim().isNotEmpty)
         ? lyricLine.trim()
         : track.subtitle;
-    final busy = controller.isLoading || controller.isBuffering;
 
     return GestureDetector(
+      key: const Key('mini-player'),
       behavior: HitTestBehavior.opaque,
+      onTap: () => unawaited(AppRoutes.openPlayer(context)),
+      onHorizontalDragEnd: (details) {
+        final velocity = details.primaryVelocity ?? 0;
+        if (velocity < -260) {
+          unawaited(controller.next());
+        } else if (velocity > 260) {
+          unawaited(controller.previous());
+        }
+      },
       onVerticalDragEnd: (details) {
         final velocity = details.primaryVelocity ?? 0;
-        if (velocity < -150) {
-          unawaited(AppRoutes.openPlayer(context));
-        }
+        if (velocity < -220) unawaited(AppRoutes.openPlayer(context));
       },
       child: Material(
         color: theme.colorScheme.surfaceContainer,
-        child: InkWell(
-          onTap: () => unawaited(AppRoutes.openPlayer(context)),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LinearProgressIndicator(
-                value: ratio,
-                minHeight: 2,
-                backgroundColor: theme.colorScheme.surfaceContainerHighest,
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
-                child: Row(
-                  children: [
-                    PlayerCoverThumb(
-                      url: trackCoverUrl(context, track),
-                      size: 44,
-                      borderRadius: 10,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            track.trackTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LinearProgressIndicator(
+              value: ratio,
+              minHeight: 2,
+              backgroundColor: theme.colorScheme.surfaceContainerHighest,
+            ),
+            SizedBox(
+              height: _coverHeight,
+              child: Row(
+                children: [
+                  PlayerCoverStrip(
+                    url: trackCoverUrl(context, track),
+                    height: _coverHeight,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          track.trackTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            subtitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: controller.isPlaying ? '暂停' : '播放',
-                      onPressed: () => unawaited(controller.togglePlay()),
-                      icon: busy
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              controller.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                            ),
-                    ),
-                    IconButton(
-                      tooltip: '下一首',
-                      onPressed: () => unawaited(controller.next()),
-                      icon: const Icon(Icons.skip_next_rounded),
-                    ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    key: const Key('mini-play-pause'),
+                    tooltip: controller.isPlaying ? '暂停' : '播放',
+                    onPressed: () => unawaited(controller.togglePlay()),
+                    icon: _MiniPlayIcon(controller: controller),
+                  ),
+                  IconButton(
+                    key: const Key('mini-queue'),
+                    tooltip: '播放列表',
+                    onPressed: () => unawaited(showQueueSheet(context)),
+                    icon: const Icon(Icons.queue_music_rounded),
+                  ),
+                  const SizedBox(width: 2),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _MiniPlayIcon extends StatelessWidget {
+  const _MiniPlayIcon({required this.controller});
+
+  final PlaybackController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = controller.isLoading || controller.isBuffering;
+    return SizedBox(
+      width: 28,
+      height: 28,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          if (busy)
+            const SizedBox(
+              width: 26,
+              height: 26,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          Icon(
+            controller.isPlaying
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded,
+            size: 26,
+          ),
+        ],
       ),
     );
   }

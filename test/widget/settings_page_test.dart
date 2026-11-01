@@ -44,6 +44,13 @@ void main() {
     expect(find.text('未登录 · 匿名浏览'), findsOneWidget);
     expect(find.text('外观'), findsOneWidget);
 
+    // 第四轮：详情页标题默认语言开关。
+    await tester.scrollUntilVisible(find.text('详情页标题默认显示原文'), 300);
+    expect(find.text('详情页标题默认显示原文'), findsOneWidget);
+    await tester.tap(find.text('详情页标题默认显示原文'));
+    await tester.pump();
+    await flushTimers(tester);
+    expect(harness.settings.detailTitleShowOriginal, isFalse);
     await tester.scrollUntilVisible(find.text('播放'), 250);
     expect(find.text('播放'), findsWidgets);
     await tester.scrollUntilVisible(find.text('歌词'), 250);
@@ -52,6 +59,7 @@ void main() {
     await tester.scrollUntilVisible(find.text('翻译'), 300);
     expect(find.text('翻译'), findsOneWidget);
     expect(find.textContaining('AI 翻译'), findsWidgets);
+
   });
 
   testWidgets('主题模式切换立即生效并持久化到设置', (tester) async {

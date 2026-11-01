@@ -1,18 +1,15 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../downloads/downloads_page.dart';
 import '../home/home_page.dart';
 import '../library/collection_page.dart';
 import '../player/mini_player.dart';
-import '../search/search_page.dart';
 import '../settings/settings_page.dart';
 
-/// 应用主框架：5 个标签页 + 全局迷你播放器。
+/// 应用主框架：3 个标签页（首页 / 资料库 / 设置）+ 顶部常驻搜索框 + 迷你播放器。
 ///
 /// 详情 / 搜索 / 收藏子页等页面都压在**内部 Navigator** 上，因此
-/// 底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
+/// 顶部搜索框、底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
 /// 播放页由 [AppRoutes.openPlayer] 推到根 Navigator（全屏无导航栏）。
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
@@ -27,9 +24,7 @@ class _AppShellState extends State<AppShell> {
 
   static const List<Widget> _pages = [
     HomePage(),
-    SearchPage(),
     CollectionPage(),
-    DownloadsPage(),
     SettingsPage(),
   ];
 
@@ -110,19 +105,9 @@ class _AppShellState extends State<AppShell> {
                 label: '首页',
               ),
               NavigationDestination(
-                icon: Icon(Icons.search_outlined),
-                selectedIcon: Icon(Icons.search_rounded),
-                label: '搜索',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.favorite_outline_rounded),
-                selectedIcon: Icon(Icons.favorite_rounded),
-                label: '收藏',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.download_outlined),
-                selectedIcon: Icon(Icons.download_rounded),
-                label: '下载',
+                icon: Icon(Icons.video_library_outlined),
+                selectedIcon: Icon(Icons.video_library_rounded),
+                label: '资料库',
               ),
               NavigationDestination(
                 icon: Icon(Icons.settings_outlined),
@@ -136,12 +121,11 @@ class _AppShellState extends State<AppShell> {
     );
   }
 }
-
 /// 标签页容器（内部 Navigator 的根页面），保持各标签页状态。
 class _TabsView extends StatelessWidget {
   const _TabsView({required this.index, required this.pages});
 
-  final ValueListenable<int> index;
+  final ValueNotifier<int> index;
   final List<Widget> pages;
 
   @override
@@ -155,4 +139,3 @@ class _TabsView extends StatelessWidget {
     );
   }
 }
-

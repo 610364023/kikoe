@@ -345,7 +345,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           _SettingsSection(
             title: '翻译',
-            subtitle: 'AI 翻译作品标题 / 文件名 / 台本 / 歌词（DeepSeek）',
+            subtitle: 'AI 翻译标题 / 文件名 / 台本 / 歌词（DeepSeek 或 Bing 免费）',
             children: [TranslationSettingsSection()],
           ),
           _buildStorageSection(context),
@@ -508,6 +508,12 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: const Text('首页只展示全年龄作品'),
           value: settings.hideNsfwInHome,
           onChanged: (value) => settings.hideNsfwInHome = value,
+        ),        SwitchListTile(
+          secondary: const Icon(Icons.translate_rounded),
+          title: const Text('详情页标题默认显示原文'),
+          subtitle: const Text('关闭时默认显示译文；单击详情页标题可临时切换语言'),
+          value: settings.detailTitleShowOriginal,
+          onChanged: (value) => settings.detailTitleShowOriginal = value,
         ),
       ],
     );
@@ -984,3 +990,4 @@ class _ColorChoice extends StatelessWidget {
     );
   }
 }
+

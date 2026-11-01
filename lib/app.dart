@@ -62,6 +62,8 @@ class _KikoeAppState extends State<KikoeApp> {
     _asr.initialize();
     _translation = TranslationController();
     _translation.initialize();
+    _asr.lyricsTranslationWarmer =
+        (lines) async => _translation.translateLyricLines(lines);
     _playback = createPlaybackController(
       _services,
       mediaResolver: _mediaResolver,
@@ -157,6 +159,7 @@ class _MaterialAppRoot extends StatelessWidget {
     );
   }
 }
+
 
 
 

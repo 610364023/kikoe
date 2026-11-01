@@ -13,8 +13,25 @@ class AppRoutes {
         builder: (_) => WorkDetailPage(work: work),
       );
 
-  static Route<void> player() => MaterialPageRoute(
-        builder: (_) => const PlayerPage(),
+  /// 播放页：自底部上滑进入（退出时页面内可下滑关闭）。
+  static Route<void> player() => PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 320),
+        reverseTransitionDuration: const Duration(milliseconds: 260),
+        pageBuilder: (_, __, ___) => const PlayerPage(),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 1),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          );
+        },
       );
 
   static Route<void> serverSetup({bool firstRun = false}) => MaterialPageRoute(

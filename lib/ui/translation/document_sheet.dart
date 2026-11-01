@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/translation/translation_controller.dart';
+import '../../services/translation/translation_language_detector.dart';
 import '../../services/translation/translation_models.dart';
 import '../common/states.dart';
 import 'translation_scope.dart';
@@ -19,8 +20,11 @@ import 'translation_scope.dart';
 /// ```
 ///
 /// - [loadText] 在打开后异步读取原文（读取失败时展示错误，不抛错）；
-/// - [autoTranslate] 为 true 时自动分块翻译（每块约 3000 字符），逐块渲染进度；
-/// - 未配置翻译服务、翻译失败或模型拒答时逐块回退原文，并给出提示；
+/// - [autoTranslate] 为 true 时自动翻译；
+/// - **整段一次请求**（不再分块）；超过 [DocumentTranslationSheet.maxSourceChars]
+///   （默认 30000 字符）时截断并提示；
+/// - 本地检测到文本已是目标语言时**不请求**，提示「已是简体中文，无需翻译」；
+/// - 未配置渠道、翻译失败或模型拒答时回退原文，并给出提示；
 /// - 支持「翻译 / 重新翻译」「显示原文 / 显示译文」「复制」。
 Future<void> showDocumentTranslationSheet(
   BuildContext context, {
@@ -43,14 +47,14 @@ Future<void> showDocumentTranslationSheet(
   );
 }
 
-/// 台本翻译全屏 Sheet 内容。
+/// 台本翻译全屏 Sheet 内容（整段翻译）。
 class DocumentTranslationSheet extends StatefulWidget {
   const DocumentTranslationSheet({
     super.key,
     required this.title,
     required this.loadText,
     this.autoTranslate = true,
-    this.chunkSize = 3000,
+    this.maxSourceChars = defaultMaxSourceChars,
   });
 
   /// 标题（例如「台本译文」）。
@@ -62,54 +66,19 @@ class DocumentTranslationSheet extends StatefulWidget {
   /// 打开后是否自动开始翻译。
   final bool autoTranslate;
 
-  /// 分块大小（字符数），约 3000 便于逐块展示进度与降低超时概率。
-  final int chunkSize;
+  /// 单次翻译的原文长度上限（字符），超过则截断并提示。
+  final int maxSourceChars;
 
-  /// 按行聚合把长文切成约 [chunkSize] 字符的块（不会切断代理对）。
-  ///
-  /// `chunks.join('')` 与输入文本完全一致，保证翻译与复制不丢字符。
-  static List<String> splitChunks(String text, {int chunkSize = 3000}) {
-    if (text.isEmpty) return <String>[];
-    final size = chunkSize <= 0 ? 3000 : chunkSize;
-    final chunks = <String>[];
-    final buffer = StringBuffer();
-    final lines = text.split('\n');
-    for (var index = 0; index < lines.length; index++) {
-      // 换行作为「前一行的后缀」拼回，保证 chunks.join('') == text。
-      var piece = index == 0 ? lines[index] : '\n${lines[index]}';
-      if (piece.length > size) {
-        // 极端超长行：硬切，避免切断 UTF-16 代理对。
-        if (buffer.isNotEmpty) {
-          chunks.add(buffer.toString());
-          buffer.clear();
-        }
-        while (piece.length > size) {
-          final cut = _safeCut(piece, size);
-          chunks.add(piece.substring(0, cut));
-          piece = piece.substring(cut);
-        }
-        if (piece.isNotEmpty) buffer.write(piece);
-        continue;
-      }
-      if (buffer.length + piece.length > size && buffer.isNotEmpty) {
-        chunks.add(buffer.toString());
-        buffer.clear();
-      }
-      buffer.write(piece);
-    }
-    if (buffer.isNotEmpty) chunks.add(buffer.toString());
-    if (chunks.isEmpty) chunks.add(text);
-    return chunks;
-  }
+  /// 默认最大原文长度：30000 字符（整段一次请求，避免超长请求失败）。
+  static const int defaultMaxSourceChars = 30000;
 
-  static int _safeCut(String value, int index) {
-    if (index <= 0) return 1;
-    if (index >= value.length) return value.length;
-    final unit = value.codeUnitAt(index - 1);
-    if (unit >= 0xD800 && unit <= 0xDBFF) {
-      return index + 1 <= value.length ? index + 1 : value.length;
-    }
-    return index;
+  /// 安全截断：不切断 UTF-16 代理对。
+  static String truncateSafely(String text, int limit) {
+    if (limit <= 0 || text.length <= limit) return text;
+    var cut = limit;
+    final unit = text.codeUnitAt(cut - 1);
+    if (unit >= 0xD800 && unit <= 0xDBFF && cut < text.length) cut += 1;
+    return text.substring(0, cut);
   }
 
   @override
@@ -119,21 +88,25 @@ class DocumentTranslationSheet extends StatefulWidget {
 
 class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
   String? _original;
+  String? _translated;
   String? _loadError;
-  List<String> _chunks = <String>[];
-  List<String?> _translations = <String?>[];
+  String? _notice;
+  String _sourceTail = '';
+  bool _truncated = false;
   bool _translating = false;
   bool _started = false;
   bool _failed = false;
   bool _showOriginal = false;
-  int _completed = 0;
-  String? _notice;
 
   @override
   void initState() {
     super.initState();
     unawaited(_load());
   }
+
+  int get _limit => widget.maxSourceChars <= 0
+      ? DocumentTranslationSheet.defaultMaxSourceChars
+      : widget.maxSourceChars;
 
   // ---------------------------------------------------------------------------
   // 数据加载与翻译
@@ -144,15 +117,20 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
       final text = await widget.loadText();
       if (!mounted) return;
       final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-      final chunks = DocumentTranslationSheet.splitChunks(
-        normalized,
-        chunkSize: widget.chunkSize,
-      );
+      final truncated = normalized.length > _limit;
       setState(() {
         _original = normalized;
-        _chunks = chunks;
-        _translations = List<String?>.filled(chunks.length, null);
+        _truncated = truncated;
+        _sourceTail = truncated
+            ? normalized.substring(
+                DocumentTranslationSheet.truncateSafely(
+                  normalized,
+                  _limit,
+                ).length,
+              )
+            : '';
         _loadError = null;
+        _notice = truncated ? '文本超过 $_limit 字符，仅翻译前 $_limit 字符' : null;
       });
       if (widget.autoTranslate) await _startTranslate();
     } catch (error) {
@@ -161,8 +139,12 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     }
   }
 
+  /// 实际参与翻译的原文（超长时截断）。
+  String get _sourceForTranslate =>
+      DocumentTranslationSheet.truncateSafely(_original ?? '', _limit);
+
   Future<void> _startTranslate() async {
-    if (_translating || _chunks.isEmpty) return;
+    if (_translating) return;
     final controller = maybeTranslationController(context, listen: false);
     if (controller == null) {
       setState(() => _notice = '翻译服务尚未初始化，仅显示原文');
@@ -178,56 +160,80 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
       setState(() => _notice = '「台本正文」场景翻译已关闭，仅显示原文');
       return;
     }
-    if (!controller.configured) {
-      setState(() => _notice = '尚未配置 API Key，仅显示原文（可在「设置 → 翻译」中配置）');
+    if (!controller.isSceneAvailable(TranslationScene.document)) {
+      setState(
+        () => _notice =
+            '「台本正文」当前渠道不可用（DeepSeek 未配置 API Key），'
+            '可在「设置 → 翻译」中切换为 Bing 免费渠道',
+      );
+      return;
+    }
+    final target = controller.targetLanguage;
+    final source = _sourceForTranslate;
+    if (source.trim().isEmpty) {
+      setState(() => _notice = '文本内容为空');
+      return;
+    }
+    // 已经是目标语言：不请求，SnackBar 提示。
+    if (TranslationLanguageDetector.isTargetLanguage(source, target)) {
+      setState(() {
+        _notice = target.alreadyTargetMessage;
+        _failed = false;
+      });
+      showSnack(context, target.alreadyTargetMessage);
       return;
     }
     setState(() {
       _translating = true;
       _started = true;
       _failed = false;
-      _completed = 0;
-      _notice = null;
+      _notice = _truncated ? '文本超过 $_limit 字符，仅翻译前 $_limit 字符' : null;
     });
-    for (var index = 0; index < _chunks.length; index++) {
-      if (!mounted) return;
-      String? translated;
-      try {
-        translated = await controller.translate(
-          _chunks[index],
-          TranslationScene.document,
-        );
-      } catch (_) {
-        translated = null;
-      }
-      if (!mounted) return;
-      setState(() {
-        _translations = List<String?>.from(_translations);
-        _translations[index] = translated;
-        _completed = index + 1;
-        if (translated == null) _failed = true;
-      });
+    String? translated;
+    try {
+      translated = await controller.translate(
+        source,
+        TranslationScene.document,
+        forceRefresh: true,
+      );
+    } catch (_) {
+      translated = null;
     }
     if (!mounted) return;
+    final failed = translated == null || translated.trim().isEmpty;
     setState(() {
       _translating = false;
-      _showOriginal = false;
+      _translated = failed ? null : translated;
+      _failed = failed;
+      _showOriginal = failed;
+      if (failed) {
+        _notice = '翻译失败或模型拒答，已显示原文';
+      } else if (_truncated) {
+        _notice = '文本超过 $_limit 字符，仅翻译前 $_limit 字符';
+      } else {
+        _notice = null;
+      }
     });
+  }
+
+  /// 当前「译文」视图的完整文本（超长时附上未翻译的尾部）。
+  String _translatedFullText() {
+    final translated = _translated;
+    if (translated == null || translated.trim().isEmpty) {
+      return _original ?? '';
+    }
+    if (!_truncated) return translated;
+    return '$translated\n\n'
+        '——（以下内容超过 $_limit 字符，未翻译）——\n\n'
+        '$_sourceTail';
   }
 
   /// 当前正在展示的完整文本（用于复制）。
   String _currentText() {
-    if (_showOriginal || !_started) return _original ?? '';
-    final buffer = StringBuffer();
-    for (var index = 0; index < _chunks.length; index++) {
-      final translated = index < _translations.length
-          ? _translations[index]
-          : null;
-      final value = translated ?? _chunks[index];
-      buffer.write(value);
-      if (!value.endsWith('\n')) buffer.write('\n');
+    if (!_started || _showOriginal || _translated == null) {
+      return _original ?? '';
     }
-    return buffer.toString();
+    return _translatedFullText();
   }
 
   Future<void> _copy() async {
@@ -252,33 +258,23 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final controller = maybeTranslationController(context);
-    final hasTranslation = _translations.any(
-      (value) => value != null && value.trim().isNotEmpty,
-    );
-    final total = _chunks.length;
+    final hasTranslation = _translated != null;
     return SafeArea(
       top: false,
       child: Column(
         children: [
           _buildHeader(context, controller),
-          if (_translating)
-            LinearProgressIndicator(
-              value: total == 0 ? null : _completed / total,
-              minHeight: 3,
-            ),
+          if (_translating) const LinearProgressIndicator(minHeight: 3),
           if (_notice != null)
             _buildBanner(
               context,
               _notice!,
-              icon: Icons.info_outline_rounded,
-              color: theme.colorScheme.primary,
-            ),
-          if (_failed)
-            _buildBanner(
-              context,
-              '部分内容翻译失败，已回退显示原文',
-              icon: Icons.warning_amber_rounded,
-              color: theme.colorScheme.error,
+              icon: _failed
+                  ? Icons.warning_amber_rounded
+                  : Icons.info_outline_rounded,
+              color: _failed
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.primary,
             ),
           const Divider(height: 1),
           Expanded(child: _buildContent(context)),
@@ -293,16 +289,17 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final language = controller?.targetLanguage ?? TranslationLanguage.zhCN;
+    final provider =
+        controller?.providerFor(TranslationScene.document) ??
+        TranslationProvider.deepseek;
+    final length = _original?.length ?? 0;
     final subtitle = _loadError != null
         ? '读取失败'
         : _original == null
         ? '正在读取…'
         : _translating
-        ? '正在翻译 $_completed/${_chunks.length} 块…'
-        : _started && _translations.any((value) => value != null)
-        ? '已翻译 ${_translations.where((value) => value != null).length}'
-              '/${_chunks.length} 块 · ${language.label}'
-        : '共 ${_chunks.length} 块 · 目标语言 ${language.label}';
+        ? '正在翻译…（整段一次请求）'
+        : '共 $length 字符 · ${language.label} · ${provider.label}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
       child: Row(
@@ -433,28 +430,13 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
         ),
       );
     }
+    final showOriginal = !_started || _showOriginal || _translated == null;
+    final display = showOriginal ? original : _translatedFullText();
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.75);
     return SelectionArea(
-      child: ListView.builder(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        itemCount: _chunks.length,
-        itemBuilder: (context, index) {
-          final translated = index < _translations.length
-              ? _translations[index]
-              : null;
-          final showOriginal = _showOriginal || !_started;
-          final text = showOriginal
-              ? _chunks[index]
-              : (translated ?? _chunks[index]);
-          final pending = !showOriginal && translated == null && _translating;
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: Opacity(
-              opacity: pending ? 0.55 : 1,
-              child: Text(text, style: bodyStyle),
-            ),
-          );
-        },
+        child: Text(display, style: bodyStyle),
       ),
     );
   }
@@ -467,7 +449,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
         children: [
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: translating || _chunks.isEmpty
+              onPressed: translating || _original == null
                   ? null
                   : () => unawaited(_startTranslate()),
               icon: translating
@@ -494,7 +476,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
           const SizedBox(width: 8),
           Expanded(
             child: OutlinedButton.icon(
-              onPressed: _original == null
+              onPressed: _original == null || !hasTranslation
                   ? null
                   : () => setState(() => _showOriginal = !_showOriginal),
               icon: Icon(

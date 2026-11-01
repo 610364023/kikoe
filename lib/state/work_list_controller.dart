@@ -63,11 +63,18 @@ class WorkListController extends ChangeNotifier {
   WorkListController({
     required KikoeruApi api,
     required WorkQuery query,
+    this.fetcher,
   })  : _api = api,
         _query = query;
 
   final KikoeruApi _api;
+
+  /// 自定义分页加载器（如推荐流）；为空时走普通作品/搜索接口。
+  final Future<WorkPage> Function(WorkQuery query, int page)? fetcher;
+
   WorkQuery _query;
+
+  int _lastPageCount = 0;
 
   final List<Work> _works = [];
   Pagination _pagination = Pagination.empty;
@@ -92,6 +99,9 @@ class WorkListController extends ChangeNotifier {
   String? get error => _error;
 
   bool get hasMore {
+    if (fetcher != null) {
+      return _lastPageCount > 0 && _lastPageCount >= _query.pageSize;
+    }
     if (_pagination.totalCount <= 0) return false;
     if (_pagination.pageSize <= 0) return false;
     return _works.length < _pagination.totalCount || _pagination.hasMore;
@@ -183,6 +193,12 @@ class WorkListController extends ChangeNotifier {
 
   Future<WorkPage> _fetch(int page) async {
     final q = _query;
+    final customFetcher = fetcher;
+    if (customFetcher != null) {
+      final pageResult = await customFetcher(q, page);
+      _lastPageCount = pageResult.works.length;
+      return _filtered(pageResult, page);
+    }
     WorkPage result;
     if (q.hasKeyword) {
       result = await _api.searchWorks(
@@ -325,5 +341,6 @@ class HomeFeedState extends ChangeNotifier {
     super.dispose();
   }
 }
+
 
 

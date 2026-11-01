@@ -38,8 +38,8 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   Work? _work;
   List<PlayableTrack>? _tracks;
 
-  /// 台本/文本文档节点（.txt/.md 等），用于「查看/翻译文档」入口。
-  List<TrackNode> _scripts = const <TrackNode>[];
+  /// 本轮加载到的原始文件树（曲目列表按目录树展示用）。
+  List<TrackNode> _nodes = const <TrackNode>[];
 
   /// 作品图片节点（复用同一份文件树，避免图片轨道重复请求）。
   List<TrackNode> _images = const <TrackNode>[];
@@ -96,16 +96,14 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
       if (!mounted || token != _loadToken) return;
       final work = results[0] as Work;
       final nodes = (results[1] as List).cast<TrackNode>();
-      // 用同一份文件树生成可播放曲目（去重多版本）、台本文档与图片节点。
+      // 用同一份文件树生成可播放曲目（去重多版本）与图片节点。
       final tracks = TrackTreeParser.dedupeVersions(
         TrackTreeParser.parse(work, nodes),
         preferLossless: preferLossless,
       );
-      final scripts = <TrackNode>[];
       final images = <TrackNode>[];
       void visit(List<TrackNode> children) {
         for (final node in children) {
-          if (node.isScriptFile) scripts.add(node);
           if (node.isImage) images.add(node);
           if (node.children.isNotEmpty) visit(node.children);
         }
@@ -115,7 +113,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
       setState(() {
         _work = work;
         _tracks = tracks;
-        _scripts = scripts;
+        _nodes = nodes;
         _images = images;
         _loading = false;
         _error = null;
@@ -219,17 +217,16 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
               collapse: _collapse,
               onReload: () => _load(showLoading: false),
             ),
+            SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
             SliverToBoxAdapter(
-              child: WorkDetailHeader(
+              child: WorkDetailInfoSection(
                 work: work,
+                tracks: tracks,
                 showLanguageEditions: showEditions,
                 onEditionTap: _openEdition,
               ),
             ),
-            SliverToBoxAdapter(
-              child: WorkDetailInfoSection(work: work, tracks: tracks),
-            ),
-            TrackListSection(work: work, tracks: tracks, scripts: _scripts),
+            TrackListSection(work: work, tracks: tracks, nodes: _nodes),
             SliverToBoxAdapter(
               child: WorkImageRail(
                 key: ValueKey<String>('${work.id}-${_images.length}'),

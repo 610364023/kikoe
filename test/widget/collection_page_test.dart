@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show Tab, TextField;
+import 'package:flutter/material.dart' show Tab, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
 
@@ -23,6 +23,10 @@ void main() {
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester);
 
+    // 第四轮：资料库标题 + 下载管理二级入口 + 无布局切换。
+    expect(find.text('资料库'), findsWidgets);
+    expect(find.byTooltip('下载管理'), findsWidgets);
+    expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(find.text('收藏'), findsWidgets);
     expect(find.widgetWithText(Tab, '歌单'), findsOneWidget);
     expect(find.widgetWithText(Tab, '历史'), findsOneWidget);

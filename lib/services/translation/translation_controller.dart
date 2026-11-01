@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'translation_bing_client.dart';
 import 'translation_cache.dart';
 import 'translation_client.dart';
+import 'translation_language_detector.dart';
 import 'translation_models.dart';
 import 'translation_settings.dart';
 
@@ -11,8 +13,9 @@ import 'translation_settings.dart';
 ///
 /// 职责：
 /// - 持有翻译设置（[TranslationSettings]）、本地缓存（[TranslationCache]）与
-///   DeepSeek 客户端（[TranslationClient]）；
-/// - 对 UI 暴露稳定 API：标题 / 文件名 / 台本 / 歌词四类场景的翻译与缓存；
+///   各渠道客户端（DeepSeek / Bing 免费）；
+/// - 每个场景（标题 / 文件名 / 台本 / 歌词）独立配置「启用开关 + 使用渠道」；
+/// - 翻译前本地检测「已是目标语言」→ 直接返回 null（不发起请求）；
 /// - 所有失败（未配置、网络异常、模型拒答）统一返回 `null` / 原文，绝不抛错；
 /// - 通过 [ChangeNotifier] 通知设置变化，供设置页与 `AutoTranslatedText` 重建。
 ///
@@ -27,22 +30,27 @@ class TranslationController extends ChangeNotifier {
   TranslationController({
     TranslationSettings? settings,
     TranslationCache? cache,
-    TranslationApi? api,
+    TranslationApi? deepseekApi,
+    TranslationApi? bingApi,
   }) : _settings = settings,
        _cache = cache,
-       _apiOverride = api,
+       _deepseekApiOverride = deepseekApi,
+       _bingApiOverride = bingApi,
        _ownsSettings = settings == null,
        _ownsCache = cache == null;
 
   TranslationSettings? _settings;
   TranslationCache? _cache;
-  final TranslationApi? _apiOverride;
+  final TranslationApi? _deepseekApiOverride;
+  final TranslationApi? _bingApiOverride;
 
   bool _ownsSettings;
   final bool _ownsCache;
 
-  TranslationClient? _cachedClient;
-  String? _clientSignature;
+  TranslationClient? _cachedDeepseekClient;
+  String? _deepseekClientSignature;
+  BingTranslationClient? _cachedBingClient;
+  String? _bingClientSignature;
 
   String? _apiKey;
 
@@ -70,26 +78,48 @@ class TranslationController extends ChangeNotifier {
   /// 总开关。
   bool get enabled => _s.enabled;
 
-  /// 是否已配置 API Key（翻译能力是否可用）。
+  /// DeepSeek API Key 是否已配置（Bing 免费渠道不需要 Key）。
   bool get configured => (_apiKey?.trim().isNotEmpty ?? false);
 
-  /// 是否具备实际翻译能力（已初始化 + 已启用 + 已配置 Key）。
-  bool get canTranslate => _ready && enabled && configured;
+  /// 是否至少有一个启用场景具备可用的翻译渠道。
+  bool get hasAvailableChannel {
+    if (!_ready || !enabled) return false;
+    for (final scene in TranslationScene.values) {
+      if (isSceneAvailable(scene)) return true;
+    }
+    return false;
+  }
+
+  /// 是否具备实际翻译能力（已初始化 + 已启用 + 至少一个场景渠道可用）。
+  bool get canTranslate => _ready && enabled && hasAvailableChannel;
 
   /// 目标语言。
   TranslationLanguage get targetLanguage => _s.targetLanguage;
 
-  /// 思考等级（映射 `reasoning_effort`）。
+  /// 思考等级（映射 `reasoning_effort`，仅 DeepSeek 渠道使用）。
   TranslationThinking get thinking => _s.thinking;
 
-  /// 服务 Base URL。
+  /// DeepSeek 服务 Base URL（Bing 使用内置地址）。
   String get baseUrl => _s.baseUrl;
 
-  /// 模型名。
+  /// DeepSeek 模型名。
   String get model => _s.model;
 
   /// 场景开关。
   bool isSceneEnabled(TranslationScene scene) => _s.isSceneEnabled(scene);
+
+  /// 场景使用的翻译渠道。
+  TranslationProvider providerFor(TranslationScene scene) =>
+      _s.providerFor(scene);
+
+  /// 场景当前是否可翻译：总开关开启、场景开启，且渠道可用
+  /// （Bing 恒定可用；DeepSeek 需要已配置 API Key）。
+  bool isSceneAvailable(TranslationScene scene) {
+    if (!_ready || !enabled || !isSceneEnabled(scene)) return false;
+    final provider = providerFor(scene);
+    if (!provider.requiresApiKey) return true;
+    return configured;
+  }
 
   /// 缓存条数（设置页展示）。
   int get cacheCount => _cache?.count ?? 0;
@@ -105,7 +135,7 @@ class TranslationController extends ChangeNotifier {
     return '${key.substring(0, 4)}••••${key.substring(key.length - 4)}';
   }
 
-  /// 最近一次「测试连接」结果文案。
+  /// 最近一次「测试连接」结果文案（可能多行，覆盖 DeepSeek 与 Bing）。
   String? get testMessage => _testMessage;
 
   /// 最近一次「测试连接」是否成功。
@@ -178,7 +208,8 @@ class TranslationController extends ChangeNotifier {
 
   /// 翻译单段文本。
   ///
-  /// 返回 null 表示不可用（未启用 / 未配置 / 失败 / 拒答），调用方应显示原文。
+  /// 返回 null 表示不需要 / 不可用（已是目标语言、未启用、渠道未配置、
+  /// 网络失败、模型拒答），调用方应显示原文。
   Future<String?> translate(
     String text,
     TranslationScene scene, {
@@ -187,7 +218,9 @@ class TranslationController extends ChangeNotifier {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return null;
     await initialize();
-    if (_disposed || !enabled || !isSceneEnabled(scene) || !configured) {
+    if (_disposed || !isSceneAvailable(scene)) return null;
+    // 本地检测：已经是目标语言则跳过网络请求。
+    if (TranslationLanguageDetector.isTargetLanguage(trimmed, targetLanguage)) {
       return null;
     }
     final key = _cacheKey(scene, trimmed);
@@ -212,10 +245,12 @@ class TranslationController extends ChangeNotifier {
     TranslationScene scene,
   ) async {
     try {
-      final translated = await _clientApi().translateText(text, scene: scene);
+      final translated = await _clientForScene(
+        scene,
+      ).translateText(text, scene: scene);
       if (_disposed) return null;
       final cleaned = translated?.trim() ?? '';
-      if (cleaned.isEmpty) return null;
+      if (cleaned.isEmpty || cleaned == text) return null;
       _cache?.put(key, cleaned);
       _notify();
       return cleaned;
@@ -229,20 +264,23 @@ class TranslationController extends ChangeNotifier {
     final result = List<String>.from(lines);
     if (lines.isEmpty) return result;
     await initialize();
-    if (_disposed ||
-        !enabled ||
-        !isSceneEnabled(TranslationScene.lyrics) ||
-        !configured) {
+    if (_disposed || !isSceneAvailable(TranslationScene.lyrics)) {
       return result;
     }
     final indices = <int>[];
     final texts = <String>[];
     for (var i = 0; i < lines.length; i++) {
       final trimmed = lines[i].trim();
-      if (trimmed.isNotEmpty) {
-        indices.add(i);
-        texts.add(trimmed);
+      if (trimmed.isEmpty) continue;
+      // 已经是目标语言的行直接保留原文，不进入请求。
+      if (TranslationLanguageDetector.isTargetLanguage(
+        trimmed,
+        targetLanguage,
+      )) {
+        continue;
       }
+      indices.add(i);
+      texts.add(trimmed);
     }
     if (texts.isEmpty) return result;
 
@@ -261,7 +299,9 @@ class TranslationController extends ChangeNotifier {
     }
     if (pendingTexts.isNotEmpty) {
       try {
-        final translated = await _clientApi().translateLines(pendingTexts);
+        final translated = await _clientForScene(
+          TranslationScene.lyrics,
+        ).translateLines(pendingTexts);
         for (var j = 0; j < pendingTexts.length; j++) {
           final raw = j < translated.length ? translated[j].trim() : '';
           final value = raw.isEmpty ? pendingTexts[j] : raw;
@@ -288,35 +328,61 @@ class TranslationController extends ChangeNotifier {
     return result;
   }
 
-  /// 测试连通性（`GET /models`），结果写入 [testMessage] / [testOk]。
+  /// 供 ASR 生成歌词后预热译文缓存。
+  ///
+  /// 与 [translateLines] 等价（lyrics 场景渠道），调用方无需 await 即可后台
+  /// 预热：`unawaited(controller.translateLyricLines(lines));`
+  Future<List<String>> translateLyricLines(List<String> lines) =>
+      translateLines(lines);
+
+  /// 测试连接：DeepSeek（若已配置 Key）与 Bing 免费通道都会各自探测一次。
+  ///
+  /// 返回是否所有「已配置 / 可测」渠道都成功；详细结果见 [testMessage]。
   Future<bool> testConnection() async {
     await initialize();
     if (_disposed) return false;
-    if (!configured) {
-      _testing = false;
-      _testOk = false;
-      _testMessage = '尚未配置 API Key';
-      _notify();
-      return false;
-    }
     if (_testing) return _testOk;
     _testing = true;
     _testMessage = null;
     _notify();
-    final stopwatch = Stopwatch()..start();
-    var ok = false;
-    try {
-      ok = await _clientApi().ping();
-    } catch (_) {
-      ok = false;
+    final messages = <String>[];
+    var ok = true;
+    if (configured) {
+      final watch = Stopwatch()..start();
+      var deepseekOk = false;
+      try {
+        deepseekOk = await _deepseekClient().ping();
+      } catch (_) {
+        deepseekOk = false;
+      }
+      watch.stop();
+      messages.add(
+        deepseekOk
+            ? 'DeepSeek 连接成功 · ${watch.elapsedMilliseconds} ms'
+            : 'DeepSeek 连接失败（检查 Key / 模型 / 网络）',
+      );
+      if (!deepseekOk) ok = false;
+    } else {
+      messages.add('DeepSeek 未配置 API Key');
     }
-    stopwatch.stop();
+    final bingWatch = Stopwatch()..start();
+    var bingOk = false;
+    try {
+      bingOk = await _bingClient().ping();
+    } catch (_) {
+      bingOk = false;
+    }
+    bingWatch.stop();
+    messages.add(
+      bingOk
+          ? 'Bing 免费通道正常 · ${bingWatch.elapsedMilliseconds} ms'
+          : 'Bing 免费通道连接失败（检查网络）',
+    );
+    if (!bingOk) ok = false;
     if (_disposed) return ok;
     _testing = false;
     _testOk = ok;
-    _testMessage = ok
-        ? '连接成功 · ${stopwatch.elapsedMilliseconds} ms · 模型 $model'
-        : '连接失败，请检查 Base URL、模型与 API Key';
+    _testMessage = messages.join('\n');
     _notify();
     return ok;
   }
@@ -343,8 +409,15 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
+  /// 设置场景渠道（DeepSeek / Bing 免费）。
+  void setSceneProvider(TranslationScene scene, TranslationProvider provider) {
+    _s.setSceneProvider(scene, provider);
+    _notify();
+  }
+
   void setTargetLanguage(TranslationLanguage value) {
     _s.targetLanguage = value;
+    _invalidateClient();
     _notify();
   }
 
@@ -366,7 +439,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 保存 API Key（写入系统安全存储）。
+  /// 保存 DeepSeek API Key（写入系统安全存储）。
   Future<void> setApiKey(String value) async {
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
@@ -379,7 +452,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 清除 API Key。
+  /// 清除 DeepSeek API Key。
   Future<void> clearApiKey() async {
     await _s.clearApiKey();
     _apiKey = null;
@@ -400,13 +473,22 @@ class TranslationController extends ChangeNotifier {
     return created;
   }
 
-  TranslationApi _clientApi() {
-    final override = _apiOverride;
+  TranslationApi _clientForScene(TranslationScene scene) {
+    if (providerFor(scene) == TranslationProvider.bing) {
+      return _bingClient();
+    }
+    return _deepseekClient();
+  }
+
+  TranslationApi _deepseekClient() {
+    final override = _deepseekApiOverride;
     if (override != null) return override;
     final signature =
         '$baseUrl|${_apiKey ?? ''}|$model|${thinking.apiValue}|${targetLanguage.code}';
-    final existing = _cachedClient;
-    if (existing != null && _clientSignature == signature) return existing;
+    final existing = _cachedDeepseekClient;
+    if (existing != null && _deepseekClientSignature == signature) {
+      return existing;
+    }
     existing?.dispose();
     final created = TranslationClient(
       baseUrl: baseUrl,
@@ -415,13 +497,27 @@ class TranslationController extends ChangeNotifier {
       thinking: thinking,
       targetLanguage: targetLanguage,
     );
-    _cachedClient = created;
-    _clientSignature = signature;
+    _cachedDeepseekClient = created;
+    _deepseekClientSignature = signature;
+    return created;
+  }
+
+  TranslationApi _bingClient() {
+    final override = _bingApiOverride;
+    if (override != null) return override;
+    final signature = targetLanguage.code;
+    final existing = _cachedBingClient;
+    if (existing != null && _bingClientSignature == signature) return existing;
+    existing?.dispose();
+    final created = BingTranslationClient(targetLanguage: targetLanguage);
+    _cachedBingClient = created;
+    _bingClientSignature = signature;
     return created;
   }
 
   void _invalidateClient() {
-    _clientSignature = null;
+    _deepseekClientSignature = null;
+    _bingClientSignature = null;
   }
 
   String _cacheKey(TranslationScene scene, String text) =>
@@ -441,8 +537,10 @@ class TranslationController extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    _cachedClient?.dispose();
-    _cachedClient = null;
+    _cachedDeepseekClient?.dispose();
+    _cachedDeepseekClient = null;
+    _cachedBingClient?.dispose();
+    _cachedBingClient = null;
     final settings = _settings;
     if (settings != null) unawaited(settings.flush());
     final cache = _cache;

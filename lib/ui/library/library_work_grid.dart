@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
-import '../../core/constants.dart';
 import '../../data/models/work.dart';
-import '../../state/app_settings.dart';
 import '../common/work_grid.dart';
 
-/// 带长按回调的响应式作品集合（收藏 / 歌单使用）。
+/// 带长按回调的作品集合（收藏 / 歌单使用）。
 ///
-/// 复用公共 [WorkGrid]（卡片流 / 列表两种布局 + 长按），
-/// 布局跟随全局设置 [AppSettings.workLayout]。
+/// 复用公共 [WorkGrid] 的卡片流（masonry）布局，不再提供列表布局切换。
 class LibraryWorkGrid extends StatelessWidget {
   const LibraryWorkGrid({
     super.key,
@@ -30,12 +26,8 @@ class LibraryWorkGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.select<AppSettings, WorkLayout>(
-      (settings) => settings.workLayout,
-    );
     return WorkGrid(
       works: works,
-      layout: layout,
       padding: padding,
       onTapWork: onTapWork,
       onLongPressWork: onLongPressWork,

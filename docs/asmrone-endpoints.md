@@ -414,7 +414,7 @@ node.mediaDownloadUrl      # 下载
 # 2) 兜底：自己拼（hash = "workId/fileId"）
 $base/api/media/stream/{hash}?token={token}
 $base/api/media/download/{hash}?token={token}
-# 例：https://api.asmr.one/api/media/stream/1707990/1965687?token=eyJ...
+# 例：https://api.asmr.one/api/media/stream/1707990/1965687?token=<JWT>
 ```
 
 官方前端实现（`app.c5f7e7ac.js` 中 `c221` 模块）[客户端源码验证]：
@@ -792,3 +792,4 @@ https://github.com/fireinrain/asmr-downloader (master) / spider/spider.go
 # 上游历史项目（仅血统参考）
 https://github.com/nortonandrews/kikoeru / src/server/{routes.js,filesystem/utils.js}
 ```
+

@@ -100,7 +100,7 @@
     "email": null,
     "recommenderUuid": "441f15dc-a061-4ab3-a5cb-541bf5a75535"
   },
-  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJodHRwczovL2FzbXIub25lIiwi..."
+  "token": "<JWT>"
 }
 ```
 
@@ -2188,6 +2188,7 @@ USER_AGENT=User-Agent:Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.
 | 版本 | `GET /api/version` | 需 token |
 | 健康检查 | `GET /api/health` | 纯文本 `OK` |
 | 扫描（额外） | `POST /api/work/scan/{id}` | Number178 |
+
 
 
 

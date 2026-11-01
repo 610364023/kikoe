@@ -67,6 +67,7 @@ class FakeKikoeruApi extends KikoeruApi {
   String issuedToken = 'fake-token';
 
   final List<WorkListCall> workCalls = [];
+  int fetchRecommendationsCalls = 0;
   final List<String> searchKeywords = [];
   final List<int> workDetailCalls = [];
   final List<int> trackCalls = [];
@@ -176,6 +177,19 @@ class FakeKikoeruApi extends KikoeruApi {
     await _maybeDelay();
     _maybeFail();
     return _pageFor(page, pageSize, keyword: keyword);
+  }
+
+  @override
+  Future<WorkPage> fetchRecommendations({
+    required String recommenderUuid,
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String keyword = '',
+  }) async {
+    fetchRecommendationsCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    return _pageFor(page, pageSize, keyword: keyword.isEmpty ? null : keyword);
   }
 
   @override

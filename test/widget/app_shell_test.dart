@@ -1,12 +1,14 @@
-import 'package:flutter/material.dart' show AppBar, Icons, NavigationBar;
+import 'package:flutter/material.dart' show Key, NavigationBar, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/player/mini_player.dart';
 import 'package:kikoe/ui/shell/app_shell.dart';
+import 'package:kikoe/ui/work/work_detail_page.dart';
 
 import '../helpers/fake_downloads_state.dart';
 import '../helpers/fake_tag_catalog.dart';
 import '../helpers/settle.dart';
 import '../helpers/test_app.dart';
+import '../helpers/test_data.dart';
 
 void main() {
   late TestHarness harness;
@@ -37,78 +39,67 @@ void main() {
         matching: find.text(label),
       );
 
-  testWidgets('底部导航常驻：五个标签与首页默认内容', (tester) async {
+  testWidgets('底部导航三个标签；搜索框仅在首页 AppBar；无顶部常驻搜索栏', (tester) async {
     await pumpShell(tester);
 
     expect(find.byType(NavigationBar), findsOneWidget);
-    for (final label in ['首页', '搜索', '收藏', '下载', '设置']) {
+    for (final label in ['首页', '资料库', '设置']) {
       expect(navLabel(label), findsOneWidget, reason: '缺少导航标签 $label');
     }
-    // 默认在首页。
-    expect(find.text('Kikoe'), findsOneWidget);
+    // 第四轮：搜索入口只在首页 AppBar，不再有 AppShell 顶部搜索栏。
+    expect(find.byKey(const ValueKey('shell-search-entry')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
+    expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
     expect(find.text('最新'), findsOneWidget);
     expect(find.text('热门'), findsOneWidget);
-    expect(find.text('高分'), findsOneWidget);
+    expect(find.text('推荐'), findsOneWidget);
     // 无播放内容时迷你播放器不显示内容。
     expect(find.byType(MiniPlayer), findsOneWidget);
-    expect(find.text('Track1 第1轨'), findsNothing);
+    expect(find.byKey(const Key('mini-player')), findsNothing);
   });
 
-  testWidgets('切换标签时底部导航与迷你播放器保持常驻', (tester) async {
+  testWidgets('切换标签时底部导航与迷你播放器保持常驻；非首页无搜索框', (tester) async {
     await pumpShell(tester);
     harness.playback.seedPlayingTrack();
     await tester.pump();
     await pumpFrames(tester, count: 4);
-
-    // 迷你播放器出现。
     expect(find.text('Track1 第1轨'), findsOneWidget);
 
-    // 切到设置页。
+    await tester.tap(navLabel('资料库'));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 80);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Track1 第1轨'), findsOneWidget, reason: '迷你播放器应常驻');
+    expect(find.byKey(const ValueKey('home-search-field')), findsNothing);
+
     await tester.tap(navLabel('设置'));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 80);
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('账号与服务器'), findsOneWidget);
-    expect(find.text('Track1 第1轨'), findsOneWidget, reason: '迷你播放器应常驻');
-
-    // 切到下载页。
-    await tester.tap(navLabel('下载'));
-    await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 80);
-    expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Track1 第1轨'), findsOneWidget);
-
-    // 切到搜索页（FakeTagCatalog，避免真实文件 IO）。
-    await tester.tap(navLabel('搜索'));
-    await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 80);
-    expect(find.text('RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-field')), findsNothing);
   });
 
   testWidgets('再次点击当前标签会回到该标签根页面', (tester) async {
     await pumpShell(tester);
+    final work = TestData.work(0);
 
-    // 首页 → 推入搜索页（内部 Navigator）。
-    await tester.tap(find.descendant(
-      of: find.byType(AppBar),
-      matching: find.byIcon(Icons.search_rounded),
-    ));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // 首页 → 点卡片进入详情（内部 Navigator push）。
+    await tester.tap(find.byKey(ValueKey('work-card-${work.id}')));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 80);
-    expect(find.text('RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
-    expect(find.text('Kikoe'), findsNothing);
+    expect(find.byType(WorkDetailPage), findsOneWidget);
 
-    // 再次点击「首页」标签（当前标签）→ 内部 Navigator 回到根（首页）。
+    // 再次点击「首页」标签（当前标签）→ 回到首页信息流。
     await tester.tap(navLabel('首页'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 80);
-    expect(find.text('Kikoe'), findsOneWidget);
-    expect(find.text('RJ号 / 关键词 / 标签 / 声优'), findsNothing);
+    expect(find.byType(WorkDetailPage), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
+    expect(find.text('最新'), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 }

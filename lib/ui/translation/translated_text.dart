@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../services/translation/translation_controller.dart';
+import '../../services/translation/translation_language_detector.dart';
 import '../../services/translation/translation_models.dart';
 import 'translation_scope.dart';
 
@@ -127,17 +128,28 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
     });
   }
 
+  /// 未指定 [AutoTranslatedText.maxLines] 时使用可见溢出：长标题完整换行、
+  /// 不加省略号（Flutter 在 overflow=ellipsis 且 maxLines=null 时仍可能
+  /// 在宽度不足时画省略号）。指定了 maxLines 时保留调用方的溢出策略。
+  TextOverflow get _effectiveOverflow =>
+      widget.maxLines == null ? TextOverflow.visible : widget.overflow;
+
   @override
   Widget build(BuildContext context) {
     final controller = maybeTranslationController(context);
 
     final text = widget.text;
+    // 已经是目标语言的文本不翻译（本地检测，不发起请求），直接显示原文。
+    final alreadyTarget =
+        controller != null &&
+        TranslationLanguageDetector.isTargetLanguage(
+          text,
+          controller.targetLanguage,
+        );
     final active =
         controller != null &&
-        controller.ready &&
-        controller.enabled &&
-        controller.configured &&
-        controller.isSceneEnabled(widget.scene) &&
+        !alreadyTarget &&
+        controller.isSceneAvailable(widget.scene) &&
         text.trim().isNotEmpty;
 
     String? translated;
@@ -161,7 +173,8 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
         style: widget.style,
         textAlign: widget.textAlign,
         maxLines: widget.maxLines,
-        overflow: widget.overflow,
+        softWrap: true,
+        overflow: _effectiveOverflow,
       );
     }
     if (!widget.showOriginal) {
@@ -170,7 +183,8 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
         style: widget.style,
         textAlign: widget.textAlign,
         maxLines: widget.maxLines,
-        overflow: widget.overflow,
+        softWrap: true,
+        overflow: _effectiveOverflow,
       );
     }
 
@@ -195,7 +209,8 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
           style: originalStyle,
           textAlign: widget.textAlign,
           maxLines: widget.maxLines,
-          overflow: widget.overflow,
+          softWrap: true,
+          overflow: _effectiveOverflow,
         ),
         const SizedBox(height: 2),
         Text(
@@ -203,9 +218,13 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
           style: widget.style,
           textAlign: widget.textAlign,
           maxLines: widget.maxLines,
-          overflow: widget.overflow,
+          softWrap: true,
+          overflow: _effectiveOverflow,
         ),
       ],
     );
   }
 }
+
+
+

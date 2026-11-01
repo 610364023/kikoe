@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../app_services.dart';
 import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
-import '../../state/app_settings.dart';
 import '../../state/work_list_controller.dart';
 import '../common/states.dart';
 import '../common/work_grid.dart';
@@ -96,19 +95,8 @@ class _CategoryListPageState extends State<CategoryListPage> {
 
   @override
   Widget build(BuildContext context) {
-    final layout = context.select<AppSettings, WorkLayout>(
-      (settings) => settings.workLayout,
-    );
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          const Padding(
-            padding: EdgeInsets.only(right: AppSpacing.sm),
-            child: WorkLayoutToggle(),
-          ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.title)),
       body: ListenableBuilder(
         listenable: _controller,
         builder: (context, _) {
@@ -119,7 +107,7 @@ class _CategoryListPageState extends State<CategoryListPage> {
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
                 SliverToBoxAdapter(child: _buildFilterBar(context)),
-                ..._buildContent(context, layout),
+                ..._buildContent(context),
               ],
             ),
           );
@@ -195,10 +183,10 @@ class _CategoryListPageState extends State<CategoryListPage> {
     );
   }
 
-  List<Widget> _buildContent(BuildContext context, WorkLayout layout) {
+  List<Widget> _buildContent(BuildContext context) {
     final works = _controller.works;
     if (works.isEmpty && _controller.isLoading) {
-      return [_CategoryGridSkeleton(layout: layout)];
+      return const [_CategoryGridSkeleton()];
     }
     if (works.isEmpty && _controller.error != null) {
       return [
@@ -232,7 +220,6 @@ class _CategoryListPageState extends State<CategoryListPage> {
         loadingMore: _controller.isLoadingMore,
         hasMore: _controller.hasMore,
         onLoadMore: _controller.loadMore,
-        layout: layout,
       ),
       if (works.isNotEmpty && !_controller.hasMore)
         SliverToBoxAdapter(
@@ -252,70 +239,15 @@ class _CategoryListPageState extends State<CategoryListPage> {
   }
 }
 
-/// 分类页首屏骨架（随卡片流 / 列表布局变化）。
+/// 分类页首屏骨架：masonry 双列卡片占位（封面 4:3）。
 class _CategoryGridSkeleton extends StatelessWidget {
-  const _CategoryGridSkeleton({required this.layout});
-
-  final WorkLayout layout;
+  const _CategoryGridSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final base = scheme.surfaceContainerHighest.withValues(alpha: 0.55);
-    if (layout == WorkLayout.list) {
-      return SliverList(
-        delegate: SliverChildBuilderDelegate(
-          (context, index) => Container(
-            height: 104,
-            margin: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.pagePadding,
-              vertical: AppSpacing.xs,
-            ),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 104,
-                  child: AspectRatio(
-                    aspectRatio: 4 / 3,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: base,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _skeletonBar(base, 12),
-                      const SizedBox(height: 8),
-                      _skeletonBar(base, 12, widthFactor: 0.7),
-                      const SizedBox(height: 10),
-                      _skeletonBar(base, 10, widthFactor: 0.45),
-                      const SizedBox(height: 8),
-                      _skeletonBar(base, 10, widthFactor: 0.6),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          childCount: 6,
-        ),
-      );
-    }
-
-    // 卡片流骨架：双列卡片占位（封面 4:3）。
+    final base = Theme.of(
+      context,
+    ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
     return SliverToBoxAdapter(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, AppSpacing.lg),
@@ -340,20 +272,6 @@ class _CategoryGridSkeleton extends StatelessWidget {
             child: _CategoryCardSkeleton(color: base),
           ),
       ],
-    );
-  }
-
-  Widget _skeletonBar(Color color, double height, {double widthFactor = 1}) {
-    return FractionallySizedBox(
-      alignment: Alignment.centerLeft,
-      widthFactor: widthFactor,
-      child: Container(
-        height: height,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(4),
-        ),
-      ),
     );
   }
 }

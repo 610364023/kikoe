@@ -24,7 +24,7 @@ class _FakeApi implements TranslationApi {
   }) async {
     textCalls++;
     seenTexts.add(text);
-    return textResult;
+    return textResult ?? text;
   }
 
   @override
@@ -53,6 +53,7 @@ TranslationSettings _settings({
   TranslationThinking thinking = TranslationThinking.off,
   String? model,
   Map<TranslationScene, bool>? scenes,
+  Map<TranslationScene, TranslationProvider>? sceneProviders,
 }) => TranslationSettings.memory(
   enabled: enabled,
   apiKey: apiKey,
@@ -60,17 +61,21 @@ TranslationSettings _settings({
   thinking: thinking,
   model: model,
   scenes: scenes,
+  sceneProviders: sceneProviders,
 );
 
 Future<TranslationController> _build({
   TranslationSettings? settings,
   TranslationCache? cache,
-  TranslationApi? api,
+  TranslationApi? deepseekApi,
+  TranslationApi? bingApi,
 }) async {
   final controller = TranslationController(
     settings: settings ?? _settings(),
     cache: cache ?? TranslationCache.memory(),
-    api: api ?? _FakeApi(),
+    deepseekApi: deepseekApi ?? _FakeApi(),
+    // 默认也给一个 fake Bing，避免测试意外走真实网络。
+    bingApi: bingApi ?? _FakeApi(),
   );
   await controller.initialize();
   return controller;
@@ -78,7 +83,7 @@ Future<TranslationController> _build({
 
 void main() {
   group('初始化', () {
-    test('加载后 ready / configured / 默认值正确', () async {
+    test('加载后 ready / 默认值与渠道正确', () async {
       final controller = await _build();
       expect(controller.ready, isTrue);
       expect(controller.configured, isTrue);
@@ -89,15 +94,25 @@ void main() {
       expect(controller.model, TranslationSettings.defaultModel);
       for (final scene in TranslationScene.values) {
         expect(controller.isSceneEnabled(scene), isTrue);
+        // 默认渠道为 DeepSeek。
+        expect(controller.providerFor(scene), TranslationProvider.deepseek);
       }
       expect(controller.maskedApiKey, 'sk-t••••-key');
       controller.dispose();
     });
 
-    test('没有 API Key 时 configured=false', () async {
-      final controller = await _build(settings: _settings(apiKey: null));
+    test('没有 API Key 时 DeepSeek 不可用，但 Bing 场景仍可用', () async {
+      final controller = await _build(
+        settings: _settings(
+          apiKey: null,
+          sceneProviders: {TranslationScene.lyrics: TranslationProvider.bing},
+        ),
+      );
       expect(controller.configured, isFalse);
-      expect(controller.canTranslate, isFalse);
+      expect(controller.isSceneAvailable(TranslationScene.title), isFalse);
+      expect(controller.isSceneAvailable(TranslationScene.lyrics), isTrue);
+      expect(controller.hasAvailableChannel, isTrue);
+      expect(controller.canTranslate, isTrue);
       controller.dispose();
     });
 
@@ -113,7 +128,7 @@ void main() {
   group('translate 单段', () {
     test('成功翻译并写入缓存，第二次命中缓存不再请求', () async {
       final api = _FakeApi()..textResult = '掏耳朵';
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
 
       expect(await controller.translate('耳かき', TranslationScene.title), '掏耳朵');
       expect(api.textCalls, 1);
@@ -125,9 +140,36 @@ void main() {
       controller.dispose();
     });
 
+    test('已是目标语言时跳过请求并返回 null', () async {
+      final api = _FakeApi();
+      final controller = await _build(deepseekApi: api);
+      // 中文目标 + 已是中文文本。
+      expect(
+        await controller.translate('这是已经写好的中文台本', TranslationScene.document),
+        isNull,
+      );
+      expect(api.textCalls, 0);
+      expect(controller.cacheCount, 0);
+      controller.dispose();
+    });
+
+    test('目标英文时日文不会被认为已是英文', () async {
+      final api = _FakeApi()..textResult = 'Hello';
+      final controller = await _build(
+        settings: _settings(language: TranslationLanguage.en),
+        deepseekApi: api,
+      );
+      expect(
+        await controller.translate('こんにちは', TranslationScene.title),
+        'Hello',
+      );
+      expect(api.textCalls, 1);
+      controller.dispose();
+    });
+
     test('forceRefresh 强制重新请求', () async {
       final api = _FakeApi()..textResult = '掏耳朵';
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       await controller.translate('耳かき', TranslationScene.title);
       await controller.translate(
         '耳かき',
@@ -138,9 +180,9 @@ void main() {
       controller.dispose();
     });
 
-    test('空文本 / 未启用 / 场景关闭 / 未配置 Key 均返回 null 且不请求', () async {
+    test('空文本 / 未启用 / 场景关闭 / DeepSeek 未配置 Key 均返回 null 且不请求', () async {
       final api = _FakeApi();
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
 
       expect(await controller.translate('   ', TranslationScene.title), isNull);
 
@@ -152,7 +194,7 @@ void main() {
       controller.setSceneEnabled(TranslationScene.title, true);
 
       final unconfigured = await _build(
-        api: api,
+        deepseekApi: api,
         settings: _settings(apiKey: null),
       );
       expect(
@@ -166,19 +208,19 @@ void main() {
 
     test('模型拒答（返回 null）时回退 null 且不写缓存', () async {
       final api = _FakeApi()..textResult = null;
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       expect(
-        await controller.translate('如何制作危险物品', TranslationScene.document),
+        await controller.translate('危険物の作り方', TranslationScene.document),
         isNull,
       );
-      expect(controller.cached('如何制作危险物品', TranslationScene.document), isNull);
+      expect(controller.cached('危険物の作り方', TranslationScene.document), isNull);
       expect(controller.cacheCount, 0);
       controller.dispose();
     });
 
     test('同一文本并发翻译只发一次请求', () async {
       final api = _FakeApi()..textResult = '掏耳朵';
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       final results = await Future.wait([
         controller.translate('耳かき', TranslationScene.title),
         controller.translate('耳かき', TranslationScene.title),
@@ -190,7 +232,7 @@ void main() {
 
     test('切换目标语言后缓存 key 不同', () async {
       final api = _FakeApi()..textResult = '掏耳朵';
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       await controller.translate('耳かき', TranslationScene.title);
       expect(controller.cached('耳かき', TranslationScene.title), '掏耳朵');
 
@@ -200,10 +242,65 @@ void main() {
     });
   });
 
-  group('translateLines 批量', () {
+  group('场景渠道路由', () {
+    test('场景切到 Bing 后使用 Bing 客户端，DeepSeek 不请求', () async {
+      final deepseek = _FakeApi()..textResult = 'DeepSeek译文';
+      final bing = _FakeApi()..textResult = 'Bing译文';
+      final controller = await _build(
+        deepseekApi: deepseek,
+        bingApi: bing,
+        settings: _settings(
+          sceneProviders: {TranslationScene.title: TranslationProvider.bing},
+        ),
+      );
+      expect(
+        controller.providerFor(TranslationScene.title),
+        TranslationProvider.bing,
+      );
+      expect(
+        await controller.translate('耳かき', TranslationScene.title),
+        'Bing译文',
+      );
+      expect(bing.textCalls, 1);
+      expect(deepseek.textCalls, 0);
+      controller.dispose();
+    });
+
+    test('setSceneProvider 切换后生效并可持久化到设置', () async {
+      final settings = _settings();
+      final deepseek = _FakeApi()..textResult = 'DS';
+      final bing = _FakeApi()..textResult = 'Bing';
+      final controller = await _build(
+        settings: settings,
+        deepseekApi: deepseek,
+        bingApi: bing,
+      );
+      controller.setSceneProvider(
+        TranslationScene.fileName,
+        TranslationProvider.bing,
+      );
+      expect(
+        controller.providerFor(TranslationScene.fileName),
+        TranslationProvider.bing,
+      );
+      expect(
+        settings.providerFor(TranslationScene.fileName),
+        TranslationProvider.bing,
+      );
+      expect(
+        await controller.translate('トラック01.mp3', TranslationScene.fileName),
+        'Bing',
+      );
+      expect(bing.textCalls, 1);
+      expect(deepseek.textCalls, 0);
+      controller.dispose();
+    });
+  });
+
+  group('translateLines 批量（lyrics 渠道）', () {
     test('批量翻译、跳过空行并缓存', () async {
       final api = _FakeApi()..linesResult = ['掏耳朵', '陪睡'];
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
 
       final result = await controller.translateLines(['耳かき', '添い寝', '', '  ']);
       expect(result, ['掏耳朵', '陪睡', '', '  ']);
@@ -213,9 +310,19 @@ void main() {
       controller.dispose();
     });
 
+    test('已经是目标语言的行不参与请求', () async {
+      final api = _FakeApi()..linesResult = ['訳文'];
+      final controller = await _build(deepseekApi: api);
+      final result = await controller.translateLines(['这是中文行', 'こんにちは']);
+      expect(result[0], '这是中文行');
+      expect(result[1], '訳文');
+      expect(api.seenLineBatches.single, ['こんにちは']);
+      controller.dispose();
+    });
+
     test('第二次请求命中缓存', () async {
       final api = _FakeApi()..linesResult = ['掏耳朵', '陪睡'];
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       await controller.translateLines(['耳かき', '添い寝']);
       await controller.translateLines(['耳かき', '添い寝']);
       expect(api.lineCalls, 1);
@@ -224,7 +331,7 @@ void main() {
 
     test('失败项回退原文且不缓存回退值', () async {
       final api = _FakeApi()..linesResult = ['耳かき', '添い寝'];
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       final result = await controller.translateLines(['耳かき', '添い寝']);
       expect(result, ['耳かき', '添い寝']);
       expect(controller.cached('耳かき', TranslationScene.lyrics), isNull);
@@ -234,7 +341,7 @@ void main() {
     test('场景关闭时直接返回原文', () async {
       final api = _FakeApi()..linesResult = ['X'];
       final controller = await _build(
-        api: api,
+        deepseekApi: api,
         settings: _settings(scenes: {TranslationScene.lyrics: false}),
       );
       final result = await controller.translateLines(['耳かき']);
@@ -242,36 +349,70 @@ void main() {
       expect(api.lineCalls, 0);
       controller.dispose();
     });
+
+    test('lyrics 场景切到 Bing 时使用 Bing 批量接口', () async {
+      final deepseek = _FakeApi();
+      final bing = _FakeApi()..linesResult = ['Bing译文'];
+      final controller = await _build(
+        deepseekApi: deepseek,
+        bingApi: bing,
+        settings: _settings(
+          sceneProviders: {TranslationScene.lyrics: TranslationProvider.bing},
+        ),
+      );
+      final result = await controller.translateLines(['こんにちは']);
+      expect(result, ['Bing译文']);
+      expect(bing.lineCalls, 1);
+      expect(deepseek.lineCalls, 0);
+      controller.dispose();
+    });
+
+    test('translateLyricLines 与 translateLines 等价（ASR 预热用）', () async {
+      final api = _FakeApi()..linesResult = ['掏耳朵', '陪睡'];
+      final controller = await _build(deepseekApi: api);
+      final result = await controller.translateLyricLines(['耳かき', '添い寝']);
+      expect(result, ['掏耳朵', '陪睡']);
+      expect(controller.cached('耳かき', TranslationScene.lyrics), '掏耳朵');
+      controller.dispose();
+    });
   });
 
-  group('测试连接', () {
-    test('成功时返回 true 并写入 testMessage', () async {
-      final api = _FakeApi()..pingResult = true;
-      final controller = await _build(api: api);
+  group('测试连接（双渠道）', () {
+    test('DeepSeek 与 Bing 都成功时返回 true，消息包含两行', () async {
+      final deepseek = _FakeApi()..pingResult = true;
+      final bing = _FakeApi()..pingResult = true;
+      final controller = await _build(deepseekApi: deepseek, bingApi: bing);
       expect(await controller.testConnection(), isTrue);
       expect(controller.testOk, isTrue);
-      expect(controller.testMessage, contains('连接成功'));
-      expect(api.pingCalls, 1);
+      expect(controller.testMessage, contains('DeepSeek 连接成功'));
+      expect(controller.testMessage, contains('Bing 免费通道正常'));
+      expect(deepseek.pingCalls, 1);
+      expect(bing.pingCalls, 1);
       controller.dispose();
     });
 
-    test('失败时返回 false 并写入提示', () async {
-      final api = _FakeApi()..pingResult = false;
-      final controller = await _build(api: api);
+    test('任一渠道失败时返回 false', () async {
+      final deepseek = _FakeApi()..pingResult = false;
+      final bing = _FakeApi()..pingResult = true;
+      final controller = await _build(deepseekApi: deepseek, bingApi: bing);
       expect(await controller.testConnection(), isFalse);
-      expect(controller.testOk, isFalse);
-      expect(controller.testMessage, contains('连接失败'));
+      expect(controller.testMessage, contains('DeepSeek 连接失败'));
+      expect(controller.testMessage, contains('Bing 免费通道正常'));
       controller.dispose();
     });
 
-    test('未配置 Key 时直接返回 false', () async {
-      final api = _FakeApi();
+    test('未配置 Key 时只测 Bing，仍可返回 true', () async {
+      final deepseek = _FakeApi();
+      final bing = _FakeApi()..pingResult = true;
       final controller = await _build(
-        api: api,
         settings: _settings(apiKey: null),
+        deepseekApi: deepseek,
+        bingApi: bing,
       );
-      expect(await controller.testConnection(), isFalse);
-      expect(api.pingCalls, 0);
+      expect(await controller.testConnection(), isTrue);
+      expect(controller.testMessage, contains('DeepSeek 未配置 API Key'));
+      expect(deepseek.pingCalls, 0);
+      expect(bing.pingCalls, 1);
       controller.dispose();
     });
   });
@@ -287,6 +428,15 @@ void main() {
 
       controller.setSceneEnabled(TranslationScene.lyrics, false);
       expect(controller.isSceneEnabled(TranslationScene.lyrics), isFalse);
+
+      controller.setSceneProvider(
+        TranslationScene.lyrics,
+        TranslationProvider.bing,
+      );
+      expect(
+        controller.providerFor(TranslationScene.lyrics),
+        TranslationProvider.bing,
+      );
 
       controller.setTargetLanguage(TranslationLanguage.zhTW);
       expect(controller.targetLanguage, TranslationLanguage.zhTW);
@@ -311,7 +461,7 @@ void main() {
 
     test('clearCache 清空缓存', () async {
       final api = _FakeApi()..textResult = '掏耳朵';
-      final controller = await _build(api: api);
+      final controller = await _build(deepseekApi: api);
       await controller.translate('耳かき', TranslationScene.title);
       expect(controller.cacheCount, 1);
       await controller.clearCache();

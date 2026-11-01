@@ -81,17 +81,62 @@ enum TranslationThinking {
   }
 }
 
+/// 翻译渠道：每个场景可独立选择。
+enum TranslationProvider {
+  /// DeepSeek：需要 API Key，质量更好，可调思考等级。
+  deepseek(
+    'deepseek',
+    'DeepSeek',
+    '需要 API Key，质量更好，可调节思考等级',
+    requiresApiKey: true,
+  ),
+
+  /// Bing 免费通道：微软 Edge 翻译接口，无需 Key。
+  bing('bing', 'Bing 免费', '微软 Edge 免费通道，无需 Key，速度快', requiresApiKey: false);
+
+  const TranslationProvider(
+    this.value,
+    this.label,
+    this.description, {
+    required this.requiresApiKey,
+  });
+
+  /// 持久化使用的稳定字符串。
+  final String value;
+  final String label;
+  final String description;
+
+  /// 是否必须配置 API Key（Bing 免费通道不需要）。
+  final bool requiresApiKey;
+
+  static TranslationProvider fromValue(String? raw) {
+    final value = (raw ?? '').trim().toLowerCase();
+    for (final provider in TranslationProvider.values) {
+      if (provider.value == value || provider.name == value) return provider;
+    }
+    return TranslationProvider.deepseek;
+  }
+}
+
 /// 目标语言。
 enum TranslationLanguage {
-  zhCN('zh-CN', '简体中文', 'Simplified Chinese'),
-  zhTW('zh-TW', '繁體中文', 'Traditional Chinese'),
-  en('en', 'English', 'English'),
-  ja('ja', '日本語', 'Japanese');
+  zhCN('zh-CN', 'zh-Hans', '简体中文', 'Simplified Chinese'),
+  zhTW('zh-TW', 'zh-Hant', '繁體中文', 'Traditional Chinese'),
+  en('en', 'en', 'English', 'English'),
+  ja('ja', 'ja', '日本語', 'Japanese');
 
-  const TranslationLanguage(this.code, this.label, this.englishName);
+  const TranslationLanguage(
+    this.code,
+    this.bingCode,
+    this.label,
+    this.englishName,
+  );
 
-  /// BCP-47 语言代码（持久化 / 缓存 key 使用）。
+  /// BCP-47 语言代码（持久化 / 缓存 key / DeepSeek 提示词使用）。
   final String code;
+
+  /// Bing 翻译接口使用的语言码（zh-Hans / zh-Hant / en / ja）。
+  final String bingCode;
 
   /// 中文展示名。
   final String label;
@@ -101,6 +146,9 @@ enum TranslationLanguage {
 
   /// 提示词中用于描述目标语言。
   String get promptName => '$label（$englishName）';
+
+  /// 「已是目标语言」提示文案，例如 `已是简体中文，无需翻译`。
+  String get alreadyTargetMessage => '已是$label，无需翻译';
 
   static TranslationLanguage fromCode(String? raw) {
     final value = (raw ?? '').trim().toLowerCase();
@@ -113,4 +161,3 @@ enum TranslationLanguage {
     return TranslationLanguage.zhCN;
   }
 }
-

@@ -190,6 +190,28 @@ class TagCatalog extends ChangeNotifier {
     return tags.take(limit).toList();
   }
 
+  /// 按类型浏览/过滤联想项（供「高级搜索」选择标签、声优、社团）。
+  List<TagSuggestion> byType(
+    TagSuggestionType type, {
+    String query = '',
+    int limit = 80,
+  }) {
+    if (_items.isEmpty) return const [];
+    final q = _normalize(query);
+    final matches = <TagSuggestion>[];
+    for (final item in _items) {
+      if (item.type != type) continue;
+      if (q.isNotEmpty && _matchScore(item, q) < 0) continue;
+      matches.add(item);
+    }
+    matches.sort((a, b) {
+      final byCount = b.count.compareTo(a.count);
+      if (byCount != 0) return byCount;
+      return a.title.compareTo(b.title);
+    });
+    return matches.take(limit).toList();
+  }
+
   // ---------------------------------------------------------------------------
   // 加载
   // ---------------------------------------------------------------------------

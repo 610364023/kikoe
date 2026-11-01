@@ -8,6 +8,7 @@ import '../core/utils/subtitle_parser.dart';
 import '../data/models/track.dart';
 import '../data/models/work.dart';
 import '../services/asr/asr_client.dart';
+import '../services/asr/asr_provider.dart';
 import '../services/asr/asr_service.dart';
 
 /// ASR 任务状态。
@@ -92,15 +93,31 @@ class AsrJob {
 
 /// ASR 歌词生成状态。
 ///
-/// - API Key 存放在 [SecureStore]（键名 [secureApiKey]），并同步
-///   `settings.hasAsrApiKey`；
-/// - 服务地址 / 模型 / 语言 / 分段 / 并发读写 [services.settings]；
+/// - 支持 OpenAI 兼容与阿里云百炼两种提供方（[AsrProvider]）；
+/// - 每个提供方的 API Key 独立存放在 [SecureStore]，并同步
+///   `settings.hasAsrApiKey`（OpenAI 兼容）；
+/// - 服务地址 / 模型按提供方分别保存（百炼默认
+///   `https://dashscope.aliyuncs.com` + `qwen-audio-3.1-asr-flash`）；
 /// - 每个曲目一个 [AsrJob]，UI 可轮询 [jobFor] 或 `await generate(...)`。
 class AsrState extends ChangeNotifier {
-  AsrState(this.services) : _service = AsrService(services);
+  AsrState(this.services, {this.lyricsTranslationWarmer})
+    : _service = AsrService(services);
 
-  /// 安全存储中的 ASR API Key 键名。
-  static const String secureApiKey = 'asr_api_key';
+  /// 安全存储中的 OpenAI 兼容 ASR API Key 键名。
+  static const String secureApiKey = AsrProviderDefaults.openaiSecureKey;
+
+  /// 安全存储中的阿里云百炼 API Key 键名。
+  static const String secureDashscopeApiKey =
+      AsrProviderDefaults.dashscopeSecureKey;
+
+  /// 设置中保存提供方的键名（AppSettings.extra）。
+  static const String providerSettingKey = 'asrProvider';
+  static const String dashscopeBaseUrlSettingKey = 'asrDashscopeBaseUrl';
+  static const String dashscopeModelSettingKey = 'asrDashscopeModel';
+
+  /// ASR 成功后预热歌词翻译的回调（由 app.dart 注入
+  /// `TranslationController.translateLines`；失败忽略）。
+  Future<void> Function(List<String> lines)? lyricsTranslationWarmer;
 
   final AppServices services;
   final AsrService _service;
@@ -111,36 +128,73 @@ class AsrState extends ChangeNotifier {
       <String, Completer<AsrJob>>{};
 
   String? _apiKey;
+  String? _dashscopeApiKey;
+
+  /// 百炼 Key 是否来自 `--dart-define=DASHSCOPE_API_KEY`（仅 debug 兜底）。
+  bool _dashscopeKeyFromDebug = false;
+
   bool _initialized = false;
   bool _disposed = false;
   Timer? _notifyTimer;
 
   bool get isInitialized => _initialized;
 
-  /// 已读取的 API Key（可能为 null）。
-  String? get apiKey => _apiKey;
+  // ---------------------------------------------------------------------------
+  // 提供方
+  // ---------------------------------------------------------------------------
 
-  /// 是否已完成配置（服务地址 + API Key 均非空）。
+  /// 当前 ASR 提供方。
+  AsrProvider get provider => AsrProvider.fromId(
+    services.settings.extra<String>(providerSettingKey, AsrProvider.openai.id),
+  );
+
+  bool get isDashscope => provider.isDashscope;
+
+  /// 切换提供方（各自配置与 Key 独立保存，切换不会互相覆盖）。
+  void setProvider(AsrProvider value) {
+    services.settings.setExtra(providerSettingKey, value.id);
+    _notify(immediate: true);
+  }
+
+  /// 当前提供方是否已配置（服务地址 + API Key 均非空）。
   bool get configured =>
-      (_apiKey?.trim().isNotEmpty ?? false) && baseUrl.trim().isNotEmpty;
+      (apiKey?.trim().isNotEmpty ?? false) && baseUrl.trim().isNotEmpty;
+
+  /// 当前提供方的 API Key（可能为 null）。
+  String? get apiKey => isDashscope ? _dashscopeApiKey : _apiKey;
+
+  /// 当前 Key 是否来自 debug 的 dart-define 兜底。
+  bool get usingDebugApiKey => isDashscope && _dashscopeKeyFromDebug;
 
   /// 掩码后的 API Key，用于设置页展示。
   String get maskedApiKey {
-    final key = _apiKey?.trim() ?? '';
+    final key = apiKey?.trim() ?? '';
     if (key.isEmpty) return '未设置';
     if (key.length <= 8) return '••••••';
     return '${key.substring(0, 4)}••••${key.substring(key.length - 4)}';
   }
 
   // ---------------------------------------------------------------------------
-  // 配置项（读写 AppSettings）
+  // 配置项（读写 AppSettings / extra）
   // ---------------------------------------------------------------------------
 
-  String get baseUrl => services.settings.asrBaseUrl;
+  /// 当前提供方的服务地址（百炼默认 `https://dashscope.aliyuncs.com`）。
+  String get baseUrl => isDashscope
+      ? services.settings.extra<String>(
+          dashscopeBaseUrlSettingKey,
+          AsrProviderDefaults.dashscopeBaseUrl,
+        )
+      : services.settings.asrBaseUrl;
 
-  String get model => services.settings.asrModel;
+  /// 当前提供方的模型名。
+  String get model => isDashscope
+      ? services.settings.extra<String>(
+          dashscopeModelSettingKey,
+          AsrProviderDefaults.dashscopeModel,
+        )
+      : services.settings.asrModel;
 
-  /// 识别语言：ja / zh / en / auto ...
+  /// 识别语言：ja / zh / en / auto ...（百炼不使用该参数）。
   String get language => services.settings.asrLanguage;
 
   int get chunkSeconds => services.settings.asrChunkSeconds;
@@ -150,14 +204,30 @@ class AsrState extends ChangeNotifier {
   bool get autoSave => services.settings.asrAutoSave;
 
   void setBaseUrl(String value) {
-    services.settings.asrBaseUrl = value.trim();
+    final trimmed = value.trim();
+    if (isDashscope) {
+      services.settings.setExtra(
+        dashscopeBaseUrlSettingKey,
+        trimmed.isEmpty ? AsrProviderDefaults.dashscopeBaseUrl : trimmed,
+      );
+    } else {
+      services.settings.asrBaseUrl = trimmed;
+    }
     _notify(immediate: true);
   }
 
   void setModel(String value) {
-    services.settings.asrModel = value.trim().isEmpty
-        ? 'whisper-1'
-        : value.trim();
+    final trimmed = value.trim();
+    if (isDashscope) {
+      services.settings.setExtra(
+        dashscopeModelSettingKey,
+        trimmed.isEmpty ? AsrProviderDefaults.dashscopeModel : trimmed,
+      );
+    } else {
+      services.settings.asrModel = trimmed.isEmpty
+          ? AsrProviderDefaults.openaiModel
+          : trimmed;
+    }
     _notify(immediate: true);
   }
 
@@ -185,8 +255,9 @@ class AsrState extends ChangeNotifier {
 
   /// 构造成 ASR 服务配置。
   AsrConfig get config => AsrConfig(
+    provider: provider,
     baseUrl: baseUrl,
-    apiKey: _apiKey?.trim() ?? '',
+    apiKey: apiKey?.trim() ?? '',
     model: model,
     language: language,
     chunkSeconds: chunkSeconds,
@@ -197,7 +268,7 @@ class AsrState extends ChangeNotifier {
   // 生命周期
   // ---------------------------------------------------------------------------
 
-  /// 读取安全存储中的 API Key，并同步 `settings.hasAsrApiKey`。
+  /// 读取两个提供方的 API Key，并同步 `settings.hasAsrApiKey`。
   Future<void> initialize() async {
     if (_initialized || _disposed) return;
     _initialized = true;
@@ -212,6 +283,23 @@ class AsrState extends ChangeNotifier {
     if (services.settings.hasAsrApiKey != hasKey) {
       services.settings.hasAsrApiKey = hasKey;
     }
+
+    String? dashscopeKey;
+    try {
+      dashscopeKey = await SecureStore.instance.read(secureDashscopeApiKey);
+    } catch (_) {
+      dashscopeKey = null;
+    }
+    _dashscopeKeyFromDebug = false;
+    if (dashscopeKey == null || dashscopeKey.trim().isEmpty) {
+      // 仅 debug 构建、且没有保存过 Key 时，使用 --dart-define 兜底。
+      final fromDefine = AsrProviderDefaults.dashscopeDartDefineKey.trim();
+      if (kDebugMode && fromDefine.isNotEmpty) {
+        dashscopeKey = fromDefine;
+        _dashscopeKeyFromDebug = true;
+      }
+    }
+    _dashscopeApiKey = dashscopeKey;
     _notify(immediate: true);
   }
 
@@ -219,31 +307,47 @@ class AsrState extends ChangeNotifier {
   // API Key
   // ---------------------------------------------------------------------------
 
-  /// 保存 API Key（写入安全存储）。
+  /// 保存当前提供方的 API Key（写入对应提供方的安全存储）。
   Future<void> setAsrApiKey(String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
       await clearAsrApiKey();
       return;
     }
-    _apiKey = trimmed;
-    try {
-      await SecureStore.instance.write(secureApiKey, trimmed);
-    } catch (_) {}
-    services.settings.hasAsrApiKey = true;
+    if (isDashscope) {
+      _dashscopeApiKey = trimmed;
+      _dashscopeKeyFromDebug = false;
+      try {
+        await SecureStore.instance.write(secureDashscopeApiKey, trimmed);
+      } catch (_) {}
+    } else {
+      _apiKey = trimmed;
+      try {
+        await SecureStore.instance.write(secureApiKey, trimmed);
+      } catch (_) {}
+      services.settings.hasAsrApiKey = true;
+    }
     _notify(immediate: true);
   }
 
   /// 兼容旧命名。
   Future<void> setApiKey(String key) => setAsrApiKey(key);
 
-  /// 清除 API Key。
+  /// 清除当前提供方的 API Key。
   Future<void> clearAsrApiKey() async {
-    _apiKey = null;
-    try {
-      await SecureStore.instance.delete(secureApiKey);
-    } catch (_) {}
-    services.settings.hasAsrApiKey = false;
+    if (isDashscope) {
+      _dashscopeApiKey = null;
+      _dashscopeKeyFromDebug = false;
+      try {
+        await SecureStore.instance.delete(secureDashscopeApiKey);
+      } catch (_) {}
+    } else {
+      _apiKey = null;
+      try {
+        await SecureStore.instance.delete(secureApiKey);
+      } catch (_) {}
+      services.settings.hasAsrApiKey = false;
+    }
     _notify(immediate: true);
   }
 
@@ -391,6 +495,11 @@ class AsrState extends ChangeNotifier {
         ..elapsed = result.elapsed
         ..error = null
         ..message = result.saved ? '已保存，可在播放器中显示' : '转写完成（未自动保存）';
+      // 歌词已写入缓存时预热翻译（场景/Key 判断由 TranslationController 负责，
+      // 失败忽略，不阻塞任务完成）。
+      if (result.saved) {
+        unawaited(warmLyricsTranslation(result.document));
+      }
     } on AsrCanceledException {
       job
         ..status = AsrJobStatus.canceled
@@ -412,6 +521,23 @@ class AsrState extends ChangeNotifier {
       if (!completer.isCompleted) completer.complete(job);
       _notify(immediate: true);
     }
+  }
+
+  /// 预热歌词翻译缓存。
+  ///
+  /// 由 app.dart 注入 `TranslationController.translateLines`；未注入、翻译未启用
+  /// 或失败时静默忽略（不阻塞 ASR 任务完成）。
+  Future<void> warmLyricsTranslation(SubtitleDocument document) async {
+    final warmer = lyricsTranslationWarmer;
+    if (warmer == null) return;
+    final lines = document.cues
+        .map((cue) => cue.text.trim())
+        .where((text) => text.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return;
+    try {
+      await warmer(lines);
+    } catch (_) {}
   }
 
   /// 取消某个曲目的生成任务。

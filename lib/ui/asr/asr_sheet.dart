@@ -7,6 +7,7 @@ import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/asr/asr_provider.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
 
@@ -127,8 +128,11 @@ class _AsrSheetState extends State<AsrSheet> {
               ],
               const SizedBox(height: 18),
               Text(
-                '音频会按「分段时长」切片后发送到所配置的语音识别服务；'
-                '长音频可能需要几分钟，生成期间可以关闭弹窗。',
+                asr.isDashscope
+                    ? '音频会整段发送到阿里云百炼进行识别（单次 ≤10MB）；'
+                          '长音频可能需要几分钟，生成期间可以关闭弹窗。'
+                    : '音频会按「分段时长」切片后发送到所配置的语音识别服务；'
+                          '长音频可能需要几分钟，生成期间可以关闭弹窗。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -224,13 +228,17 @@ class _AsrSheetState extends State<AsrSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  configured ? 'ASR 服务已配置' : 'ASR 服务未配置',
+                  configured
+                      ? '${asr.provider.label}已配置'
+                      : '${asr.provider.label}未配置',
                   style: theme.textTheme.labelLarge?.copyWith(color: color),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   configured
                       ? '${asr.model} · ${asr.baseUrl}'
+                      : asr.isDashscope
+                      ? '需要阿里云百炼 API Key（控制台获取）'
                       : '需要自备 OpenAI 兼容语音识别服务与 API Key',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -251,17 +259,40 @@ class _AsrSheetState extends State<AsrSheet> {
   }
 
   Widget _buildConfigForm(ThemeData theme, AsrState asr) {
+    final isDashscope = asr.isDashscope;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        DropdownButtonFormField<AsrProvider>(
+          value: asr.provider,
+          decoration: const InputDecoration(
+            labelText: '服务提供方',
+            prefixIcon: Icon(Icons.cloud_outlined),
+          ),
+          items: [
+            for (final provider in AsrProvider.values)
+              DropdownMenuItem(value: provider, child: Text(provider.label)),
+          ],
+          onChanged: (value) {
+            if (value == null || value == asr.provider) return;
+            asr.setProvider(value);
+            _baseUrlController.text = asr.baseUrl;
+            _modelController.text = asr.model;
+            _keyController.clear();
+            setState(() {});
+          },
+        ),
+        const SizedBox(height: 10),
         TextField(
           controller: _baseUrlController,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: const InputDecoration(
-            labelText: '服务地址（OpenAI 兼容 /v1 基址）',
-            hintText: 'https://api.openai.com/v1',
-            prefixIcon: Icon(Icons.link_rounded),
+          decoration: InputDecoration(
+            labelText: isDashscope ? '百炼服务地址' : '服务地址（OpenAI 兼容 /v1 基址）',
+            hintText: isDashscope
+                ? AsrProviderDefaults.dashscopeBaseUrl
+                : 'https://api.openai.com/v1',
+            prefixIcon: const Icon(Icons.link_rounded),
           ),
         ),
         const SizedBox(height: 10),
@@ -271,9 +302,9 @@ class _AsrSheetState extends State<AsrSheet> {
           autocorrect: false,
           enableSuggestions: false,
           decoration: InputDecoration(
-            labelText: 'API Key',
+            labelText: isDashscope ? '百炼 API Key' : 'API Key',
             hintText: asr.apiKey == null || asr.apiKey!.isEmpty
-                ? 'sk-...'
+                ? (isDashscope ? 'sk-...（阿里云百炼控制台 API-KEY）' : 'sk-...')
                 : '已设置 ${asr.maskedApiKey}，留空则不修改',
             prefixIcon: const Icon(Icons.key_rounded),
           ),
@@ -282,12 +313,24 @@ class _AsrSheetState extends State<AsrSheet> {
         TextField(
           controller: _modelController,
           autocorrect: false,
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: '模型',
-            hintText: 'whisper-1',
-            prefixIcon: Icon(Icons.memory_rounded),
+            hintText: isDashscope
+                ? AsrProviderDefaults.dashscopeModel
+                : AsrProviderDefaults.openaiModel,
+            prefixIcon: const Icon(Icons.memory_rounded),
           ),
         ),
+        if (isDashscope) ...[
+          const SizedBox(height: 6),
+          Text(
+            '百炼会整段上传音频并以 qwen-audio 识别（无需分段）；'
+            '调试构建可用 --dart-define=DASHSCOPE_API_KEY 兜底。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
         const SizedBox(height: 10),
         Align(
           alignment: Alignment.centerRight,
@@ -310,7 +353,7 @@ class _AsrSheetState extends State<AsrSheet> {
       return;
     }
     if (key.isEmpty && (asr.apiKey == null || asr.apiKey!.isEmpty)) {
-      showSnack(context, '请填写 ASR API Key', error: true);
+      showSnack(context, '请填写 ${asr.provider.label} API Key', error: true);
       return;
     }
     asr.setBaseUrl(baseUrl);

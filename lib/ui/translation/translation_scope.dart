@@ -19,7 +19,8 @@ TranslationController? maybeTranslationController(
   }
 }
 
-/// 当前上下文是否具备某场景的翻译能力（已初始化 + 总开关 + 场景开关 + 已配置 Key）。
+/// 当前上下文是否具备某场景的翻译能力
+/// （已初始化 + 总开关 + 场景开关 + 该场景渠道可用；Bing 无需 Key）。
 bool isTranslationAvailable(
   BuildContext context,
   TranslationScene scene, {
@@ -27,8 +28,5 @@ bool isTranslationAvailable(
 }) {
   final controller = maybeTranslationController(context, listen: listen);
   if (controller == null) return false;
-  return controller.ready &&
-      controller.enabled &&
-      controller.configured &&
-      controller.isSceneEnabled(scene);
+  return controller.isSceneAvailable(scene);
 }

@@ -282,6 +282,22 @@ class KikoeruApi {
     return WorkPage.fromJson(data);
   }
 
+  /// 推荐作品（对应 asmr.one 首页「推荐作品」）：
+  /// `POST /api/recommender/recommend-for-user`，匿名使用本地随机 UUID 亦可。
+  Future<WorkPage> fetchRecommendations({
+    required String recommenderUuid,
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String keyword = '',
+  }) async {
+    final data = await _postJson('/recommender/recommend-for-user', {
+      'keyword': keyword,
+      'recommenderUuid': recommenderUuid,
+      'page': page,
+      'pageSize': pageSize,
+    });
+    return WorkPage.fromJson(data);
+  }
   /// 搜索：ASMR One 使用 `/search/{keyword}`（支持 `$tag:xxx$` 等 DSL），
   /// 自建 Kikoeru 可能只有 `/search?keyword=` 或 `/works?keyword=`，因此按顺序回退。
   ///
@@ -658,6 +674,7 @@ class KikoeruApi {
 
   void dispose() => _dio.close(force: true);
 }
+
 
 
 

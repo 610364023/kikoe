@@ -53,6 +53,7 @@ class TranslationSettings {
   factory TranslationSettings.memory({
     bool? enabled,
     Map<TranslationScene, bool>? scenes,
+    Map<TranslationScene, TranslationProvider>? sceneProviders,
     TranslationLanguage? targetLanguage,
     String? baseUrl,
     String? model,
@@ -64,6 +65,12 @@ class TranslationSettings {
     if (scenes != null) {
       values['scenes'] = {
         for (final entry in scenes.entries) entry.key.value: entry.value,
+      };
+    }
+    if (sceneProviders != null) {
+      values['sceneProviders'] = {
+        for (final entry in sceneProviders.entries)
+          entry.key.value: entry.value.value,
       };
     }
     if (targetLanguage != null) {
@@ -123,6 +130,30 @@ class TranslationSettings {
         : <String, dynamic>{};
     map[scene.value] = value;
     _values['scenes'] = map;
+    _save();
+  }
+
+  /// 场景使用的翻译渠道，默认 DeepSeek。
+  TranslationProvider providerFor(TranslationScene scene) {
+    final providers = _values['sceneProviders'];
+    if (providers is Map) {
+      for (final entry in providers.entries) {
+        if (entry.key == scene.value) {
+          return TranslationProvider.fromValue(entry.value?.toString());
+        }
+      }
+    }
+    return TranslationProvider.deepseek;
+  }
+
+  /// 设置场景渠道。
+  void setSceneProvider(TranslationScene scene, TranslationProvider provider) {
+    final providers = _values['sceneProviders'];
+    final map = providers is Map
+        ? Map<String, dynamic>.from(providers)
+        : <String, dynamic>{};
+    map[scene.value] = provider.value;
+    _values['sceneProviders'] = map;
     _save();
   }
 

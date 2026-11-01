@@ -6,7 +6,6 @@ import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
 import '../../state/search_state.dart';
 import '../common/states.dart';
-import '../common/work_grid.dart';
 import '../navigation/app_routes.dart';
 import 'library_work_grid.dart';
 import 'playlist_picker_sheet.dart';
@@ -54,10 +53,6 @@ class PlaylistDetailPage extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
             ),
             actions: [
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 4),
-                child: WorkLayoutToggle(dense: true),
-              ),
               PopupMenuButton<_PlaylistAction>(
                 tooltip: '歌单操作',
                 onSelected: (action) => _onAction(context, playlist, action),

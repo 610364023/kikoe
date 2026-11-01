@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart' show Icons, ValueKey;
+import 'package:flutter/material.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/home/home_page.dart';
-import 'package:kikoe/ui/search/search_page.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
+import '../helpers/fake_search_state.dart';
 import '../helpers/fake_tag_catalog.dart';
 import '../helpers/settle.dart';
 import '../helpers/test_app.dart';
@@ -15,6 +16,8 @@ void main() {
 
   setUp(() async {
     harness = await TestHarness.create(
+      searchBuilder: (api, historyLimit) =>
+          FakeSearchState(api: api, allWorks: TestData.works()),
       tagCatalogBuilder: (api) => FakeTagCatalog(api: api),
     );
   });
@@ -30,29 +33,44 @@ void main() {
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 60);
     await pumpFrames(tester, count: 4);
+    await drainImageCacheTimers(tester);
   }
 
   ValueKey<String> cardKey(int id) => ValueKey('work-card-$id');
 
-  testWidgets('首页渲染品牌 / 三排序 / 布局切换 / 搜索入口与卡片信息流', (tester) async {
+  testWidgets('首页：搜索框 AppBar / 三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
     await pumpHome(tester);
     final work = TestData.work(0);
 
-    expect(find.text('Kikoe'), findsOneWidget);
-    // 三段排序切换。
+    expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
+    expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
     expect(find.text('最新'), findsOneWidget);
     expect(find.text('热门'), findsOneWidget);
-    expect(find.text('高分'), findsOneWidget);
-    // 布局切换与搜索入口。
-    expect(find.byKey(const ValueKey('work-layout-toggle')), findsOneWidget);
-    expect(find.byTooltip('搜索'), findsOneWidget);
-    // 卡片信息流：Key 与完整标题。
+    expect(find.text('推荐'), findsOneWidget);
+    // 首页不再有布局切换/列表分支。
+    expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
+    expect(find.byKey(ValueKey('work-row-${work.id}')), findsNothing);
     expect(find.byKey(cardKey(work.id)), findsOneWidget);
     expect(find.text(work.title), findsWidgets);
+    final card = find.byKey(cardKey(work.id));
+    // 第四轮：荣誉/标签/社团/声优均为彩色 pill（WorkRelationPills）。
+    expect(find.byType(WorkRelationPills), findsWidgets);
+    expect(
+      find.descendant(of: card, matching: find.textContaining('#')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: card, matching: find.textContaining('DLsite')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: card, matching: find.textContaining('CV：')),
+      findsNothing,
+    );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('切换排序 Tab 触发对应 order 的分页请求', (tester) async {
+  testWidgets('切换排序 Tab：最新/热门 走 fetchWorks，推荐 走 fetchRecommendations', (tester) async {
     await pumpHome(tester);
     expect(harness.api.workCalls.first.order, WorkOrder.release);
 
@@ -63,32 +81,24 @@ void main() {
       isTrue,
     );
 
-    await tester.tap(find.text('高分'));
+    await tester.tap(find.text('推荐'));
     await pumpFrames(tester, count: 8);
-    expect(
-      harness.api.workCalls.any((c) => c.order == WorkOrder.rate),
-      isTrue,
-    );
+    expect(harness.api.fetchRecommendationsCalls, greaterThan(0));
     expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
+    await drainImageCacheTimers(tester);
   });
 
-  testWidgets('布局切换为列表后渲染 WorkListRow 并持久化设置', (tester) async {
+  testWidgets('全局布局设置不影响首页：始终 masonry 卡片', (tester) async {
+    harness.settings.workLayout = WorkLayout.list;
+    await tester.pump(const Duration(milliseconds: 400));
     await pumpHome(tester);
-    final listIcon = find.descendant(
-      of: find.byKey(const ValueKey('work-layout-toggle')),
-      matching: find.byIcon(Icons.view_agenda_outlined),
-    );
-    await tester.tap(listIcon);
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    await flushTimers(tester);
 
-    expect(harness.settings.workLayout, WorkLayout.list);
+    expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
     expect(
       find.byKey(ValueKey('work-row-${TestData.work(0).id}')),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.byKey(cardKey(TestData.work(0).id)), findsNothing);
+    await flushTimers(tester);
   });
 
   testWidgets('首页隐藏 NSFW 设置过滤作品流', (tester) async {
@@ -113,17 +123,6 @@ void main() {
 
     expect(find.byType(WorkDetailPage), findsOneWidget);
     expect(find.textContaining(work.title), findsWidgets);
-  });
-
-  testWidgets('点击搜索入口进入搜索页', (tester) async {
-    await pumpHome(tester);
-    await tester.tap(find.byTooltip('搜索'));
-    await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 60);
-    await pumpFrames(tester, count: 4);
-
-    expect(find.byType(SearchPage), findsOneWidget);
-    expect(find.text('RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
   });
 
   testWidgets('首页加载失败显示错误重试', (tester) async {
