@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
 import '../../data/models/work.dart';
 import '../../services/download/download_utils.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback/playback_controller.dart';
-import '../common/cover_image.dart';
+import '../common/work_cover.dart';
 import '../common/states.dart';
 
 /// 下载页：进行中任务 + 已完成作品 + 存储统计。
@@ -662,10 +663,16 @@ class _Cover extends StatelessWidget {
         ),
       );
     }
-    return SizedBox(
+    return WorkCover(
+      work: snapshot,
+      size: CoverSize.thumbnail,
       width: size,
-      height: size,
-      child: CoverImage(work: snapshot, borderRadius: 10),
+      borderRadius: 8,
+      showRjBadge: false,
+      showDateBadge: false,
+      showSubtitleBadge: false,
     );
   }
 }
+
+

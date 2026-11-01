@@ -11,6 +11,7 @@ import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
+import 'package:kikoe/services/tags/tag_catalog.dart';
 import 'package:kikoe/state/app_settings.dart';
 import 'package:kikoe/state/auth_state.dart';
 
@@ -42,6 +43,7 @@ void main() {
   late SubtitleRepository subtitles;
   late AppServices services;
   late MediaResolver resolver;
+  late TagCatalog tagCatalog;
 
   setUp(() async {
     await setUpTestEnvironment();
@@ -50,17 +52,20 @@ void main() {
     auth = AuthState(api: api, settings: settings);
     cache = LyricCache();
     subtitles = SubtitleRepository(api: api, cache: cache);
+    tagCatalog = TagCatalog(api: api);
     services = AppServices(
       settings: settings,
       auth: auth,
       api: api,
       lyricCache: cache,
       subtitles: subtitles,
+      tagCatalog: tagCatalog,
     );
     resolver = MediaResolver(services);
   });
 
   tearDown(() {
+    tagCatalog.dispose();
     auth.dispose();
   });
 
@@ -330,6 +335,7 @@ ASR 结果
       expect(booted.auth.api, same(booted.api));
       expect(booted.lyricCache, isNotNull);
       expect(booted.subtitles, isNotNull);
+      expect(booted.tagCatalog, isNotNull);
       expect(booted.auth.status, AuthStatus.unauthenticated);
       booted.auth.dispose();
       booted.api.dispose();

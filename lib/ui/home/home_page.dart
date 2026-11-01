@@ -3,23 +3,30 @@ import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
 import '../../core/constants.dart';
-import '../../core/utils/format_utils.dart';
-import '../../data/models/auth.dart';
-import '../../data/models/collection.dart';
+import '../../data/models/work.dart';
 import '../../state/app_settings.dart';
-import '../../state/auth_state.dart';
-import '../../state/search_state.dart';
 import '../../state/work_list_controller.dart';
-import '../common/cover_image.dart';
 import '../common/states.dart';
 import '../common/work_grid.dart';
 import '../navigation/app_routes.dart';
 import '../search/search_page.dart';
-import 'category_list_page.dart';
 
-/// 首页：品牌顶栏 + 继续收听 + 最新 / 热门 / 高分 / 有字幕 四条横向作品流。
+/// 首页三个信息流：最新 / 热门 / 高分。
+enum _HomeTab {
+  latest('最新', WorkOrder.release),
+  popular('热门', WorkOrder.dlCount),
+  topRated('高分', WorkOrder.rate);
+
+  const _HomeTab(this.label, this.order);
+
+  final String label;
+  final WorkOrder order;
+}
+
+/// 首页：完整卡片信息流（卡片流 / 列表两种布局），顶部三个排序分段切换。
 ///
-/// 数据由 [HomeFeedState] 统一提供，下拉一次即可刷新全部轨道。
+/// 三个 Tab 各自持有独立的 [WorkListController] 与 [ScrollController]，
+/// 切换时保留滚动位置与已分页数据。
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
@@ -30,7 +37,10 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late final AppServices _services;
   late final AppSettings _settings;
-  late HomeFeedState _feed;
+  late List<WorkListController> _controllers;
+  late List<ScrollController> _scrollControllers;
+  final List<bool> _loaded = [false, false, false];
+  int _tab = 0;
   late bool _hideNsfw;
   late int _pageSize;
 
@@ -41,18 +51,45 @@ class _HomePageState extends State<HomePage> {
     _settings = _services.settings;
     _hideNsfw = _settings.hideNsfwInHome;
     _pageSize = _settings.pageSize;
-    _feed = _buildFeed();
-    _feed.initialize();
+    _buildControllers();
     _settings.addListener(_onSettingsChanged);
+    _activateTab(0);
   }
 
-  HomeFeedState _buildFeed() => HomeFeedState(
-    api: _services.api,
-    hideNsfw: _hideNsfw,
-    pageSize: _pageSize,
-  );
+  void _buildControllers() {
+    final tabs = _HomeTab.values;
+    _controllers = [
+      for (final tab in tabs)
+        WorkListController(
+          api: _services.api,
+          query: WorkQuery(
+            order: tab.order,
+            sort: SortDirection.desc,
+            hideNsfw: _hideNsfw,
+            pageSize: _pageSize,
+          ),
+        ),
+    ];
+    final scrolls = <ScrollController>[];
+    for (var i = 0; i < tabs.length; i++) {
+      final index = i;
+      final scrollController = ScrollController()
+        ..addListener(() => _onScroll(index));
+      scrolls.add(scrollController);
+    }
+    _scrollControllers = scrolls;
+  }
 
-  /// 首页隐藏 NSFW / 列表页大小是构造参数，设置变化后重建整个 feed。
+  void _disposeControllers() {
+    for (final controller in _scrollControllers) {
+      controller.dispose();
+    }
+    for (final controller in _controllers) {
+      controller.dispose();
+    }
+  }
+
+  /// 首页隐藏 NSFW / 页面大小是构造参数，设置变化后重建全部 Tab。
   void _onSettingsChanged() {
     if (!mounted) return;
     if (_settings.hideNsfwInHome == _hideNsfw &&
@@ -61,20 +98,42 @@ class _HomePageState extends State<HomePage> {
     }
     _hideNsfw = _settings.hideNsfwInHome;
     _pageSize = _settings.pageSize;
-    final previous = _feed;
-    setState(() => _feed = _buildFeed());
-    previous.dispose();
-    _feed.initialize();
+    _disposeControllers();
+    _buildControllers();
+    for (var i = 0; i < _loaded.length; i++) {
+      _loaded[i] = false;
+    }
+    setState(() {});
+    _activateTab(_tab);
   }
 
   @override
   void dispose() {
     _settings.removeListener(_onSettingsChanged);
-    _feed.dispose();
+    _disposeControllers();
     super.dispose();
   }
 
-  Future<void> _refresh() => _feed.refreshAll();
+  void _activateTab(int index) {
+    if (_loaded[index]) return;
+    _loaded[index] = true;
+    _controllers[index].loadInitial();
+  }
+
+  void _selectTab(int index) {
+    if (index == _tab) return;
+    setState(() => _tab = index);
+    _activateTab(index);
+  }
+
+  void _onScroll(int index) {
+    if (index != _tab) return;
+    final controller = _scrollControllers[index];
+    if (!controller.hasClients) return;
+    if (controller.position.extentAfter < 600) {
+      _controllers[index].loadMore();
+    }
+  }
 
   void _openSearch() {
     Navigator.of(
@@ -82,127 +141,73 @@ class _HomePageState extends State<HomePage> {
     ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
   }
 
-  void _openCategory(String title, WorkListController controller) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            CategoryListPage(title: title, initialQuery: controller.query),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final history = context.watch<CollectionState>().history;
-    final continueEntries = history.take(10).toList(growable: false);
+    final layout = context.select<AppSettings, WorkLayout>(
+      (settings) => settings.workLayout,
+    );
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        edgeOffset: 8,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            _HomeAppBar(onSearch: _openSearch),
-            _ContinueListeningSection(entries: continueEntries),
-            _FeedRailSection(
-              title: '最新发布',
-              subtitle: '近期上架的作品',
-              controller: _feed.latest,
-              onSeeAll: () => _openCategory('最新发布', _feed.latest),
-            ),
-            _FeedRailSection(
-              title: '热门作品',
-              subtitle: '按销量排序',
-              controller: _feed.popular,
-              onSeeAll: () => _openCategory('热门作品', _feed.popular),
-            ),
-            _FeedRailSection(
-              title: '高评分',
-              subtitle: '口碑佳作',
-              controller: _feed.topRated,
-              onSeeAll: () => _openCategory('高评分', _feed.topRated),
-            ),
-            _FeedRailSection(
-              title: '有中文字幕',
-              subtitle: '附带中文字幕的作品',
-              controller: _feed.subtitled,
-              onSeeAll: () => _openCategory('有中文字幕', _feed.subtitled),
-            ),
-            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xxl)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 顶栏
-// ---------------------------------------------------------------------------
-
-class _HomeAppBar extends StatelessWidget {
-  const _HomeAppBar({required this.onSearch});
-
-  final VoidCallback onSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return SliverAppBar(
-      pinned: true,
-      toolbarHeight: 76,
-      backgroundColor: scheme.surface,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      elevation: 0,
-      titleSpacing: AppSpacing.pagePadding,
-      title: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: _buildAppBar(context),
+      body: IndexedStack(
+        index: _tab,
         children: [
-          Text(
-            'Kikoe',
-            style: theme.textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
-              height: 1.1,
+          for (var i = 0; i < _controllers.length; i++)
+            _HomeFeed(
+              controller: _controllers[i],
+              scrollController: _scrollControllers[i],
+              layout: layout,
+              onTapWork: (work) => AppRoutes.openWork(context, work),
             ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Kikoeru / ASMR One',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              letterSpacing: 0.3,
-            ),
-          ),
         ],
       ),
+    );
+  }
+
+  PreferredSizeWidget _buildAppBar(BuildContext context) {
+    final theme = Theme.of(context);
+    return AppBar(
+      toolbarHeight: 60,
+      titleSpacing: AppSpacing.pagePadding,
+      title: Text(
+        'Kikoe',
+        style: theme.textTheme.titleLarge?.copyWith(
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
+        ),
+      ),
       actions: [
-        const _AccountStatusChip(),
+        const WorkLayoutToggle(dense: true),
         IconButton(
           tooltip: '搜索',
-          onPressed: onSearch,
+          onPressed: _openSearch,
           icon: const Icon(Icons.search_rounded),
         ),
         const SizedBox(width: AppSpacing.xs),
       ],
-      flexibleSpace: IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                scheme.surface,
-                Color.alphaBlend(
-                  scheme.primaryContainer.withValues(alpha: 0.28),
-                  scheme.surface,
-                ),
-                scheme.surface,
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(48),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.pagePadding,
+            0,
+            AppSpacing.pagePadding,
+            AppSpacing.sm,
+          ),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              segments: [
+                for (final tab in _HomeTab.values)
+                  ButtonSegment<int>(value: tab.index, label: Text(tab.label)),
               ],
-              stops: const [0, 0.55, 1],
+              selected: {_tab},
+              showSelectedIcon: false,
+              expandedInsets: EdgeInsets.zero,
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onSelectionChanged: (selection) => _selectTab(selection.first),
             ),
           ),
         ),
@@ -211,343 +216,267 @@ class _HomeAppBar extends StatelessWidget {
   }
 }
 
-/// 顶栏右侧的连接 / 账号状态小胶囊，点击进入服务器与账号设置。
-class _AccountStatusChip extends StatelessWidget {
-  const _AccountStatusChip();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final auth = context.watch<AuthState>();
-    final (label, dotColor) = switch (auth.status) {
-      AuthStatus.initializing => ('连接中', scheme.onSurfaceVariant),
-      AuthStatus.authenticated => (
-        auth.user.name.isEmpty ? '已登录' : auth.user.name,
-        scheme.primary,
-      ),
-      AuthStatus.guest => ('游客', scheme.tertiary),
-      AuthStatus.unauthenticated => ('匿名浏览', scheme.outline),
-    };
-    return Tooltip(
-      message: '服务器与账号设置',
-      child: Padding(
-        padding: const EdgeInsets.only(right: AppSpacing.xs),
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(999),
-            onTap: () => AppRoutes.openServerSetup(context),
-            child: Container(
-              constraints: const BoxConstraints(maxWidth: 118),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 继续收听
-// ---------------------------------------------------------------------------
-
-class _ContinueListeningSection extends StatelessWidget {
-  const _ContinueListeningSection({required this.entries});
-
-  final List<HistoryEntry> entries;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return SliverToBoxAdapter(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            title: '继续收听',
-            subtitle: entries.isEmpty
-                ? '收听过的作品会出现在这里'
-                : '最近收听 ${entries.length} 部作品',
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.pagePadding,
-              AppSpacing.md,
-              AppSpacing.pagePadding,
-              AppSpacing.sm,
-            ),
-          ),
-          if (entries.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.pagePadding,
-              ),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.lg,
-                  vertical: AppSpacing.md,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.history_rounded,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        '还没有收听记录，去下面的「最新发布」看看吧',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            SizedBox(
-              height: 100,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.pagePadding,
-                ),
-                itemCount: entries.length,
-                separatorBuilder: (_, __) =>
-                    const SizedBox(width: AppSpacing.md),
-                itemBuilder: (context, index) =>
-                    _ContinueCard(entry: entries[index]),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.entry});
-
-  final HistoryEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final work = entry.work;
-    final ratio = entry.progressRatio;
-    return SizedBox(
-      width: 258,
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => AppRoutes.openWork(context, work),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm + 2),
-            child: Row(
-              children: [
-                SizedBox(
-                  width: 88,
-                  child: AspectRatio(
-                    aspectRatio: CoverImage.aspectRatio,
-                    child: CoverImage(work: work, borderRadius: 10),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        work.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          height: 1.3,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(2),
-                        child: LinearProgressIndicator(
-                          value: ratio,
-                          minHeight: 3,
-                          backgroundColor: scheme.surfaceContainerHighest,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              ratio > 0
-                                  ? '已听 ${FormatUtils.percentText(ratio)}'
-                                  : '还没开始听',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                          SizedBox(
-                            height: 28,
-                            child: FilledButton.tonal(
-                              onPressed: () =>
-                                  AppRoutes.openWork(context, work),
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(0, 28),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                visualDensity: VisualDensity.compact,
-                                textStyle: theme.textTheme.labelSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              child: const Text('继续'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 横向作品轨道
-// ---------------------------------------------------------------------------
-
-class _FeedRailSection extends StatelessWidget {
-  const _FeedRailSection({
-    required this.title,
-    required this.subtitle,
+/// 单个首页信息流。
+class _HomeFeed extends StatelessWidget {
+  const _HomeFeed({
     required this.controller,
-    required this.onSeeAll,
+    required this.scrollController,
+    required this.layout,
+    required this.onTapWork,
   });
 
-  final String title;
-  final String subtitle;
   final WorkListController controller;
-  final VoidCallback onSeeAll;
+  final ScrollController scrollController;
+  final WorkLayout layout;
+  final ValueChanged<Work> onTapWork;
 
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {
-        final works = controller.works;
-        final Widget rail;
-        if (works.isEmpty &&
-            controller.error != null &&
-            !controller.isLoading) {
-          // 高度自适应，避免紧凑 ErrorView 在固定高度里溢出。
-          rail = SizedBox(
-            width: double.infinity,
-            child: ErrorView(
-              message: controller.error!,
-              compact: true,
-              onRetry: () => controller.loadInitial(force: true),
-            ),
-          );
-        } else if (works.isEmpty && controller.isLoading) {
-          rail = const WorkRailSkeleton();
-        } else {
-          rail = WorkRail(
-            works: works,
-            height: 264,
-            itemWidth: 180,
-            loading: controller.isLoading,
-            onTapWork: (work) => AppRoutes.openWork(context, work),
-            emptyHint: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.pagePadding,
-              ),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '暂无作品，下拉刷新试试',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          );
-        }
-        return SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SectionHeader(
-                title: title,
-                subtitle: subtitle,
-                actionLabel: '查看全部',
-                onAction: onSeeAll,
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.pagePadding,
-                  AppSpacing.sm,
-                  AppSpacing.pagePadding,
-                  AppSpacing.md,
-                ),
-              ),
-              rail,
-            ],
+        return RefreshIndicator(
+          onRefresh: controller.refresh,
+          child: CustomScrollView(
+            controller: scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: _buildSlivers(context),
           ),
         );
       },
     );
   }
+
+  List<Widget> _buildSlivers(BuildContext context) {
+    final works = controller.works;
+    if (works.isEmpty && (controller.isLoading || !controller.initialized)) {
+      return [SliverToBoxAdapter(child: _FeedSkeleton(layout: layout))];
+    }
+    if (works.isEmpty && controller.error != null) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: ErrorView(
+            message: controller.error!,
+            onRetry: () => controller.loadInitial(force: true),
+          ),
+        ),
+      ];
+    }
+    if (works.isEmpty) {
+      return [
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: EmptyState(
+            title: '暂无作品',
+            subtitle: '下拉刷新试试',
+            icon: Icons.inbox_outlined,
+            actionLabel: '刷新',
+            onAction: controller.loadInitial,
+          ),
+        ),
+      ];
+    }
+    return [
+      WorkSliverGrid(
+        works: works,
+        onTapWork: onTapWork,
+        layout: layout,
+        loadingMore: controller.isLoadingMore,
+        hasMore: controller.hasMore,
+        onLoadMore: controller.loadMore,
+      ),
+      if (!controller.hasMore)
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(
+              top: AppSpacing.md,
+              bottom: AppSpacing.xl,
+            ),
+            child: Center(
+              child: Text(
+                '已经到底啦',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+        )
+      else
+        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)),
+    ];
+  }
 }
 
+/// 信息流首屏骨架：卡片流为双列卡片占位（封面 4:3），列表为单列行占位。
+class _FeedSkeleton extends StatelessWidget {
+  const _FeedSkeleton({required this.layout});
+
+  final WorkLayout layout;
+
+  @override
+  Widget build(BuildContext context) {
+    final base = Theme.of(
+      context,
+    ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
+    if (layout == WorkLayout.list) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.pagePadding,
+          AppSpacing.sm,
+          AppSpacing.pagePadding,
+          AppSpacing.lg,
+        ),
+        child: Column(
+          children: [
+            for (var i = 0; i < 6; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: _ListSkeletonRow(color: base),
+              ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.lg,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _skeletonColumn(base, 3)),
+          const SizedBox(width: 10),
+          Expanded(child: _skeletonColumn(base, 3)),
+        ],
+      ),
+    );
+  }
+
+  Widget _skeletonColumn(Color base, int count) {
+    return Column(
+      children: [
+        for (var i = 0; i < count; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: _CardSkeleton(color: base),
+          ),
+      ],
+    );
+  }
+}
+
+/// 卡片流骨架卡片：4:3 封面占位 + 若干文字条。
+class _CardSkeleton extends StatelessWidget {
+  const _CardSkeleton({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 4 / 3,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        _skeletonBar(color, 12),
+        const SizedBox(height: 6),
+        _skeletonBar(color, 12, widthFactor: 0.7),
+        const SizedBox(height: 8),
+        _skeletonBar(color, 10, widthFactor: 0.5),
+        const SizedBox(height: 6),
+        _skeletonBar(color, 10, widthFactor: 0.8),
+      ],
+    );
+  }
+}
+
+/// 列表布局骨架行。
+class _ListSkeletonRow extends StatelessWidget {
+  const _ListSkeletonRow({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 112,
+            child: AspectRatio(
+              aspectRatio: 4 / 3,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: color,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _skeletonBar(color, 12),
+                const SizedBox(height: 8),
+                _skeletonBar(color, 12, widthFactor: 0.65),
+                const SizedBox(height: 10),
+                _skeletonBar(color, 10, widthFactor: 0.4),
+                const SizedBox(height: 8),
+                _skeletonBar(color, 10, widthFactor: 0.75),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 骨架文字条。
+class _SkeletonBar extends StatelessWidget {
+  const _SkeletonBar(this.color, this.height, {this.widthFactor = 1});
+
+  final Color color;
+  final double height;
+  final double widthFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    return FractionallySizedBox(
+      alignment: Alignment.centerLeft,
+      widthFactor: widthFactor,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(4),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _skeletonBar(Color color, double height, {double widthFactor = 1}) {
+  return _SkeletonBar(color, height, widthFactor: widthFactor);
+}

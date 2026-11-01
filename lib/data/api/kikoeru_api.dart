@@ -367,8 +367,9 @@ class KikoeruApi {
     return TrackTreeParser.dedupeVersions(tracks, preferLossless: preferLossless);
   }
 
+  /// 标签列表（ASMR One 匿名可用的路径为 `/tags/`，自建 Kikoeru 可能只支持 `/tags`）。
   Future<List<Tag>> fetchTags() async {
-    final list = await _getJsonList('/tags');
+    final list = await _getJsonListWithFallback(['/tags/', '/tags']);
     return list
         .whereType<Map>()
         .map((e) => Tag.fromJson(Map<String, dynamic>.from(e)))
@@ -376,10 +377,37 @@ class KikoeruApi {
   }
 
   Future<List<Circle>> fetchCircles() async {
-    final list = await _getJsonList('/circles');
+    final list = await _getJsonListWithFallback(['/circles/', '/circles']);
     return list
         .whereType<Map>()
         .map((e) => Circle.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  /// 声优列表（用于搜索联想）。
+  Future<List<Map<String, dynamic>>> fetchVasRaw() async {
+    final list = await _getJsonListWithFallback(['/vas/', '/vas']);
+    return list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// 标签原始列表（保留 i18n 字段，用于搜索联想）。
+  Future<List<Map<String, dynamic>>> fetchTagsRaw() async {
+    final list = await _getJsonListWithFallback(['/tags/', '/tags']);
+    return list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  /// 社团原始列表（用于搜索联想）。
+  Future<List<Map<String, dynamic>>> fetchCirclesRaw() async {
+    final list = await _getJsonListWithFallback(['/circles/', '/circles']);
+    return list
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
         .toList();
   }
 
@@ -487,6 +515,27 @@ class KikoeruApi {
       }
     }
     throw ApiException('响应格式异常', type: ApiErrorType.parse);
+  }
+
+  /// 依次尝试多个路径，用于兼容不同部署的尾部斜杠差异
+  /// （ASMR One 的 `/tags/` 匿名可用，而 `/tags` 需要登录）。
+  Future<List<dynamic>> _getJsonListWithFallback(
+    List<String> paths, {
+    Map<String, dynamic>? query,
+  }) async {
+    ApiException? lastError;
+    for (final path in paths) {
+      try {
+        return await _getJsonList(path, query: query);
+      } on ApiException catch (e) {
+        lastError = e;
+        if (e.type == ApiErrorType.network || e.type == ApiErrorType.timeout) {
+          rethrow;
+        }
+      }
+    }
+    throw lastError ??
+        ApiException('资源不存在', type: ApiErrorType.notFound);
   }
 
   Future<dynamic> _get(String path, {Map<String, dynamic>? query}) async {

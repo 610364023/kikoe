@@ -82,6 +82,7 @@ class PlayerCoverImage extends StatelessWidget {
     this.height,
     this.borderRadius = 20,
     this.iconSize = 40,
+    this.fit = BoxFit.cover,
   });
 
   final String? url;
@@ -89,6 +90,7 @@ class PlayerCoverImage extends StatelessWidget {
   final double? height;
   final double borderRadius;
   final double iconSize;
+  final BoxFit fit;
 
   @override
   Widget build(BuildContext context) {
@@ -108,7 +110,7 @@ class PlayerCoverImage extends StatelessWidget {
         ? placeholder
         : CachedNetworkImage(
             imageUrl: imageUrl,
-            fit: BoxFit.cover,
+            fit: fit,
             width: width,
             height: height,
             fadeInDuration: const Duration(milliseconds: 200),

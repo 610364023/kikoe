@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -60,10 +61,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
-    final topPadding = MediaQuery.maybeOf(context)?.padding.top ?? 0;
-    final maxScroll = (kWorkDetailHeaderHeight - kToolbarHeight - topPadding)
-        .clamp(1.0, 1000.0);
-    _collapse.value = (_scrollController.offset / maxScroll)
+    _collapse.value = (_scrollController.offset / 180)
         .clamp(0.0, 1.0)
         .toDouble();
   }
@@ -196,6 +194,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
               collapse: _collapse,
               onReload: () => _load(showLoading: false),
             ),
+            SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
             SliverToBoxAdapter(
               child: WorkDetailInfoSection(
                 work: work,
@@ -368,3 +367,4 @@ class _WorkDetailSkeleton extends StatelessWidget {
     );
   }
 }
+

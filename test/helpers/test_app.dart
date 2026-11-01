@@ -13,6 +13,7 @@ import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
+import 'package:kikoe/services/tags/tag_catalog.dart';
 import 'package:kikoe/state/app_settings.dart';
 import 'package:kikoe/state/asr_state.dart';
 import 'package:kikoe/state/auth_state.dart';
@@ -43,6 +44,7 @@ class TestHarness {
     required this.asr,
     required this.search,
     required this.collection,
+    required this.tagCatalog,
   });
 
   final Directory rootDir;
@@ -56,6 +58,7 @@ class TestHarness {
   final AsrState asr;
   final SearchState search;
   final CollectionState collection;
+  final TagCatalog tagCatalog;
 
   /// 构造测试环境。
   ///
@@ -68,6 +71,7 @@ class TestHarness {
     DownloadsState Function(AppServices services)? downloadsBuilder,
     AsrState Function(AppServices services)? asrBuilder,
     SearchState Function(KikoeruApi api, int historyLimit)? searchBuilder,
+    TagCatalog Function(KikoeruApi api)? tagCatalogBuilder,
   }) async {
     final root = await setUpTestEnvironment(preferences: preferences);
     await SecureStore.instance.deleteAll();
@@ -81,12 +85,15 @@ class TestHarness {
     await auth.initialize();
     final cache = LyricCache();
     final subtitles = SubtitleRepository(api: fakeApi, cache: cache);
+    final tagCatalog =
+        tagCatalogBuilder?.call(fakeApi) ?? TagCatalog(api: fakeApi);
     final services = AppServices(
       settings: settings,
       auth: auth,
       api: fakeApi,
       lyricCache: cache,
       subtitles: subtitles,
+      tagCatalog: tagCatalog,
     );
     final mediaResolver = MediaResolver(services);
     final collection = CollectionState();
@@ -121,6 +128,7 @@ class TestHarness {
       asr: asr,
       search: search,
       collection: collection,
+      tagCatalog: tagCatalog,
     );
   }
 
@@ -179,6 +187,7 @@ class TestHarness {
         ChangeNotifierProvider<AsrState>.value(value: asr),
         ChangeNotifierProvider<SearchState>.value(value: search),
         ChangeNotifierProvider<CollectionState>.value(value: collection),
+        ChangeNotifierProvider<TagCatalog>.value(value: tagCatalog),
       ],
       child: MaterialApp(
         title: AppInfo.appName,
@@ -219,6 +228,7 @@ class TestHarness {
     asr.dispose();
     search.dispose();
     collection.dispose();
+    tagCatalog.dispose();
     auth.dispose();
     api.dispose();
   }
@@ -233,6 +243,13 @@ Future<void> setPhoneSurface(WidgetTester tester) async {
     tester.view.resetDevicePixelRatio();
   });
   await tester.pump();
+}
+
+/// 触发 flutter_cache_manager 的 10s 清理定时器，避免残留在 FakeAsync 中
+/// 导致 "A Timer is still pending"。
+Future<void> drainImageCacheTimers(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 11));
+  await tester.pump(const Duration(milliseconds: 16));
 }
 
 /// 推进若干帧，等待一次性异步加载（fake API 立即完成）渲染。

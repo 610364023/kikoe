@@ -267,7 +267,7 @@ class _CategoryGridSkeleton extends StatelessWidget {
       return SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, index) => Container(
-            height: WorkSliverGrid.listTileHeight(context) - 16,
+            height: 104,
             margin: const EdgeInsets.symmetric(
               horizontal: AppSpacing.pagePadding,
               vertical: AppSpacing.xs,
@@ -315,53 +315,31 @@ class _CategoryGridSkeleton extends StatelessWidget {
       );
     }
 
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = WorkSliverGrid.columnsFor(width);
-    final spacing = width >= 700 ? 16.0 : 12.0;
-    const padding = AppSpacing.pagePadding;
-    final itemWidth = (width - padding * 2 - (columns - 1) * spacing) / columns;
-    return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(padding, 0, padding, padding),
-      sliver: SliverGrid(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: spacing,
-          mainAxisExtent:
-              itemWidth * (3 / 4) + WorkSliverGrid.cardTextHeight(context),
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (context, index) => Card(
-            clipBehavior: Clip.antiAlias,
-            color: scheme.surfaceContainerLow,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AspectRatio(
-                  aspectRatio: 4 / 3,
-                  child: DecoratedBox(decoration: BoxDecoration(color: base)),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _skeletonBar(base, 12),
-                      const SizedBox(height: 6),
-                      _skeletonBar(base, 12, widthFactor: 0.7),
-                      const SizedBox(height: 8),
-                      _skeletonBar(base, 10, widthFactor: 0.45),
-                      const SizedBox(height: 6),
-                      _skeletonBar(base, 10, widthFactor: 0.75),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          childCount: columns * 3,
+    // 卡片流骨架：双列卡片占位（封面 4:3）。
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, AppSpacing.lg),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: _skeletonColumn(base, 3)),
+            const SizedBox(width: 10),
+            Expanded(child: _skeletonColumn(base, 3)),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _skeletonColumn(Color base, int count) {
+    return Column(
+      children: [
+        for (var i = 0; i < count; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: _CategoryCardSkeleton(color: base),
+          ),
+      ],
     );
   }
 
@@ -376,6 +354,53 @@ class _CategoryGridSkeleton extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
         ),
       ),
+    );
+  }
+}
+
+/// 分类页卡片骨架：4:3 封面占位 + 文字条。
+class _CategoryCardSkeleton extends StatelessWidget {
+  const _CategoryCardSkeleton({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(double height, {double widthFactor = 1}) {
+      return FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: widthFactor,
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        AspectRatio(
+          aspectRatio: 4 / 3,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        bar(12),
+        const SizedBox(height: 6),
+        bar(12, widthFactor: 0.7),
+        const SizedBox(height: 8),
+        bar(10, widthFactor: 0.5),
+        const SizedBox(height: 6),
+        bar(10, widthFactor: 0.8),
+      ],
     );
   }
 }

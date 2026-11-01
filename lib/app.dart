@@ -9,6 +9,7 @@ import 'data/models/collection.dart';
 import 'services/media/media_resolver.dart';
 import 'state/app_settings.dart';
 import 'state/asr_state.dart';
+import 'services/tags/tag_catalog.dart';
 import 'state/auth_state.dart';
 import 'state/downloads_state.dart';
 import 'state/playback/playback_controller.dart';
@@ -79,6 +80,9 @@ class _KikoeAppState extends State<KikoeApp> {
         ChangeNotifierProvider<AsrState>.value(value: _asr),
         ChangeNotifierProvider<SearchState>.value(value: _search),
         ChangeNotifierProvider<CollectionState>.value(value: _collection),
+        ChangeNotifierProvider<TagCatalog>.value(
+          value: _services.tagCatalog,
+        ),
       ],
       child: const _MaterialAppRoot(),
     );
@@ -121,3 +125,4 @@ class _MaterialAppRoot extends StatelessWidget {
     );
   }
 }
+

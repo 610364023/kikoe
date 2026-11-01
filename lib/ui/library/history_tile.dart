@@ -33,8 +33,9 @@ class HistoryTile extends StatelessWidget {
       FormatUtils.percentText(entry.progressRatio),
       FormatUtils.relative(entry.updatedAt.toIso8601String()),
     ];
-    return WorkListTile(
+    return WorkListRow(
       work: entry.work,
+      coverWidth: 96,
       subtitle: parts.join(' · '),
       showProgress: true,
       progress: entry.progressRatio,
@@ -44,7 +45,7 @@ class HistoryTile extends StatelessWidget {
         onPressed: onContinue,
         style: TextButton.styleFrom(
           visualDensity: VisualDensity.compact,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 4),
           foregroundColor: theme.colorScheme.primary,
         ),
         child: const Text('继续收听'),

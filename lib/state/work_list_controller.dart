@@ -1,4 +1,5 @@
 import '../core/constants.dart';
+import '../data/api/api_exception.dart';
 import '../data/api/kikoeru_api.dart';
 import '../data/models/work.dart';
 import 'package:flutter/foundation.dart';
@@ -236,12 +237,10 @@ class WorkListController extends ChangeNotifier {
   }
 
   String _describeError(Object error) {
+    if (error is ApiException) return error.friendlyMessage;
     final message = error.toString();
     if (message.contains('ApiException')) {
-      return message
-          .replaceAll('ApiException(', '')
-          .replaceAll(')', '')
-          .trim();
+      return '网络请求失败，请检查网络或服务器地址';
     }
     return '加载失败，请稍后重试';
   }
@@ -326,4 +325,5 @@ class HomeFeedState extends ChangeNotifier {
     super.dispose();
   }
 }
+
 

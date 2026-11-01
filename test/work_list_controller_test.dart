@@ -209,7 +209,7 @@ void main() {
       final controller =
           WorkListController(api: api, query: const WorkQuery(pageSize: 2));
       await controller.loadInitial();
-      expect(controller.error, contains('network'));
+      expect(controller.error, '网络连接失败，请检查网络或服务器地址');
       expect(controller.initialized, isTrue);
       expect(controller.isEmpty, isTrue);
       expect(controller.works, isEmpty);

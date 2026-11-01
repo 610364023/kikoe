@@ -14,8 +14,8 @@ import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../state/downloads_state.dart';
 import '../../state/search_state.dart';
-import '../common/cover_image.dart';
 import '../common/states.dart';
+import '../common/work_cover.dart';
 import '../library/playlist_picker_sheet.dart';
 import '../search/search_page.dart';
 import 'work_actions.dart';
@@ -40,9 +40,9 @@ Future<void> _openSearch(BuildContext context, String keyword) async {
 }
 
 /// 详情页 SliverAppBar 展开高度。
-const double kWorkDetailHeaderHeight = 360;
+const double kWorkDetailHeaderHeight = 240;
 
-/// 作品详情页顶部的折叠 AppBar：模糊封面背景 + 大封面 + 标题，折叠后显示标题。
+/// 详情页顶栏（固定紧凑）：折叠时只显示返回/标题/操作。
 class WorkDetailAppBar extends StatelessWidget {
   const WorkDetailAppBar({
     super.key,
@@ -54,8 +54,6 @@ class WorkDetailAppBar extends StatelessWidget {
 
   final Work work;
   final List<PlayableTrack> tracks;
-
-  /// 0 = 完全展开，1 = 折叠为普通 AppBar。
   final ValueListenable<double> collapse;
   final VoidCallback? onReload;
 
@@ -64,7 +62,6 @@ class WorkDetailAppBar extends StatelessWidget {
     final theme = Theme.of(context);
     return SliverAppBar(
       pinned: true,
-      expandedHeight: kWorkDetailHeaderHeight,
       backgroundColor: theme.colorScheme.surface,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
@@ -78,15 +75,14 @@ class WorkDetailAppBar extends StatelessWidget {
       title: ValueListenableBuilder<double>(
         valueListenable: collapse,
         builder: (context, progress, _) {
-          final value = ((progress - 0.72) / 0.28).clamp(0.0, 1.0);
-          if (value <= 0.01) return const SizedBox.shrink();
+          final value = (progress * 1.6).clamp(0.0, 1.0);
           return Opacity(
             opacity: value,
             child: Text(
               work.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium?.copyWith(
+              style: theme.textTheme.titleSmall?.copyWith(
                 color: theme.colorScheme.onSurface,
                 fontWeight: FontWeight.w600,
               ),
@@ -104,11 +100,9 @@ class WorkDetailAppBar extends StatelessWidget {
         ),
         const SizedBox(width: 4),
       ],
-      flexibleSpace: _FlexibleHeader(work: work, collapse: collapse),
     );
   }
 }
-
 /// 作品详情信息区（统计、徽章、声优、语言版本、标签、操作区、继续播放）。
 class WorkDetailInfoSection extends StatelessWidget {
   const WorkDetailInfoSection({
@@ -447,149 +441,142 @@ class _MenuItem extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 折叠头部
+// ---------------------------------------------------------------------------
+// 紧凑头部（封面 + 完整标题 + 元信息）
 // ---------------------------------------------------------------------------
 
-class _FlexibleHeader extends StatelessWidget {
-  const _FlexibleHeader({required this.work, required this.collapse});
+/// 详情页可滚动头部：左侧小封面 + 右侧完整标题与元信息，整体高度紧凑
+/// （不再用大块模糊背景占半屏）。
+class WorkDetailHeader extends StatelessWidget {
+  const WorkDetailHeader({super.key, required this.work});
 
   final Work work;
-  final ValueListenable<double> collapse;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final services = context.read<AppServices>();
     final coverUrl = services.api.coverUrl(work, size: CoverSize.main);
-    final placeholder = theme.colorScheme.surfaceContainerHighest;
-
     return Stack(
-      fit: StackFit.expand,
       children: [
-        ImageFiltered(
-          imageFilter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
-          child: CachedNetworkImage(
-            imageUrl: coverUrl,
-            fit: BoxFit.cover,
-            placeholder: (_, __) => ColoredBox(color: placeholder),
-            errorWidget: (_, __, ___) => ColoredBox(color: placeholder),
-          ),
-        ),
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0x73000000), Color(0x1F000000), Color(0xB3000000)],
+        Positioned.fill(
+          child: ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+            child: CachedNetworkImage(
+              imageUrl: coverUrl,
+              fit: BoxFit.cover,
+              placeholder: (_, __) =>
+                  ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
+              errorWidget: (_, __, ___) =>
+                  ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
             ),
           ),
         ),
-        ValueListenableBuilder<double>(
-          valueListenable: collapse,
-          builder: (context, progress, _) => ColoredBox(
-            color: theme.colorScheme.surface.withValues(
-              alpha: (progress * 1.15).clamp(0.0, 1.0),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.32),
+                  Colors.black.withValues(alpha: 0.58),
+                ],
+              ),
             ),
           ),
         ),
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 22,
-          child: ValueListenableBuilder<double>(
-            valueListenable: collapse,
-            child: _HeaderContent(work: work),
-            builder: (context, progress, child) => Opacity(
-              opacity: (1 - progress * 1.8).clamp(0.0, 1.0),
-              child: child,
-            ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Hero(
+                tag: 'work-cover-${work.id}',
+                child: _HeroCover(work: work, width: 118),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      work.title,
+                      softWrap: true,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        height: 1.28,
+                        shadows: const [
+                          Shadow(color: Colors.black54, blurRadius: 10),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    if (work.displayCircle.isNotEmpty)
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: Icon(
+                              Icons.groups_rounded,
+                              size: 13,
+                              color: Colors.white70,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              work.displayCircle,
+                              softWrap: true,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: Colors.white70,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 3,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          work.workNo,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: Colors.white70,
+                          ),
+                        ),
+                        if (work.release != null && work.release!.isNotEmpty)
+                          Text(
+                            FormatUtils.date(work.release),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.white70,
+                            ),
+                          ),
+                        if (work.rating > 0)
+                          Text(
+                            '★ ${FormatUtils.rating(work.rating)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.amber.shade200,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ],
-    );
-  }
-}
-
-class _HeaderContent extends StatelessWidget {
-  const _HeaderContent({required this.work});
-
-  final Work work;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final shadow = const Shadow(color: Colors.black54, blurRadius: 12);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        // 封面保持作品原始 4:3 比例，宽度控制在 200~232 之间。
-        final coverWidth = (constraints.maxWidth * 0.6)
-            .clamp(200.0, 232.0)
-            .toDouble();
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Hero(
-                tag: 'work-cover-${work.id}',
-                child: _HeroCover(work: work, width: coverWidth),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              work.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                height: 1.25,
-                shadows: [shadow],
-              ),
-            ),
-            const SizedBox(height: 7),
-            Row(
-              children: [
-                if (work.displayCircle.isNotEmpty) ...[
-                  const Icon(
-                    Icons.groups_rounded,
-                    size: 14,
-                    color: Colors.white70,
-                  ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      work.displayCircle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.white70,
-                        shadows: [shadow],
-                      ),
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                Text(
-                  work.workNo,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: Colors.white60,
-                  ),
-                ),
-                if (work.release != null && work.release!.isNotEmpty) ...[
-                  const SizedBox(width: 10),
-                  Text(
-                    FormatUtils.date(work.release),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: Colors.white60,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        );
-      },
     );
   }
 }
@@ -605,30 +592,27 @@ class _HeroCover extends StatelessWidget {
     return Container(
       width: width,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(8),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.35),
-            blurRadius: 22,
-            offset: const Offset(0, 10),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: AspectRatio(
-        aspectRatio: CoverImage.aspectRatio,
-        child: CoverImage(
-          work: work,
-          width: width,
-          borderRadius: 16,
-          showNsfwBadge: true,
-          size: CoverSize.main,
-        ),
+      child: WorkCover(
+        work: work,
+        size: CoverSize.main,
+        borderRadius: 8,
+        showRjBadge: false,
+        showDateBadge: false,
+        showSubtitleBadge: false,
+        width: width,
       ),
     );
   }
 }
-
-// ---------------------------------------------------------------------------
 // 信息区子组件
 // ---------------------------------------------------------------------------
 
@@ -1040,3 +1024,6 @@ class _ContinueCard extends StatelessWidget {
     );
   }
 }
+
+
+

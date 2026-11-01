@@ -11,15 +11,15 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 ## 功能特性
 
 ### 浏览与搜索
-- 首页四条作品流：最新发布 / 热门作品 / 高评分 / 有中文字幕，支持下拉刷新与「查看全部」分类列表
-- 「继续收听」横向轨道，显示上次播放进度，点击回到详情继续
-- 搜索：关键词 / 声优 / 标签 / RJ・BJ・VJ 作品编号；350ms 防抖自动搜索 + 手动提交
-- 排序与筛选：发售日 / 收录时间 / 销量 / 评分 / 评价数、升降序、仅字幕、隐藏 R18
-- 搜索历史（本地持久化、可删除 / 清空）与热门标签
-- 卡片流 / 列表两种作品布局可切换；卡片 4:3 封面 + 社团 / 声优 / 发售日 / 评分 / 销量等完整元数据
+- 首页三段排序信息流：**最新 / 热门 / 高分**，分段切换各自保留滚动位置与已分页数据
+- 完整卡片信息流（masonry 双列、高度可变）：**完整封面（按图片实际宽高比，加载前 4:3 占位）+ 完整标题 + 标签/字幕/R18 徽章 + 评分/销量**；支持卡片流 / 列表两种布局一键切换
+- 搜索：关键词 / 声优 / 标签 / RJ・BJ・VJ 作品编号，**仅提交时搜索**；输入过程中实时联想标签 / 社团 / 声优（TagCatalog 本地缓存 7 天，最多 8 条，点击生成 `$tag:` / `$circle:` / `$va:` DSL 查询）
+- 排序与筛选底栏：发售日 / 收录时间 / 销量 / 评分 / 评价数、升降序、仅字幕、隐藏 R18
+- 搜索历史（本地持久化、可删除 / 清空）与热门标签空态
+- 分类列表页复用搜索页筛选与布局能力
 
 ### 作品详情
-- 大图头部：封面、社团、声优、标签、语言版本、R18 / 字幕徽章、销量与评分
+- **紧凑头部（约 110dp）**：左侧小封面 + 右侧完整标题（不截断）/ 社团 / RJ 编号 / 发售日 / 评分；下方标签、声优、语言版本与 R18 / 字幕徽章
 - 曲目树按文件夹分组、可折叠；每行显示时长、字幕徽章、下载状态
 - 一键播放全部 / 随机播放 / 继续播放 / 下载全部 / 收藏 / 加入队列 / 下一首播放
 - 长按曲目：立即播放、下一首、加入队列、下载、删除下载、生成 ASR 歌词、复制曲目名
@@ -29,7 +29,9 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 ### 播放
 - 基于 `audio_service` + `just_audio` 的后台播放，MediaSession 通知栏 / 锁屏控制
 - 通知栏歌词（可开关，节流写入当前歌词行）
-- 全局迷你播放器与全屏播放页：模糊封面背景、可滚动歌词、点击歌词跳转
+- **全屏播放页双模式、零滚动**：封面模式 = 完整比例封面（左右 ±10s 叠层、CV 叠字、状态角标）→ 曲目大字与作品/分组 → 歌词预览（3~5 行、当前行高亮，点击进入歌词模式）→ 次级行（定时 / A-B / 收藏）→ 进度条（缓冲、拖动预览、A/B 标记）→ 主控件行（队列 / 上一首 / 播放暂停 / 下一首 / 循环）
+- **歌词模式**（点击封面模式歌词预览进入）：左侧收起按钮 + 缩略封面/曲目顶栏，中间歌词列表自动滚动高亮、可拖动；点击歌词区 / 收起按钮 / 系统返回键退出并回到封面模式（底部播放控件保持可用）；来源标签区分内嵌字幕与 ASR，无歌词时显示 ASR 生成引导
+- 全局迷你播放器：曲目信息、当前歌词、播放控制与无歌词回退
 - 队列管理：临时队列、拖拽排序、删除、清空、另存为本地歌单、下一首播放 / 加入队列
 - 循环模式（不循环 / 单曲 / 列表循环）、随机播放、倍速、音量
 - 定时关闭：倒计时 / 播完当前曲目，支持淡出
@@ -60,27 +62,31 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 
 ## 截图
 
-> 以下截图来自 Android 模拟器真机运行（真实网络数据；部分封面按隐私设置处理）。
+> 以下截图来自 Android 模拟器真机运行（1080×2400，真实网络数据；部分封面按隐私设置处理）。
 
-| 首页 | 作品详情 |
+| 首页（卡片流） | 首页（列表布局） |
 | --- | --- |
-| ![首页](docs/screenshots/android_12_home_meta.png) | ![作品详情](docs/screenshots/android_13_detail_new.png) |
+| ![首页卡片流](docs/screenshots/real_01_home_cards.png) | ![首页列表](docs/screenshots/real_02_home_list.png) |
 
-| 搜索（卡片流） | 搜索（列表布局） |
+| 搜索 | 标签联想 |
 | --- | --- |
-| ![搜索](docs/screenshots/android_15_search_fixed.png) | ![搜索列表](docs/screenshots/android_16_search_list.png) |
+| ![搜索](docs/screenshots/real_03_search.png) | ![标签联想](docs/screenshots/real_04_search_suggestions.png) |
 
-| 播放器（同步歌词） | 播放队列 |
+| 搜索结果（卡片流） | 作品详情（紧凑头部） |
 | --- | --- |
-| ![播放器歌词](docs/screenshots/android_28_player_lyrics.png) | ![播放队列](docs/screenshots/android_20_queue.png) |
+| ![搜索结果](docs/screenshots/real_05_search_results.png) | ![作品详情](docs/screenshots/real_06_detail.png) |
 
-| 定时关闭 | 下载 |
+| 播放页（封面模式 + 歌词预览） | 歌词模式（全屏） |
 | --- | --- |
-| ![定时关闭](docs/screenshots/android_21_sleep_timer.png) | ![下载](docs/screenshots/android_34_download_progress.png) |
+| ![播放页](docs/screenshots/real_07_player.png) | ![全屏歌词](docs/screenshots/real_08_lyrics_fullscreen.png) |
 
-| 设置 |
-| --- |
-| ![设置](docs/screenshots/android_23_settings.png) |
+| 播放队列 | 设置 |
+| --- | --- |
+| ![播放队列](docs/screenshots/real_09_queue.png) | ![设置](docs/screenshots/real_10_settings.png) |
+
+| 收藏 | 下载 |
+| --- | --- |
+| ![收藏](docs/screenshots/real_11_collection.png) | ![下载](docs/screenshots/real_12_downloads.png) |
 
 ---
 
@@ -118,7 +124,7 @@ flutter test
 - Android APK：`build/app/outputs/flutter-apk/app-debug.apk`（release 为 `app-release.apk`）
 - Windows：`build/windows/x64/runner/Release/kikoe.exe`（debug 在 `Debug` 目录）
 
-> 本次交付已附带构建好的 Android release APK：`dist/kikoe-1.0.0-release.apk`（约 62.6 MB，debug 签名，可直接 `adb install` 体验）。
+> 本次交付已附带构建好的 Android release APK：`dist/kikoe-1.0.0-release.apk`（65,673,547 bytes / 约 62.6 MB，debug 签名，2026-11-01 构建，可直接 `adb install` 体验）。
 > 已在 Android 模拟器（API 36.1）上完成真机级验收：真实网络浏览 / 搜索 / 播放 / 同步歌词 / 通知栏 MediaSession / 下载 / 断网离线播放（含字幕）/ 深浅色主题均验证通过。
 
 ## 服务器与账号
@@ -164,6 +170,7 @@ lib/
 │   ├── download/             # 下载引擎、断点续传、manifest
 │   ├── cache/                # 音频流缓存与存储统计
 │   ├── asr/                  # ASR 客户端、分段、时间轴合并
+│   ├── tags/                 # 标签 / 社团 / 声优联想目录（TagCatalog）
 │   └── subtitle/             # 字幕仓库与歌词缓存
 ├── state/                    # AppSettings / Auth / Search / Collection /
 │                             # Downloads / Asr / WorkList / Playback
@@ -175,7 +182,7 @@ lib/
     ├── downloads/            # 下载页与下载设置
     ├── settings/             # 设置页、服务器/登录页
     ├── asr/                  # ASR 设置区块与生成面板
-    └── common/               # 封面、作品卡片/网格、空态/错误态等
+    └── common/               # 完整封面 WorkCover、作品卡片/网格（masonry）、空态/错误态等
 test/                         # 单元测试 + widget 测试 + 测试基础设施
 docs/                         # 接口文档、真实响应样例、QA 报告、截图
 ```

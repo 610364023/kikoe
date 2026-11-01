@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
@@ -7,7 +8,7 @@ import '../../state/app_settings.dart';
 import 'states.dart';
 import 'work_card.dart';
 
-/// 作品集展示布局：卡片流 / 列表。
+/// 作品集展示布局切换：卡片流 / 列表。
 class WorkLayoutToggle extends StatelessWidget {
   const WorkLayoutToggle({super.key, this.dense = false});
 
@@ -19,6 +20,7 @@ class WorkLayoutToggle extends StatelessWidget {
       (settings) => settings.workLayout,
     );
     return SegmentedButton<WorkLayout>(
+      key: const ValueKey('work-layout-toggle'),
       segments: const [
         ButtonSegment(
           value: WorkLayout.card,
@@ -48,7 +50,16 @@ class WorkLayoutToggle extends StatelessWidget {
   }
 }
 
-/// 自适应列数的作品网格（Sliver 版本，用于 CustomScrollView）。
+/// 自适应列数：手机 2 列（masonry 可变高度），平板递增。
+int workColumnsFor(double width) {
+  if (width >= 1400) return 6;
+  if (width >= 1100) return 5;
+  if (width >= 860) return 4;
+  if (width >= 620) return 3;
+  return 2;
+}
+
+/// 作品网格（Sliver 版本）：卡片流为 masonry 两列、高度可变；列表为单列行。
 class WorkSliverGrid extends StatelessWidget {
   const WorkSliverGrid({
     super.key,
@@ -57,8 +68,9 @@ class WorkSliverGrid extends StatelessWidget {
     this.loadingMore = false,
     this.hasMore = false,
     this.onLoadMore,
-    this.padding = const EdgeInsets.fromLTRB(16, 0, 16, 16),
+    this.padding = const EdgeInsets.fromLTRB(12, 0, 12, 16),
     this.layout = WorkLayout.card,
+    this.onLongPressWork,
     this.columns,
   });
 
@@ -69,48 +81,43 @@ class WorkSliverGrid extends StatelessWidget {
   final VoidCallback? onLoadMore;
   final EdgeInsetsGeometry padding;
   final WorkLayout layout;
+  final void Function(Work work)? onLongPressWork;
   final int? columns;
 
-  static int columnsFor(double width) {
-    if (width >= 1400) return 6;
-    if (width >= 1100) return 5;
-    if (width >= 860) return 4;
-    if (width >= 620) return 3;
-    return 2;
-  }
+  /// 兼容旧代码（masonry 不再需要预估高度）。
+  @Deprecated('masonry 布局不再需要预估卡片高度')
+  static double cardTextHeight(BuildContext context) =>
+      158 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
 
-  /// 卡片流中卡片文字区域所需高度（随系统字体缩放）。
-  static double cardTextHeight(BuildContext context) {
-    final scale =
-        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6).toDouble();
-    return 158 * scale;
-  }
-
-  /// 列表布局单行高度（随系统字体缩放）。
-  static double listTileHeight(BuildContext context) {
-    final scale =
-        MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6).toDouble();
-    return 124 * scale;
-  }
+  @Deprecated('masonry 布局不再需要预估高度')
+  static double listTileHeight(BuildContext context) =>
+      124 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.6);
 
   @override
   Widget build(BuildContext context) {
     if (layout == WorkLayout.list) {
+      final resolved = padding.resolve(Directionality.of(context));
       return SliverPadding(
-        padding: EdgeInsets.only(
-          top: padding.resolve(Directionality.of(context)).top,
-          bottom: padding.resolve(Directionality.of(context)).bottom,
+        padding: EdgeInsets.fromLTRB(
+          resolved.left < 16 ? 16 : resolved.left,
+          resolved.top,
+          resolved.right < 16 ? 16 : resolved.right,
+          resolved.bottom,
         ),
         sliver: SliverList(
           delegate: SliverChildBuilderDelegate(
             (context, index) {
-              if (index >= works.length) {
-                return _loadMoreIndicator();
-              }
+              if (index >= works.length) return _loadMoreIndicator();
               final work = works[index];
-              return WorkListTile(
-                work: work,
-                onTap: () => onTapWork(work),
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: WorkListRow(
+                  work: work,
+                  onTap: () => onTapWork(work),
+                  onLongPress: onLongPressWork == null
+                      ? null
+                      : () => onLongPressWork!(work),
+                ),
               );
             },
             childCount: works.length + (loadingMore ? 1 : 0),
@@ -120,43 +127,33 @@ class WorkSliverGrid extends StatelessWidget {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    final columnCount = columns ?? columnsFor(width);
-    final spacing = width >= 700 ? 16.0 : 12.0;
-    final contentPadding = padding.resolve(Directionality.of(context));
-    final itemWidth = (width -
-            contentPadding.horizontal -
-            (columnCount - 1) * spacing) /
-        columnCount;
+    final columnCount = columns ?? workColumnsFor(width);
     return SliverPadding(
       padding: padding,
-      sliver: SliverGrid(
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columnCount,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: spacing,
-          mainAxisExtent: itemWidth * (3 / 4) + cardTextHeight(context),
-        ),
-        delegate: SliverChildBuilderDelegate(
-          (context, index) {
-            if (index >= works.length) {
-              return _loadMoreIndicator();
-            }
-            final work = works[index];
-            return WorkCard(
-              work: work,
-              onTap: () => onTapWork(work),
-            );
-          },
-          childCount: works.length + (hasMore ? 1 : 0),
-        ),
+      sliver: SliverMasonryGrid.count(
+        crossAxisCount: columnCount,
+        mainAxisSpacing: 18,
+        crossAxisSpacing: 10,
+        childCount: works.length + (loadingMore ? 1 : 0),
+        itemBuilder: (context, index) {
+          if (index >= works.length) return _loadMoreIndicator();
+          final work = works[index];
+          return WorkCard(
+            work: work,
+            onTap: () => onTapWork(work),
+            onLongPress: onLongPressWork == null
+                ? null
+                : () => onLongPressWork!(work),
+          );
+        },
       ),
     );
   }
 
   Widget _loadMoreIndicator() {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(16),
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 20),
+      child: Center(
         child: SizedBox(
           width: 22,
           height: 22,
@@ -167,14 +164,14 @@ class WorkSliverGrid extends StatelessWidget {
   }
 }
 
-/// 独立滚动的作品集合（卡片流 / 列表两种布局，用于搜索、分类、收藏等页面）。
+/// 独立滚动的作品集合（masonry 卡片流 / 列表）。
 class WorkGrid extends StatelessWidget {
   const WorkGrid({
     super.key,
     required this.works,
     required this.onTapWork,
     this.controller,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.fromLTRB(12, 8, 12, 24),
     this.onRefresh,
     this.loadingMore = false,
     this.hasMore = false,
@@ -222,80 +219,52 @@ class WorkGrid extends StatelessWidget {
     }
 
     final width = MediaQuery.sizeOf(context).width;
-    final columnCount = columns ?? WorkSliverGrid.columnsFor(width);
-    final spacing = width >= 700 ? 16.0 : 12.0;
+    final columnCount = columns ?? workColumnsFor(width);
     final resolvedPadding = padding.resolve(Directionality.of(context));
-    final itemWidth = (width -
-            resolvedPadding.horizontal -
-            (columnCount - 1) * spacing) /
-        columnCount;
 
-    final slivers = <Widget>[
-      if (header != null) SliverToBoxAdapter(child: header!),
-      if (layout == WorkLayout.list)
-        SliverPadding(
-          padding: EdgeInsets.only(
-            top: resolvedPadding.top,
-            bottom: resolvedPadding.bottom,
-          ),
-          sliver: SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                if (index >= works.length) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.2),
-                      ),
+    Widget body = CustomScrollView(
+      controller: controller,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (header != null) SliverToBoxAdapter(child: header!),
+        if (layout == WorkLayout.list)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              resolvedPadding.left < 16 ? 16 : resolvedPadding.left,
+              resolvedPadding.top,
+              resolvedPadding.right < 16 ? 16 : resolvedPadding.right,
+              resolvedPadding.bottom,
+            ),
+            sliver: SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  if (index >= works.length) return _footerLoader();
+                  final work = works[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: WorkListRow(
+                      work: work,
+                      onTap: () => onTapWork(work),
+                      onLongPress: onLongPressWork == null
+                          ? null
+                          : () => onLongPressWork!(work),
                     ),
                   );
-                }
-                final work = works[index];
-                return WorkListTile(
-                  work: work,
-                  onTap: () => onTapWork(work),
-                  onLongPress: onLongPressWork == null
-                      ? null
-                      : () => onLongPressWork!(work),
-                );
-              },
-              childCount: works.length + (loadingMore ? 1 : 0),
+                },
+                childCount: works.length + (loadingMore ? 1 : 0),
+              ),
             ),
-          ),
-        )
-      else
-        SliverPadding(
-          padding: EdgeInsets.only(
-            left: resolvedPadding.left,
-            right: resolvedPadding.right,
-            top: resolvedPadding.top,
-            bottom: resolvedPadding.bottom,
-          ),
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          )
+        else
+          SliverPadding(
+            padding: padding,
+            sliver: SliverMasonryGrid.count(
               crossAxisCount: columnCount,
-              mainAxisSpacing: 16,
-              crossAxisSpacing: spacing,
-              mainAxisExtent:
-                  itemWidth * (3 / 4) + WorkSliverGrid.cardTextHeight(context),
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                if (index >= works.length) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(strokeWidth: 2.2),
-                      ),
-                    ),
-                  );
-                }
+              mainAxisSpacing: 18,
+              crossAxisSpacing: 10,
+              childCount: works.length + (loadingMore ? 1 : 0),
+              itemBuilder: (context, index) {
+                if (index >= works.length) return _footerLoader();
                 final work = works[index];
                 return WorkCard(
                   work: work,
@@ -305,16 +274,9 @@ class WorkGrid extends StatelessWidget {
                       : () => onLongPressWork!(work),
                 );
               },
-              childCount: works.length + (loadingMore ? 1 : 0),
             ),
           ),
-        ),
-    ];
-
-    Widget body = CustomScrollView(
-      controller: controller,
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: slivers,
+      ],
     );
 
     if (onRefresh != null) {
@@ -322,15 +284,29 @@ class WorkGrid extends StatelessWidget {
     }
     return body;
   }
+
+  Widget _footerLoader() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: 20),
+      child: Center(
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: CircularProgressIndicator(strokeWidth: 2.2),
+        ),
+      ),
+    );
+  }
 }
 
-/// 首页横向作品轨道（卡片流）。
+/// 兼容旧代码：横向作品轨道（首页已改为卡片信息流）。
+@Deprecated('首页已改为卡片信息流')
 class WorkRail extends StatelessWidget {
   const WorkRail({
     super.key,
     required this.works,
     required this.onTapWork,
-    this.height = 262,
+    this.height = 320,
     this.itemWidth = 180,
     this.loading = false,
     this.emptyHint,
@@ -377,10 +353,16 @@ class WorkRail extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 12),
         itemBuilder: (context, index) {
           final work = works[index];
-          return WorkCompactCard(
-            work: work,
+          return SizedBox(
             width: itemWidth,
-            onTap: () => onTapWork(work),
+            child: SingleChildScrollView(
+              physics: const NeverScrollableScrollPhysics(),
+              child: WorkCard(
+                work: work,
+                onTap: () => onTapWork(work),
+                showProgress: false,
+              ),
+            ),
           );
         },
       ),
@@ -388,10 +370,12 @@ class WorkRail extends StatelessWidget {
   }
 }
 
+/// 兼容旧代码：横向轨道骨架。
+@Deprecated('首页已改为卡片信息流')
 class WorkRailSkeleton extends StatelessWidget {
   const WorkRailSkeleton({
     super.key,
-    this.height = 262,
+    this.height = 320,
     this.itemWidth = 180,
   });
 
@@ -412,11 +396,10 @@ class WorkRailSkeleton extends StatelessWidget {
           width: itemWidth,
           decoration: BoxDecoration(
             color: color.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(8),
           ),
         ),
       ),
     );
   }
 }
-

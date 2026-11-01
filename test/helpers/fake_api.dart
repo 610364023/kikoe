@@ -55,10 +55,56 @@ class FakeKikoeruApi extends KikoeruApi {
   final List<int> workDetailCalls = [];
   final List<int> trackCalls = [];
   final List<String> textCalls = [];
+  int fetchTagsRawCalls = 0;
+  int fetchCirclesRawCalls = 0;
+  int fetchVasRawCalls = 0;
 
   final Map<int, Work> workDetails = {};
   final Map<int, List<TrackNode>> trackNodes = {};
   final Map<String, String> texts = {};
+
+  /// TagCatalog 数据源（`/api/tags/`）。
+  List<Map<String, dynamic>> tagsRaw = [
+    {
+      'id': 497,
+      'name': 'ASMR',
+      'count': 10783,
+      'i18n': {
+        'zh-cn': {'name': 'ASMR'},
+        'ja-jp': {'name': 'ASMR'},
+      },
+    },
+    {
+      'id': 500,
+      'name': '耳かき',
+      'count': 820,
+      'i18n': {
+        'zh-cn': {'name': '掏耳'},
+        'ja-jp': {'name': '耳かき'},
+      },
+    },
+    {'id': 526, 'name': '睡眠', 'count': 1200},
+    {
+      'id': 68,
+      'name': '淫語',
+      'count': 640,
+      'i18n': {
+        'zh-cn': {'name': '淫语'},
+      },
+    },
+  ];
+
+  /// TagCatalog 数据源（`/api/circles/`）。
+  List<Map<String, dynamic>> circlesRaw = [
+    {'id': 1006034, 'name': '无糖可乐', 'count': 45},
+    {'id': 42470, 'name': '耳元工作室', 'count': 12},
+  ];
+
+  /// TagCatalog 数据源（`/api/vas/`）。
+  List<Map<String, dynamic>> vasRaw = [
+    {'id': 'va-1', 'name': '恋鈴桃歌', 'count': 90},
+    {'id': 'va-2', 'name': '陽向葵ゅか', 'count': 5},
+  ];
 
   Future<void> _maybeDelay() async {
     if (delay > Duration.zero) await Future<void>.delayed(delay);
@@ -177,6 +223,36 @@ class FakeKikoeruApi extends KikoeruApi {
     await _maybeDelay();
     _maybeFail();
     return const [];
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchTagsRaw() async {
+    fetchTagsRawCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    return tagsRaw
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchCirclesRaw() async {
+    fetchCirclesRawCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    return circlesRaw
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
+  }
+
+  @override
+  Future<List<Map<String, dynamic>>> fetchVasRaw() async {
+    fetchVasRawCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    return vasRaw
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList(growable: false);
   }
 
   @override

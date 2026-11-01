@@ -14,7 +14,12 @@ class FakeSearchState extends SearchState {
     required super.api,
     List<Work>? allWorks,
     super.historyLimit = 20,
-  }) : _allWorks = allWorks ?? const [];
+    List<String>? initialHistory,
+  }) : _allWorks = allWorks ?? const [] {
+    for (final keyword in initialHistory ?? const <String>[]) {
+      _recordHistoryEntry(keyword);
+    }
+  }
 
   final List<Work> _allWorks;
   final List<Work> _results = [];
@@ -23,6 +28,12 @@ class FakeSearchState extends SearchState {
   String _keyword = '';
   bool _hasResults = false;
   final List<Tag> _tags = const [];
+
+  /// 最近一次搜索/应用筛选使用的查询，便于断言页面交互。
+  WorkQuery? lastQuery;
+
+  /// searchWorks 被调用次数。
+  int searchCalls = 0;
 
   @override
   List<Work> get works => List.unmodifiable(_results);
@@ -75,6 +86,8 @@ class FakeSearchState extends SearchState {
 
   @override
   Future<void> searchWorks(WorkQuery query) async {
+    searchCalls++;
+    lastQuery = query;
     _query = query;
     _keyword = (query.keyword ?? '').trim();
     _hasResults = true;
