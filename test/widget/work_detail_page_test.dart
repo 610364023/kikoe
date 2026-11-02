@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart'
     show BackdropFilter, CustomScrollView, Icons, ValueKey;
-import 'package:kikoe/data/models/track.dart';
-import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/data/models/dedicated_playlist.dart';
+import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
 import '../helpers/settle.dart';
@@ -29,23 +29,30 @@ void main() {
     await settleRealAsync(tester);
   }
 
-  testWidgets('作品详情渲染头部信息与曲目列表', (tester) async {
+  Future<void> scrollDown(WidgetTester tester, {double dy = -600}) async {
+    await tester.drag(find.byType(CustomScrollView), Offset(0, dy));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+  }
+
+  testWidgets('作品详情渲染头部信息与文件列表', (tester) async {
     await pumpDetail(tester);
 
     expect(find.text(TestData.work(0).title), findsWidgets);
     expect(find.textContaining('无糖可乐'), findsWidgets);
     expect(find.text('播放全部'), findsOneWidget);
-    expect(find.text('下载全部'), findsOneWidget);
+    // 第六轮：「下载全部」改为纯图标按钮（tooltip 保留）。
+    expect(find.byTooltip('下载全部'), findsOneWidget);
 
-    // 曲目区在头部下方，滚动后可见。
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    expect(find.text('曲目'), findsWidgets);
-    expect(find.text('Track1 第1轨'), findsWidgets);
+    // 文件列表在头部下方，滚动后可见（默认原始模式）。
+    await scrollDown(tester);
+    expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
+    expect(find.textContaining('Track1 第1轨'), findsWidgets);
+    expect(find.textContaining('.vtt'), findsWidgets);
   });
 
   testWidgets('点击「播放全部」把曲目交给播放器', (tester) async {
+    final work = TestData.work(0);
     await pumpDetail(tester);
 
     await tester.tap(find.text('播放全部'));
@@ -54,14 +61,16 @@ void main() {
 
     expect(harness.playback.calls, contains('playWork'));
     expect(harness.playback.lastTracks.length, 3);
-    expect(harness.playback.lastWork?.id, TestData.work(0).id);
+    expect(harness.playback.lastWork?.id, work.id);
     expect(harness.playback.current, isNotNull);
+    // 从作品直接播放 → 清空播放来源。
+    expect(harness.playbackSource.playlistName, isNull);
   });
 
   testWidgets('收藏按钮切换收藏状态', (tester) async {
     await pumpDetail(tester);
     expect(find.byIcon(Icons.favorite_border_rounded), findsWidgets);
-    await tester.tap(find.byTooltip('收藏').first);
+    await tester.tap(find.byTooltip('收藏（长按收藏到歌单）'));
     await tester.pump();
     await pumpFrames(tester, count: 4);
     await flushTimers(tester);
@@ -69,117 +78,133 @@ void main() {
     expect(harness.collection.isFavorite(TestData.work(0).id), isTrue);
   });
 
-  testWidgets('第四轮头部：无模糊背景、封面+完整标题、标签无 #/DLsite、社团+声优合并', (tester) async {
+  testWidgets('第六轮头部：封面+完整标题、标签无 #/DLsite、社团+声优合并、操作区圆形图标', (tester) async {
     await pumpDetail(tester);
     final work = TestData.work(0);
 
-    // 顶部仅封面 + 完整标题，没有旧的模糊背景。
     expect(find.byType(BackdropFilter), findsNothing);
     expect(find.text(work.title), findsWidgets);
-    // 标签无 # 前缀、无 DLsite 字样。
     expect(find.textContaining('#'), findsNothing);
     expect(find.textContaining('DLsite'), findsNothing);
-    expect(find.textContaining('DLsite'), findsNothing);
-    // 社团 + 声优无前缀合并一行。
     expect(find.text('无糖可乐'), findsOneWidget);
     expect(find.textContaining('恋鈴桃歌'), findsWidgets);
-    // 操作区仍在首屏。
+    // 播放全部为文字主按钮；下载/收藏为纯图标按钮。
     expect(find.text('播放全部'), findsOneWidget);
-    expect(find.text('下载全部'), findsOneWidget);
+    expect(find.text('下载全部'), findsNothing);
+    expect(find.byTooltip('下载全部'), findsOneWidget);
+    expect(find.byTooltip('收藏（长按收藏到歌单）'), findsOneWidget);
   });
 
-  testWidgets('第四轮标题：封面与标题并列、detail-title-toggle 可点击', (tester) async {
+  testWidgets('第六轮标题：封面与标题并列、detail-title-toggle 可点击', (tester) async {
     await pumpDetail(tester);
     final work = TestData.work(0);
 
     expect(find.byKey(const ValueKey('detail-title-toggle')), findsOneWidget);
     expect(find.text(work.title), findsWidgets);
-    // 标题旁有封面（124 宽）。
     final coverSize = tester.getSize(find.byType(WorkCover).first);
     expect(coverSize.width, closeTo(124, 1));
-    // 无翻译控制器时点击标题安全（不崩溃、仍显示标题）。
     await tester.tap(find.byKey(const ValueKey('detail-title-toggle')));
     await tester.pump();
     expect(find.text(work.title), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('目录树：文件夹折叠 / 字幕文件不显示 / txt 文档行', (tester) async {
+  testWidgets('原始模式：完整文件树（含字幕/文档），文件夹可折叠，模式/名称切换为图标胶囊', (tester) async {
+    await pumpDetail(tester);
+    await scrollDown(tester);
+
+    // 默认无专门播放列表 → 原始模式；专辑段 disabled。
+    expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-mode-album')), findsOneWidget);
+    expect(find.byKey(const ValueKey('detail-name-toggle')), findsOneWidget);
+    // 默认展开偏好目录：音频与字幕（.vtt）都展示。
+    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
+    expect(find.textContaining('Track1 第1轨.mp3.vtt'), findsWidgets);
+    // 未展开的「插画」目录中的图片不可见。
+    expect(find.text('封面.jpg'), findsNothing);
+    await tester.tap(find.text('插画'));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.text('封面.jpg'), findsOneWidget);
+
+    // 折叠/展开「音频」目录。
+    await tester.tap(find.text('音频').first);
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.textContaining('Track1 第1轨.mp3'), findsNothing);
+    await tester.tap(find.text('音频').first);
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
+
+    // 无播放列表时专辑段不可用：不出现专辑列表卡片。
+    expect(find.byKey(const ValueKey('detail-mode-album')), findsOneWidget);
+    expect(find.textContaining('暂无播放列表'), findsNothing);
+    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
+  });
+
+  testWidgets('原始模式长按多选：显示操作栏并可退出', (tester) async {
+    await pumpDetail(tester);
+    await scrollDown(tester);
+
+    await tester.longPress(
+      find.byKey(const ValueKey('detail-file-row-1707990/1001')),
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(find.text('已选 1 项'), findsOneWidget);
+    expect(find.text('全选'), findsWidgets);
+    expect(find.byKey(const ValueKey('detail-create-playlist')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('detail-add-to-playlist')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('下载所选'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('退出多选'));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.text('已选 1 项'), findsNothing);
+  });
+
+  testWidgets('专辑模式：有专门播放列表时默认专辑，可播放列表条目', (tester) async {
     await setPhoneSurface(tester);
     final work = TestData.work(0);
-    final nodes = [
-      TrackNode(
-        type: 'folder',
-        title: '音频',
-        children: [
-          TrackNode(
-            type: 'audio',
-            hash: '1707990/1001',
-            title: '01 第一轨.mp3',
-            workId: work.id,
-            workNo: work.workNo,
-            workTitle: work.title,
-            mediaStreamUrl: 'https://example.test/1.mp3',
-            mediaDownloadUrl: 'https://example.test/1.mp3',
-            durationSeconds: 120,
-          ),
-          TrackNode(
-            type: 'text',
-            hash: '1707990/2001',
-            title: '01 第一轨.mp3.vtt',
-            workId: work.id,
-            workNo: work.workNo,
-            workTitle: work.title,
-            mediaStreamUrl: 'https://example.test/1.vtt',
-          ),
-          TrackNode(
-            type: 'text',
-            hash: '1707990/2002',
-            title: '台本.txt',
-            workId: work.id,
-            workNo: work.workNo,
-            workTitle: work.title,
-            mediaStreamUrl: 'https://example.test/script.txt',
-          ),
-        ],
+    harness.seedWorkDetail(work);
+    final entry = PlaylistEntry.fromPlaybackTrack(TestData.playbackTrack());
+    final playlist = (await tester.runAsync(
+      () => harness.playlists.createPlaylist(
+        name: '我的专辑列表',
+        workId: work.id,
+        workTitle: work.title,
+        entries: [entry],
       ),
-    ];
-    harness.seedWorkDetail(work, nodes: nodes);
+    ))!;
     await tester.pumpWidget(harness.app(WorkDetailPage(work: work)));
     await pumpFrames(tester, count: 12);
     await settleRealAsync(tester);
+    await scrollDown(tester);
 
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
+    expect(find.text('我的专辑列表'), findsOneWidget);
+    expect(
+      find.byKey(ValueKey('album-playlist-${playlist.id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey('album-track-${playlist.id}-0')),
+      findsOneWidget,
+    );
 
-    expect(find.text('曲目'), findsWidgets);
-    expect(find.textContaining('第一轨'), findsWidgets);
-    // 专辑模式下字幕文件不出现在目录树；txt 文档行显示在「其他内容」。
-    expect(find.textContaining('.vtt'), findsNothing);
-    expect(find.text('台本.txt'), findsOneWidget);
-    expect(find.textContaining('台本 / 文本文档'), findsOneWidget);
+    await tester.tap(find.byKey(ValueKey('album-track-${playlist.id}-0')));
+    await tester.pump();
+    expect(harness.playback.calls, contains('playQueue'));
+    expect(harness.playback.queue.length, 1);
 
-    // 回到顶部切换「原始」模式（模式切换控件随列表滚动，不能先滚走）。
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, 900));
+    // 切回原始模式可看到完整文件树。
+    await tester.tap(find.byKey(const ValueKey('detail-mode-original')));
     await tester.pump();
     await pumpFrames(tester, count: 6);
-    await tester.tap(find.text('原始'));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    expect(find.textContaining('音频'), findsWidgets);
-    await tester.tap(find.textContaining('音频').first);
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-    expect(find.textContaining('第一轨'), findsNothing);
-    expect(find.text('台本.txt'), findsNothing);
-    await tester.tap(find.textContaining('音频').first);
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-    expect(find.textContaining('第一轨'), findsWidgets);
+    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
   });
 
   testWidgets('加载失败显示错误重试', (tester) async {

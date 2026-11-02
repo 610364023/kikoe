@@ -341,14 +341,12 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
                   children: [
                     Text(
                       widget.node.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: theme.textTheme.titleSmall,
                     ),
                     Text(
                       '台本 / 文本文档 · 编码：$_encodingLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),

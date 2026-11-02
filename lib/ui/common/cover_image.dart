@@ -40,8 +40,7 @@ class CoverImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final services = context.read<AppServices>();
-    final blur =
-        !forceNoBlur && work.nsfw && services.settings.blurNsfwCovers;
+    final blur = !forceNoBlur && work.nsfw && services.settings.blurNsfwCovers;
     final url = services.api.coverUrl(work, size: size);
     final theme = Theme.of(context);
     final placeholderColor = theme.colorScheme.surfaceContainerHighest;
@@ -90,14 +89,16 @@ class CoverImage extends StatelessWidget {
               left: 6,
               top: 6,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.55),
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: const Text(
                   'R18',
+                  softWrap: true,
+                  maxLines: null,
+                  overflow: TextOverflow.visible,
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 10,
@@ -111,14 +112,16 @@ class CoverImage extends StatelessWidget {
               right: 6,
               bottom: 6,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.primary,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
                   '字幕',
+                  softWrap: true,
+                  maxLines: null,
+                  overflow: TextOverflow.visible,
                   style: TextStyle(
                     color: theme.colorScheme.onPrimary,
                     fontSize: 10,
@@ -147,18 +150,16 @@ class _Placeholder extends StatelessWidget {
       child: icon == null
           ? Icon(
               Icons.headphones_rounded,
-              color: Theme.of(context)
-                  .colorScheme
-                  .onSurfaceVariant
-                  .withValues(alpha: 0.4),
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
               size: 28,
             )
           : Icon(
               icon,
-              color: Theme.of(context)
-                  .colorScheme
-                  .onSurfaceVariant
-                  .withValues(alpha: 0.5),
+              color: Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
               size: 24,
             ),
     );

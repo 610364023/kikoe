@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' show TextField, TextInputAction, ValueKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 
@@ -17,7 +18,7 @@ void main() {
       searchBuilder: (api, historyLimit) => search = FakeSearchState(
         api: api,
         allWorks: TestData.works(),
-        initialHistory: const ['旧关键词'],
+        initialHistory: const [r'$tag:耳かき$', '旧关键词'],
       ),
       tagCatalogBuilder: (api) => FakeTagCatalog(api: api),
     );
@@ -52,10 +53,18 @@ void main() {
     await pumpHome(tester);
     await focusSearch(tester);
 
-    expect(find.text('搜索历史'), findsOneWidget);
-    expect(find.text('旧关键词'), findsOneWidget);
-    expect(find.text('热门标签'), findsOneWidget);
-    expect(find.text('ASMR'), findsWidgets);
+    // 第六轮：建议面板查询为空时只显示搜索历史（无标题、无热门标签）。
+    expect(find.text('搜索历史'), findsNothing);
+    expect(find.text('热门标签'), findsNothing);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey(r'home-history-$tag:耳かき$')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('home-history-delete-旧关键词')),
+      findsOneWidget,
+    );
     expect(find.byKey(const ValueKey('home-search-filter')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-advanced')), findsOneWidget);
   });
@@ -119,6 +128,49 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
   });
 
+  testWidgets('内嵌标签可点击删除，历史 DSL 点击转标签并搜索', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    // 点击含 DSL 的搜索历史 → 转成内嵌 token 并提交搜索。
+    await tester.tap(find.byKey(const ValueKey(r'home-history-$tag:耳かき$')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(search.lastQuery?.keyword, r'$tag:耳かき$');
+    expect(find.byKey(const ValueKey('home-search-cancel')), findsOneWidget);
+
+    // 点击标签上的 × 删除 token，回到未搜索状态。
+    await tester.tap(find.byTooltip('删除标签'));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
+  });
+
+  testWidgets('输入联想 → 添加内嵌标签 → backspace 删除最后一个标签', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+
+    // 输入框获得焦点时，backspace 删除最后一个内嵌标签（best-effort）。
+    await tester.tap(find.byKey(const ValueKey('home-search-field')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+  });
   testWidgets('搜索筛选面板可打开并取消', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);

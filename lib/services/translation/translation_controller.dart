@@ -335,6 +335,13 @@ class TranslationController extends ChangeNotifier {
   Future<List<String>> translateLyricLines(List<String> lines) =>
       translateLines(lines);
 
+  /// 翻译专辑模式播放列表中的曲目名（只保留主名称，独立缓存）。
+  ///
+  /// 与 `translate(name, TranslationScene.playlistTrack)` 等价，便于
+  /// work-detail 专辑模式调用；失败返回 null（调用方显示原文）。
+  Future<String?> translatePlaylistTrack(String name) =>
+      translate(name, TranslationScene.playlistTrack);
+
   /// 测试连接：DeepSeek（若已配置 Key）与 Bing 免费通道都会各自探测一次。
   ///
   /// 返回是否所有「已配置 / 可测」渠道都成功；详细结果见 [testMessage]。

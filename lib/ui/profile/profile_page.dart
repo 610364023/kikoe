@@ -667,8 +667,6 @@ class _AccountHeroCard extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -676,8 +674,6 @@ class _AccountHeroCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       status,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: scheme.onSurfaceVariant,
                       ),
@@ -714,8 +710,6 @@ class _AccountHeroCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   auth.serverUrl,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -845,7 +839,6 @@ class _StatTile extends StatelessWidget {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     value,
-                    maxLines: 1,
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                     ),
@@ -854,8 +847,6 @@ class _StatTile extends StatelessWidget {
                 const SizedBox(height: 1),
                 Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -951,4 +942,3 @@ class _ProfileSection extends StatelessWidget {
     return result;
   }
 }
-

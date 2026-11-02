@@ -37,6 +37,9 @@ class EmptyState extends StatelessWidget {
             Text(
               title,
               textAlign: TextAlign.center,
+              softWrap: true,
+              maxLines: null,
+              overflow: TextOverflow.visible,
               style: theme.textTheme.titleMedium?.copyWith(
                 color: theme.colorScheme.onSurface,
               ),
@@ -46,6 +49,9 @@ class EmptyState extends StatelessWidget {
               Text(
                 subtitle!,
                 textAlign: TextAlign.center,
+                softWrap: true,
+                maxLines: null,
+                overflow: TextOverflow.visible,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -96,6 +102,9 @@ class ErrorView extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
+              softWrap: true,
+              maxLines: null,
+              overflow: TextOverflow.visible,
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -136,9 +145,12 @@ class LoadingView extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               message!,
+              softWrap: true,
+              maxLines: null,
+              overflow: TextOverflow.visible,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ],
@@ -176,11 +188,20 @@ class SectionHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: theme.textTheme.titleMedium),
+                Text(
+                  title,
+                  softWrap: true,
+                  maxLines: null,
+                  overflow: TextOverflow.visible,
+                  style: theme.textTheme.titleMedium,
+                ),
                 if (subtitle != null) ...[
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
+                    softWrap: true,
+                    maxLines: null,
+                    overflow: TextOverflow.visible,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -212,11 +233,18 @@ void showSnack(BuildContext context, String message, {bool error = false}) {
   if (messenger == null) return;
   messenger
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: error
-          ? Theme.of(context).colorScheme.errorContainer
-          : null,
-      duration: const Duration(seconds: 2),
-    ));
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          softWrap: true,
+          maxLines: null,
+          overflow: TextOverflow.visible,
+        ),
+        backgroundColor: error
+            ? Theme.of(context).colorScheme.errorContainer
+            : null,
+        duration: const Duration(seconds: 2),
+      ),
+    );
 }

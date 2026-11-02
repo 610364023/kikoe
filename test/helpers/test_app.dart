@@ -13,6 +13,7 @@ import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
 import 'package:kikoe/services/playback/persistent_playlist_store.dart';
+import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
@@ -22,6 +23,8 @@ import 'package:kikoe/state/auth_state.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/state/playback/playback_controller.dart';
 import 'package:kikoe/state/playback_list_state.dart';
+import 'package:kikoe/state/playback_source_state.dart';
+import 'package:kikoe/state/playlist_state.dart';
 import 'package:kikoe/state/search_state.dart';
 import 'package:provider/provider.dart';
 
@@ -52,6 +55,9 @@ class TestHarness {
     required this.markerStore,
     required this.persistentPlaylist,
     required this.playbackList,
+    required this.dedicatedPlaylists,
+    required this.playlists,
+    required this.playbackSource,
   });
 
   final Directory rootDir;
@@ -69,6 +75,9 @@ class TestHarness {
   final MarkerStore markerStore;
   final PersistentPlaylistStore persistentPlaylist;
   final PlaybackListState playbackList;
+  final DedicatedPlaylistStore dedicatedPlaylists;
+  final PlaylistState playlists;
+  final PlaybackSourceState playbackSource;
 
   /// 构造测试环境。
   ///
@@ -104,6 +113,11 @@ class TestHarness {
     await persistentPlaylist.initialize();
     final playbackList = PlaybackListState(store: persistentPlaylist);
     await playbackList.initialize();
+    final dedicatedPlaylists = DedicatedPlaylistStore();
+    await dedicatedPlaylists.initialize();
+    final playlists = PlaylistState(store: dedicatedPlaylists);
+    await playlists.initialize();
+    final playbackSource = PlaybackSourceState();
     final services = AppServices(
       settings: settings,
       auth: auth,
@@ -113,6 +127,7 @@ class TestHarness {
       tagCatalog: tagCatalog,
       markerStore: markerStore,
       persistentPlaylist: persistentPlaylist,
+      dedicatedPlaylists: dedicatedPlaylists,
     );
     final mediaResolver = MediaResolver(services);
     final collection = CollectionState();
@@ -151,6 +166,9 @@ class TestHarness {
       markerStore: markerStore,
       persistentPlaylist: persistentPlaylist,
       playbackList: playbackList,
+      dedicatedPlaylists: dedicatedPlaylists,
+      playlists: playlists,
+      playbackSource: playbackSource,
       );
   }
 
@@ -215,6 +233,13 @@ class TestHarness {
           value: persistentPlaylist,
         ),
         ChangeNotifierProvider<PlaybackListState>.value(value: playbackList),
+        ChangeNotifierProvider<DedicatedPlaylistStore>.value(
+          value: dedicatedPlaylists,
+        ),
+        ChangeNotifierProvider<PlaylistState>.value(value: playlists),
+        ChangeNotifierProvider<PlaybackSourceState>.value(
+          value: playbackSource,
+        ),
       ],
       child: MaterialApp(
         title: AppInfo.appName,
@@ -258,6 +283,9 @@ class TestHarness {
     tagCatalog.dispose();
     markerStore.dispose();
     playbackList.dispose();
+    playlists.dispose();
+    playbackSource.dispose();
+    dedicatedPlaylists.dispose();
     persistentPlaylist.dispose();
     auth.dispose();
     api.dispose();

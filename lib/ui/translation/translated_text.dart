@@ -35,7 +35,7 @@ class AutoTranslatedText extends StatefulWidget {
     this.maxLines,
     this.showOriginal = false,
     this.originalStyle,
-    this.overflow = TextOverflow.ellipsis,
+    this.overflow = TextOverflow.visible,
     this.retryCooldown = const Duration(seconds: 30),
   });
 
@@ -225,6 +225,3 @@ class _AutoTranslatedTextState extends State<AutoTranslatedText> {
     );
   }
 }
-
-
-

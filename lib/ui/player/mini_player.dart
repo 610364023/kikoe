@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../state/playback/playback_controller.dart';
+import '../../state/playback_source_state.dart';
+import '../common/marquee_text.dart';
 import '../navigation/app_routes.dart';
 import 'player_common.dart';
 import 'player_page.dart';
@@ -23,7 +25,7 @@ class MiniPlayer extends StatelessWidget {
     if (track == null) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
-    final lyricLine = controller.lyric?.cueAt(controller.position)?.text;
+    final source = context.watch<PlaybackSourceState>();
     final total = controller.duration;
     final ratio = total.inMilliseconds <= 0
         ? 0.0
@@ -31,9 +33,10 @@ class MiniPlayer extends StatelessWidget {
             0.0,
             1.0,
           );
-    final subtitle = (lyricLine != null && lyricLine.trim().isNotEmpty)
-        ? lyricLine.trim()
-        : track.subtitle;
+    // 灰字：播放列表名优先；非播放列表来源时显示作品标题。
+    final grayTitle = source.fromPlaylist
+        ? source.playlistName!
+        : cleanPlayerWorkTitle(track.workTitle);
 
     return GestureDetector(
       key: const Key('mini-player'),
@@ -61,55 +64,67 @@ class MiniPlayer extends StatelessWidget {
               minHeight: 2,
               backgroundColor: theme.colorScheme.surfaceContainerHighest,
             ),
-            SizedBox(
-              height: _coverHeight,
-              child: Row(
-                children: [
-                  PlayerCoverStrip(
-                    url: trackCoverUrl(context, track),
-                    height: _coverHeight,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          track.trackTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _coverHeight),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PlayerCoverStrip(
+                      url: trackCoverUrl(context, track),
+                      height: _coverHeight,
                     ),
-                  ),
-                  IconButton(
-                    key: const Key('mini-play-pause'),
-                    tooltip: controller.isPlaying ? '暂停' : '播放',
-                    onPressed: () => unawaited(controller.togglePlay()),
-                    icon: _MiniPlayIcon(controller: controller),
-                  ),
-                  IconButton(
-                    key: const Key('mini-queue'),
-                    tooltip: '播放列表',
-                    onPressed: () {
-                      PlayerPage.openQueueOnStart = true;
-                      unawaited(AppRoutes.openPlayer(context));
-                    },
-                    icon: const Icon(Icons.queue_music_rounded),
-                  ),
-                  const SizedBox(width: 2),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              track.trackTitle,
+                              softWrap: true,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                height: 1.3,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            SizedBox(
+                              width: double.infinity,
+                              child: MarqueeText(
+                                key: const Key('mini-work-title'),
+                                text: grayTitle,
+                                velocity: 22,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('mini-play-pause'),
+                      tooltip: controller.isPlaying ? '暂停' : '播放',
+                      onPressed: () => unawaited(controller.togglePlay()),
+                      icon: _MiniPlayIcon(controller: controller),
+                    ),
+                    IconButton(
+                      key: const Key('mini-queue'),
+                      tooltip: '播放列表',
+                      onPressed: () {
+                        PlayerPage.openQueueOnStart = true;
+                        unawaited(AppRoutes.openPlayer(context));
+                      },
+                      icon: const Icon(Icons.queue_music_rounded),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                ),
               ),
             ),
           ],

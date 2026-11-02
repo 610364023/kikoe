@@ -311,7 +311,7 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
               width: 88,
               height: 88,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(26),
+                borderRadius: AppRadius.radiusXl,
                 gradient: const LinearGradient(
                   colors: [AppTheme.seed, Color(0xFFB8438C)],
                   begin: Alignment.topLeft,
@@ -407,7 +407,7 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
         padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
         decoration: BoxDecoration(
           color: scheme.primaryContainer.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: AppRadius.radiusLg,
         ),
         child: Row(
           children: [
@@ -421,8 +421,6 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
                   const SizedBox(height: 2),
                   Text(
                     auth.serverUrl,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
@@ -796,7 +794,7 @@ class _WelcomeFeature extends StatelessWidget {
             height: 38,
             decoration: BoxDecoration(
               color: scheme.primaryContainer.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppRadius.radiusMd,
             ),
             child: Icon(icon, size: 20, color: scheme.onPrimaryContainer),
           ),

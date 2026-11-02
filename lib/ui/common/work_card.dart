@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
@@ -12,8 +13,11 @@ import 'work_cover.dart';
 
 /// 作品卡片（唯一布局：信息流卡片）。
 ///
-/// 自上而下：封面（真实比例/RJ/日期遮罩）→ 标题（完整不截断）→ 评级/销量 →
-/// 徽章（年龄/字幕）+ 全部标签（无 # 前缀）→ 社团与声优一行（社团在前、不加 CV 前缀）。
+/// 视觉约定（第六轮）：
+/// - 无描边、无阴影，圆角容器；
+/// - 封面**顶/左/右三边直接贴满**卡片（无 padding）；
+/// - 封面下方信息区使用与页面底色略有差异的表面色（浅色模式为白色）；
+/// - 标题完整显示、绝不截断（不设 maxLines、不使用省略号）。
 class WorkCard extends StatelessWidget {
   const WorkCard({
     super.key,
@@ -33,6 +37,7 @@ class WorkCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     HistoryEntry? history;
     if (showProgress) {
       history = context.select<CollectionState, HistoryEntry?>(
@@ -44,75 +49,72 @@ class WorkCard extends StatelessWidget {
       key: ValueKey('work-card-${work.id}'),
       child: Container(
         decoration: BoxDecoration(
-          color: theme.colorScheme.surface,
-          borderRadius: BorderRadius.circular(9),
-          border: Border.all(
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.55),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.05),
-              blurRadius: 8,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          color: AppSurfaces.cardElevated(scheme),
+          borderRadius: BorderRadius.circular(AppRadius.md),
         ),
-        padding: const EdgeInsets.all(6),
+        clipBehavior: Clip.antiAlias,
         child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            WorkCover(work: work, borderRadius: 6),
-            if (progress > 0.01)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
-                  child: LinearProgressIndicator(
-                    value: progress.clamp(0.0, 1.0),
-                    minHeight: 3,
-                    backgroundColor:
-                        theme.colorScheme.surfaceContainerHighest,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // 封面顶/左/右三边贴满卡片，不保留任何内边距。
+              WorkCover(work: work, borderRadius: 0),
+              if (progress > 0.01)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: progress.clamp(0.0, 1.0),
+                      minHeight: 3,
+                      backgroundColor: scheme.surfaceContainerHighest,
+                    ),
                   ),
                 ),
-              ),
-            const SizedBox(height: 8),
-            AutoTranslatedText(
-              text: work.title,
-              scene: TranslationScene.title,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                height: 1.25,
-              ),
-            ),
-            if (work.rating > 0 || work.dlCount > 0) ...[
-              const SizedBox(height: 3),
-              Text(
-                [
-                  if (work.rating > 0) '★ ${FormatUtils.rating(work.rating)}',
-                  if (work.dlCount > 0)
-                    '${FormatUtils.count(work.dlCount)} 销量',
-                ].join('  ·  '),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AutoTranslatedText(
+                      text: work.title,
+                      scene: TranslationScene.title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
+                      ),
+                    ),
+                    if (work.rating > 0 || work.dlCount > 0) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        [
+                          if (work.rating > 0)
+                            '★ ${FormatUtils.rating(work.rating)}',
+                          if (work.dlCount > 0)
+                            '${FormatUtils.count(work.dlCount)} 销量',
+                        ].join('  ·  '),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (work.tags.isNotEmpty ||
+                        work.hasSubtitle ||
+                        work.nsfw ||
+                        work.displayCircle.isNotEmpty ||
+                        work.vas.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      WorkMetaPills(work: work),
+                    ],
+                  ],
                 ),
               ),
             ],
-                        if (work.tags.isNotEmpty ||
-                work.hasSubtitle ||
-                work.nsfw ||
-                work.displayCircle.isNotEmpty ||
-                work.vas.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              WorkMetaPills(work: work),
-            ],
-
-          ],
-        ),
+          ),
         ),
       ),
     );
@@ -356,10 +358,10 @@ class _Pill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final child = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(999),
         border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Row(
@@ -369,15 +371,16 @@ class _Pill extends StatelessWidget {
             Icon(icon, size: 12, color: foreground),
             const SizedBox(width: 3),
           ],
-          Text(
-            text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.18,
-              color: foreground,
-              fontWeight: FontWeight.w500,
+          Flexible(
+            child: Text(
+              text,
+              softWrap: true,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.18,
+                color: foreground,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -385,7 +388,7 @@ class _Pill extends StatelessWidget {
     );
     if (onTap == null) return child;
     return InkWell(
-      borderRadius: BorderRadius.circular(6),
+      borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: child,
     );

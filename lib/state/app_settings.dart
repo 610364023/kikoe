@@ -198,16 +198,6 @@ class AppSettings extends ChangeNotifier {
     return generated;
   }
 
-  /// 详情页文件列表默认模式。
-  DetailFileMode get detailFileMode =>
-      DetailFileMode.fromValue(_values['detailFileMode']?.toString());
-
-  set detailFileMode(DetailFileMode value) {
-    _values['detailFileMode'] = value.value;
-    _scheduleSave();
-    notifyListeners();
-  }
-
   /// 播放页标题/名称是否优先显示译文（false = 原文）。
   bool get playerTitleTranslation =>
       _values['playerTitleTranslation'] != false;

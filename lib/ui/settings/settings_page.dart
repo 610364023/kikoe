@@ -385,11 +385,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.dns_outlined),
           title: const Text('服务器'),
-          subtitle: Text(
-            auth.serverUrl,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: Text(auth.serverUrl),
           trailing: const Icon(Icons.chevron_right_rounded),
           onTap: _openServerSetup,
         ),
@@ -526,34 +522,6 @@ class _SettingsPageState extends State<SettingsPage> {
           value: settings.detailTitleShowOriginal,
           onChanged: (value) => settings.detailTitleShowOriginal = value,
         ),
-        ListTile(
-          leading: const Icon(Icons.folder_copy_outlined),
-          title: const Text('详情页文件列表模式'),
-          subtitle: Text(
-            settings.detailFileMode == DetailFileMode.album
-                ? '专辑模式：优先偏好格式与无 SE 列表，特典按目录树折叠展示'
-                : '原始模式：完整原始目录树，不翻译并显示扩展名',
-          ),
-        ),
-        Padding(
-          padding: _controlPadding,
-          child: SizedBox(
-            width: double.infinity,
-            child: SegmentedButton<DetailFileMode>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: DetailFileMode.album, label: Text('专辑模式')),
-                ButtonSegment(
-                  value: DetailFileMode.original,
-                  label: Text('原始模式'),
-                ),
-              ],
-              selected: {settings.detailFileMode},
-              onSelectionChanged: (selection) =>
-                  settings.detailFileMode = selection.first,
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -631,7 +599,7 @@ class _SettingsPageState extends State<SettingsPage> {
             value: speed,
             isDense: true,
             underline: const SizedBox.shrink(),
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: AppRadius.radiusMd,
             items: [
               for (final speed in _playbackSpeeds)
                 DropdownMenuItem(value: speed.$1, child: Text(speed.$2)),
@@ -689,7 +657,7 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppRadius.radiusMd,
             ),
             child: Text(
               '示例歌词：声音就在耳边',
@@ -819,7 +787,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: AppRadius.radiusLg,
                   gradient: const LinearGradient(
                     colors: [AppTheme.seed, Color(0xFFB8438C)],
                     begin: Alignment.topLeft,
@@ -870,11 +838,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.cloud_outlined),
           title: const Text('当前服务器'),
-          subtitle: Text(
-            auth.serverUrl,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: Text(auth.serverUrl),
           trailing: const Icon(Icons.open_in_new_rounded, size: 18),
           onTap: () => _openUrl(auth.serverUrl),
         ),
@@ -982,8 +946,6 @@ class _SettingsSection extends StatelessWidget {
                       if (subtitle != null)
                         Text(
                           subtitle!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                           ),

@@ -322,6 +322,7 @@ class TranslationClient implements TranslationApi {
     final cap = switch (scene) {
       TranslationScene.document => documentMaxTokens,
       TranslationScene.fileName => 2048,
+      TranslationScene.playlistTrack => 2048,
       TranslationScene.title => 2048,
       TranslationScene.lyrics => 8192,
     };

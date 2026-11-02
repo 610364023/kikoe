@@ -14,6 +14,9 @@ enum TranslationScene {
   /// 曲目 / 文件名。
   fileName('fileName', '曲目文件名', '音轨、文件名（保留编号与扩展名）'),
 
+  /// 专辑模式播放列表中的曲目名（只保留主名称）。
+  playlistTrack('playlistTrack', '曲目列表名', '专辑模式播放列表中的曲目名（只保留主名称）'),
+
   /// 台本、说明等长文本。
   document('document', '台本正文', '台本、说明等长文本，分块翻译'),
 
@@ -36,6 +39,10 @@ enum TranslationScene {
     TranslationScene.title => '这是作品标题或社团名，请完整翻译、不要省略或概括（不要用省略号），不要添加说明或书名号。',
     TranslationScene.fileName =>
       '这是音轨/文件名，可能包含编号、扩展名、括号或连字符信息；保留编号、扩展名、结构与符号，只翻译其中可读的文字部分。',
+    TranslationScene.playlistTrack =>
+      '这是专辑模式播放列表中的曲目名，只翻译主名称：去掉文件名中的编号（01、#2、Track 03、[03] 等）、'
+          '类型前缀或后缀（SE有/无SE/効果音/ボイス/台本/おまけ 等）、扩展名（.mp3/.wav/.flac 等）、'
+          '多余符号与括号内的类型标注；不要输出编号；保持简短，不要解释。',
     TranslationScene.document => '这是台本或说明正文，逐句翻译并保留原有换行与段落结构，不要合并或省略段落。',
     TranslationScene.lyrics => '这是歌词或字幕中的一行/多行文本，只翻译内容本身，保持口语化、简短，保留语气词与拟声词。',
   };

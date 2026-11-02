@@ -19,6 +19,8 @@ import 'state/downloads_state.dart';
 import 'state/playback/playback_controller.dart';
 import 'state/playback/player_controller.dart';
 import 'state/playback_list_state.dart';
+import 'state/playback_source_state.dart';
+import 'state/playlist_state.dart';
 import 'state/search_state.dart';
 import 'ui/shell/app_shell.dart';
 
@@ -42,6 +44,8 @@ class _KikoeAppState extends State<KikoeApp> {
   late final PlaybackController _playback;
   late final TranslationController _translation;
   late final PlaybackListState _playbackList;
+  late final PlaylistState _playlists;
+  late final PlaybackSourceState _playbackSource;
 
   @override
   void initState() {
@@ -68,6 +72,9 @@ class _KikoeAppState extends State<KikoeApp> {
         (lines) async => _translation.translateLyricLines(lines);
     _playbackList = PlaybackListState(store: _services.persistentPlaylist);
     _playbackList.initialize();
+    _playlists = PlaylistState(store: _services.dedicatedPlaylists);
+    _playlists.initialize();
+    _playbackSource = PlaybackSourceState();
     _playback = createPlaybackController(
       _services,
       mediaResolver: _mediaResolver,
@@ -95,6 +102,8 @@ class _KikoeAppState extends State<KikoeApp> {
     _search.dispose();
     _translation.dispose();
     _playbackList.dispose();
+    _playlists.dispose();
+    _playbackSource.dispose();
     _services.auth.removeListener(_handleAuthChanged);
     _collection.dispose();
     super.dispose();
@@ -113,6 +122,10 @@ class _KikoeAppState extends State<KikoeApp> {
         ChangeNotifierProvider<AsrState>.value(value: _asr),
         ChangeNotifierProvider<SearchState>.value(value: _search),
         ChangeNotifierProvider<PlaybackListState>.value(value: _playbackList),
+        ChangeNotifierProvider<PlaylistState>.value(value: _playlists),
+        ChangeNotifierProvider<PlaybackSourceState>.value(
+          value: _playbackSource,
+        ),
         ChangeNotifierProvider<CollectionState>.value(value: _collection),
         ChangeNotifierProvider<TagCatalog>.value(
           value: _services.tagCatalog,

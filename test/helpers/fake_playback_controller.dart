@@ -197,12 +197,12 @@ class FakePlaybackController extends PlaybackController {
   }
 
   /// 便捷：用一条假曲目 + 歌词初始化，供播放页 / 迷你播放器测试。
-  void seedPlayingTrack({bool withLyric = true}) {
-    final track = TestData.playbackTrack();
+  void seedPlayingTrack({bool withLyric = true, PlaybackTrack? track}) {
+    final current = track ?? TestData.playbackTrack();
     _queue = TestData.playbackQueue();
-    _current = track;
+    _current = current;
     _currentIndex = 0;
-    _duration = track.duration;
+    _duration = current.duration;
     _position = const Duration(seconds: 2);
     _buffered = const Duration(seconds: 30);
     _playing = true;
@@ -211,7 +211,7 @@ class FakePlaybackController extends PlaybackController {
     _lyric = _subtitleLyric;
     _lyricSource = withLyric ? LyricSource.subtitle : LyricSource.none;
     _currentWork = TestData.work(0);
-    _works[track.workId] = TestData.work(0);
+    _works[current.workId] = TestData.work(0);
     notifyListeners();
   }
 

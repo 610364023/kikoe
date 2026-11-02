@@ -41,7 +41,9 @@ void main() {
 
     expect(find.byKey(const Key('mini-player')), findsOneWidget);
     expect(find.text('Track1 第1轨'), findsOneWidget);
-    expect(find.textContaining('夜里下起了小雨'), findsOneWidget);
+    // 第六轮：灰字行改为作品标题（可横向滚动），不再显示歌词。
+    expect(find.byKey(const Key('mini-work-title')), findsOneWidget);
+    expect(find.textContaining('雨夜咖啡馆'), findsOneWidget);
     expect(find.byKey(const Key('mini-play-pause')), findsOneWidget);
     expect(find.byKey(const Key('mini-queue')), findsOneWidget);
     // 本轮不再有「下一首」按钮。
@@ -52,6 +54,21 @@ void main() {
     expect(harness.playback.calls, contains('togglePlay'));
   });
 
+  testWidgets('MiniPlayer 播放来源列表名优先，长标题不截断且高度自适应', (tester) async {
+    harness.playbackSource.setPlaylistName('我的播放列表');
+    harness.playback.seedPlayingTrack(
+      track: TestData.playbackTrack(title: '这是一个非常长的曲目标题，用来验证迷你播放器不会截断'),
+    );
+    await pumpMini(tester);
+
+    expect(find.byKey(const Key('mini-work-title')), findsOneWidget);
+    expect(find.text('我的播放列表'), findsOneWidget);
+    // 高度自适应（封面基准 62，长标题可更高），不应写死 62。
+    final size = tester.getSize(find.byKey(const Key('mini-player')));
+    expect(size.height, greaterThanOrEqualTo(62));
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
   testWidgets('MiniPlayer 左右滑动切换上一首 / 下一首', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpMini(tester);

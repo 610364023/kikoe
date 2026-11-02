@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
-import '../../data/models/playback_track.dart';
+import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/work.dart';
 import '../../state/downloads_state.dart';
-import '../../state/playback/playback_controller.dart';
-import '../../state/playback_list_state.dart';
+import '../../state/playlist_state.dart';
 import '../../state/search_state.dart';
+import '../common/pill_widgets.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
 import '../navigation/app_routes.dart';
-import 'history_tile.dart';
 import 'library_work_grid.dart';
+import 'playlist_cover.dart';
+import 'playlist_detail_page.dart';
 import 'playlist_picker_sheet.dart';
+import 'history_section.dart';
 
 enum _FavoriteAction {
   open,
@@ -23,9 +26,7 @@ enum _FavoriteAction {
   removeFavorite,
 }
 
-enum _PersistentAction { play, remove }
-
-enum _HistoryAction { open, continueListening, remove }
+enum _PlaylistMenuAction { rename, delete, moveUp, moveDown }
 
 /// 收藏夹菜单里的固定操作值（其余为 LocalPlaylist.id）。
 const String _kAllCollections = '__all_collections__';
@@ -34,6 +35,9 @@ const String _kRenameCollection = '__rename_collection__';
 const String _kDeleteCollection = '__delete_collection__';
 
 /// 资料库：收藏（收藏夹）/ 播放列表 / 历史 三个 Tab。
+///
+/// 播放列表 Tab 为「专门播放列表」管理（命名的文件顺序表，可跨作品），
+/// 与播放器临时队列、播放记录无关。
 class CollectionPage extends StatefulWidget {
   const CollectionPage({super.key});
 
@@ -82,21 +86,32 @@ class _CollectionPageState extends State<CollectionPage>
           const _DownloadsEntryButton(),
           const SizedBox(width: 4),
         ],
-        bottom: TabBar(
-          controller: _tabController,
-          tabs: const [
-            Tab(text: '收藏'),
-            Tab(text: '播放列表'),
-            Tab(text: '历史'),
-          ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(52),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: PillSegmented<int>(
+                keyPrefix: 'library-tab',
+                segments: const [
+                  PillSegment<int>(value: 0, label: '收藏'),
+                  PillSegment<int>(value: 1, label: '播放列表'),
+                  PillSegment<int>(value: 2, label: '历史'),
+                ],
+                selected: _index,
+                onChanged: (value) => _tabController.animateTo(value),
+              ),
+            ),
+          ),
         ),
       ),
       body: TabBarView(
         controller: _tabController,
         children: [
           _buildFavoritesTab(context),
-          const _PersistentPlaylistTab(),
-          const _HistoryTab(),
+          const _DedicatedPlaylistsTab(),
+          const HistorySection(),
         ],
       ),
     );
@@ -283,11 +298,7 @@ class _CollectionPageState extends State<CollectionPage>
             if (inFolder)
               ListTile(
                 leading: const Icon(Icons.folder_off_outlined),
-                title: Text(
-                  '从「${folder.name}」移除',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                title: Text('从「${folder.name}」移除'),
                 onTap: () => Navigator.of(
                   sheetContext,
                 ).pop(_FavoriteAction.removeFromCollection),
@@ -375,6 +386,7 @@ class _FavoritesHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 6, 16, 0),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Flexible(
             child: PopupMenuButton<String>(
@@ -391,12 +403,8 @@ class _FavoritesHeader extends StatelessWidget {
                     value: playlist.id,
                     checked: selected?.id == playlist.id,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 220),
-                      child: Text(
-                        playlist.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      constraints: const BoxConstraints(maxWidth: 280),
+                      child: Text(playlist.name, softWrap: true),
                     ),
                   ),
                 const PopupMenuDivider(),
@@ -433,8 +441,7 @@ class _FavoritesHeader extends StatelessWidget {
                     Flexible(
                       child: Text(
                         title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        softWrap: true,
                         style: theme.textTheme.titleMedium,
                       ),
                     ),
@@ -447,11 +454,14 @@ class _FavoritesHeader extends StatelessWidget {
               ),
             ),
           ),
-          const Spacer(),
-          Text(
-            '$count 个作品',
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              '$count 个作品',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
         ],
@@ -474,375 +484,329 @@ class _MenuRow extends StatelessWidget {
       children: [
         Icon(icon, size: 20, color: effective),
         const SizedBox(width: 12),
-        Text(label, style: TextStyle(color: effective)),
+        Flexible(
+          child: Text(
+            label,
+            softWrap: true,
+            style: TextStyle(color: effective),
+          ),
+        ),
       ],
     );
   }
 }
 
 // ---------------------------------------------------------------------------
-// 播放列表 Tab（持久化播放记录）
+// 播放列表 Tab（专门播放列表管理）
 // ---------------------------------------------------------------------------
 
-class _PersistentPlaylistTab extends StatelessWidget {
-  const _PersistentPlaylistTab();
+class _DedicatedPlaylistsTab extends StatelessWidget {
+  const _DedicatedPlaylistsTab();
 
   @override
   Widget build(BuildContext context) {
-    final list = context.watch<PlaybackListState>();
-    final tracks = list.tracks;
-    if (tracks.isEmpty) {
-      return const EmptyState(
-        title: '播放列表为空',
-        subtitle: '播放过的文件会自动出现在这里',
-        icon: Icons.queue_music_rounded,
-      );
-    }
+    final state = context.watch<PlaylistState>();
+    final playlists = state.playlists;
+    final totalEntries = playlists.fold<int>(
+      0,
+      (sum, playlist) => sum + playlist.length,
+    );
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionHeader(
-          title: '播放列表',
-          subtitle: '共 ${tracks.length} 条 · 与播放页队列同构',
-          actionLabel: '清空',
-          onAction: () => _confirmClear(context, list),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '播放列表',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${playlists.length} 个列表 · $totalEntries 条',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.tonalIcon(
+                key: const ValueKey<String>('playlist-create'),
+                onPressed: () => _createPlaylist(context),
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('新建播放列表'),
+              ),
+            ],
+          ),
         ),
         Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.only(bottom: 24),
-            itemCount: tracks.length,
-            itemBuilder: (context, index) {
-              final track = tracks[index];
-              return _PersistentTrackTile(
-                track: track,
-                onTap: () => _playFrom(context, tracks, index),
-                onLongPress: () => _showTrackActions(context, track),
-              );
-            },
-          ),
+          child: playlists.isEmpty
+              ? EmptyState(
+                  title: '还没有播放列表',
+                  subtitle: '把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序',
+                  icon: Icons.queue_music_rounded,
+                  actionLabel: '新建播放列表',
+                  onAction: () => _createPlaylist(context),
+                )
+              : ReorderableListView.builder(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  buildDefaultDragHandles: false,
+                  itemCount: playlists.length,
+                  onReorder: (oldIndex, newIndex) => context
+                      .read<PlaylistState>()
+                      .reorderPlaylists(oldIndex, newIndex),
+                  itemBuilder: (context, index) {
+                    final playlist = playlists[index];
+                    return Padding(
+                      key: ValueKey<String>('playlist-card-${playlist.id}'),
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _PlaylistCard(
+                        playlist: playlist,
+                        index: index,
+                        onTap: () => _openPlaylist(context, playlist),
+                        onAction: (action) => _handlePlaylistAction(
+                          context,
+                          playlist,
+                          index,
+                          action,
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
   }
 
-  Future<void> _playFrom(
+  Future<void> _createPlaylist(BuildContext context) async {
+    final name = await showPlaylistNameDialog(
+      context,
+      title: '新建播放列表',
+      confirmLabel: '创建',
+      hint: '给播放列表起个名字',
+    );
+    if (name == null || !context.mounted) return;
+    final playlist = await context.read<PlaylistState>().createPlaylist(
+      name: name,
+    );
+    if (!context.mounted) return;
+    showSnack(context, '已创建「${playlist.name}」');
+  }
+
+  Future<void> _openPlaylist(
     BuildContext context,
-    List<PlaybackTrack> tracks,
+    DedicatedPlaylist playlist,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => PlaylistDetailPage(playlistId: playlist.id),
+      ),
+    );
+  }
+
+  Future<void> _handlePlaylistAction(
+    BuildContext context,
+    DedicatedPlaylist playlist,
     int index,
+    _PlaylistMenuAction action,
   ) async {
-    final playback = context.read<PlaybackController>();
-    await playback.playPersistentTracks(
-      List<PlaybackTrack>.of(tracks),
-      startIndex: index,
-    );
-  }
-
-  Future<void> _showTrackActions(
-    BuildContext context,
-    PlaybackTrack track,
-  ) async {
-    final action = await showModalBottomSheet<_PersistentAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.trackTitle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(sheetContext).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    track.workTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        sheetContext,
-                      ).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.play_arrow_rounded),
-              title: const Text('播放'),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(_PersistentAction.play),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline_rounded,
-                color: Theme.of(sheetContext).colorScheme.error,
-              ),
-              title: Text(
-                '从播放列表移除',
-                style: TextStyle(
-                  color: Theme.of(sheetContext).colorScheme.error,
-                ),
-              ),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(_PersistentAction.remove),
-            ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
-        ),
-      ),
-    );
-    if (action == null || !context.mounted) return;
+    final state = context.read<PlaylistState>();
     switch (action) {
-      case _PersistentAction.play:
-        final list = context.read<PlaybackListState>();
-        final index = list.tracks.indexWhere(
-          (item) => item.trackKey == track.trackKey,
+      case _PlaylistMenuAction.rename:
+        final name = await showPlaylistNameDialog(
+          context,
+          title: '重命名播放列表',
+          confirmLabel: '保存',
+          hint: '给播放列表起个名字',
+          initialName: playlist.name,
         );
-        if (index >= 0) await _playFrom(context, list.tracks, index);
-      case _PersistentAction.remove:
-        await context.read<PlaybackListState>().remove(track.trackKey);
+        if (name == null || !context.mounted) return;
+        await state.renamePlaylist(playlist.id, name);
+      case _PlaylistMenuAction.delete:
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('删除播放列表'),
+            content: Text('确定删除「${playlist.name}」吗？列表内的文件不会被删除。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(dialogContext).colorScheme.error,
+                  foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+                ),
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: const Text('删除'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !context.mounted) return;
+        await state.deletePlaylist(playlist.id);
         if (!context.mounted) return;
-        showSnack(context, '已从播放列表移除');
+        showSnack(context, '已删除「${playlist.name}」');
+      case _PlaylistMenuAction.moveUp:
+        await state.reorderPlaylists(index, index - 1);
+      case _PlaylistMenuAction.moveDown:
+        await state.reorderPlaylists(index, index + 2);
     }
-  }
-
-  Future<void> _confirmClear(
-    BuildContext context,
-    PlaybackListState list,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('清空播放列表'),
-        content: const Text('确定清空全部播放记录吗？此操作不可撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    await list.clear();
   }
 }
 
-/// 单条持久播放记录：曲目名 / 作品名 / 时长 / 下载状态。
-class _PersistentTrackTile extends StatelessWidget {
-  const _PersistentTrackTile({
-    required this.track,
+class _PlaylistCard extends StatelessWidget {
+  const _PlaylistCard({
+    required this.playlist,
+    required this.index,
     required this.onTap,
-    required this.onLongPress,
+    required this.onAction,
   });
 
-  final PlaybackTrack track;
+  final DedicatedPlaylist playlist;
+  final int index;
   final VoidCallback onTap;
-  final VoidCallback onLongPress;
+  final ValueChanged<_PlaylistMenuAction> onAction;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final downloaded = track.localPath != null && track.localPath!.isNotEmpty;
-    final duration = track.effectiveDuration;
-    return ListTile(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      leading: Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(
-          Icons.play_arrow_rounded,
-          size: 22,
-          color: scheme.onSurfaceVariant,
-        ),
-      ),
-      title: Text(
-        track.trackTitle.isEmpty ? track.workTitle : track.trackTitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      subtitle: Text(
-        track.workTitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Tooltip(
-            message: downloaded ? '已下载，可离线播放' : '在线播放',
-            child: Icon(
-              downloaded ? Icons.download_done_rounded : Icons.cloud_outlined,
-              size: 16,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            FormatUtils.duration(duration),
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 历史 Tab
-// ---------------------------------------------------------------------------
-
-class _HistoryTab extends StatelessWidget {
-  const _HistoryTab();
-
-  @override
-  Widget build(BuildContext context) {
-    return Selector<CollectionState, List<HistoryEntry>>(
-      selector: (_, state) => state.history,
-      builder: (context, history, _) {
-        if (history.isEmpty) {
-          return const EmptyState(
-            title: '暂无播放记录',
-            subtitle: '播放过的作品会出现在这里，方便下次继续收听',
-            icon: Icons.history_rounded,
-          );
-        }
-        return Column(
-          children: [
-            SectionHeader(
-              title: '最近播放',
-              subtitle: '共 ${history.length} 条',
-              actionLabel: '清空',
-              onAction: () => _confirmClearHistory(context),
-            ),
-            Expanded(
-              child: ListView.builder(
-                padding: const EdgeInsets.only(bottom: 24),
-                itemCount: history.length,
-                itemBuilder: (context, index) {
-                  final entry = history[index];
-                  return HistoryTile(
-                    entry: entry,
-                    onTap: () => AppRoutes.openWork(context, entry.work),
-                    onContinue: () => AppRoutes.openWork(context, entry.work),
-                    onLongPress: () => _showHistoryActions(context, entry),
-                  );
-                },
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              DedicatedPlaylistCover(
+                playlist: playlist,
+                size: 60,
+                borderRadius: AppRadius.sm,
               ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Future<void> _showHistoryActions(
-    BuildContext context,
-    HistoryEntry entry,
-  ) async {
-    final action = await showModalBottomSheet<_HistoryAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _SheetHeader(work: entry.work, subtitle: entry.trackTitle),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('查看详情'),
-              onTap: () => Navigator.of(sheetContext).pop(_HistoryAction.open),
-            ),
-            ListTile(
-              leading: const Icon(Icons.play_circle_outline_rounded),
-              title: const Text('继续收听'),
-              onTap: () => Navigator.of(
-                sheetContext,
-              ).pop(_HistoryAction.continueListening),
-            ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline_rounded,
-                color: Theme.of(sheetContext).colorScheme.error,
-              ),
-              title: Text(
-                '从历史中移除',
-                style: TextStyle(
-                  color: Theme.of(sheetContext).colorScheme.error,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      softWrap: true,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (!playlist.isWorkScoped)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: scheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.pill,
+                              ),
+                            ),
+                            child: Text(
+                              '跨作品',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          '${playlist.length} 条 · ${FormatUtils.duration(playlist.totalDuration)}',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (playlist.isWorkScoped &&
+                        playlist.workTitle.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        playlist.workTitle,
+                        softWrap: true,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant.withValues(
+                            alpha: 0.85,
+                          ),
+                          height: 1.3,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              onTap: () =>
-                  Navigator.of(sheetContext).pop(_HistoryAction.remove),
-            ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
+              ReorderableDragStartListener(
+                index: index,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 8,
+                  ),
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              PopupMenuButton<_PlaylistMenuAction>(
+                key: ValueKey<String>('playlist-more-${playlist.id}'),
+                tooltip: '列表操作',
+                onSelected: onAction,
+                itemBuilder: (context) => [
+                  const PopupMenuItem<_PlaylistMenuAction>(
+                    key: ValueKey<String>('playlist-rename'),
+                    value: _PlaylistMenuAction.rename,
+                    child: Text('重命名'),
+                  ),
+                  PopupMenuItem<_PlaylistMenuAction>(
+                    key: const ValueKey<String>('playlist-delete'),
+                    value: _PlaylistMenuAction.delete,
+                    child: Text('删除', style: TextStyle(color: scheme.error)),
+                  ),
+                  PopupMenuItem<_PlaylistMenuAction>(
+                    value: _PlaylistMenuAction.moveUp,
+                    enabled: index > 0,
+                    child: const Text('上移'),
+                  ),
+                  PopupMenuItem<_PlaylistMenuAction>(
+                    value: _PlaylistMenuAction.moveDown,
+                    enabled:
+                        index <
+                        context.read<PlaylistState>().playlists.length - 1,
+                    child: const Text('下移'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
-    if (action == null || !context.mounted) return;
-    switch (action) {
-      case _HistoryAction.open:
-      case _HistoryAction.continueListening:
-        await AppRoutes.openWork(context, entry.work);
-      case _HistoryAction.remove:
-        await context.read<CollectionState>().removeHistory(entry.work.id);
-        if (!context.mounted) return;
-        showSnack(context, '已从历史中移除');
-    }
-  }
-
-  Future<void> _confirmClearHistory(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('清空播放历史'),
-        content: const Text('确定清空全部播放历史吗？此操作不可撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-    await context.read<CollectionState>().clearHistory();
-    if (!context.mounted) return;
-    showSnack(context, '播放历史已清空');
   }
 }
 
@@ -853,13 +817,11 @@ class _HistoryTab extends StatelessWidget {
 class _SheetHeader extends StatelessWidget {
   const _SheetHeader({
     required this.work,
-    this.subtitle,
     this.cloudRating,
     this.cloudProgress,
   });
 
   final Work work;
-  final String? subtitle;
 
   /// 云端收藏评分（`/api/review` 返回），可选展示。
   final int? cloudRating;
@@ -876,21 +838,11 @@ class _SheetHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            work.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall,
-          ),
+          Text(work.title, softWrap: true, style: theme.textTheme.titleSmall),
           const SizedBox(height: 3),
           Text(
-            subtitle != null && subtitle!.isNotEmpty
-                ? subtitle!
-                : (work.displayCircle.isEmpty
-                      ? work.workNo
-                      : work.displayCircle),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            work.displayCircle.isEmpty ? work.workNo : work.displayCircle,
+            softWrap: true,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -963,7 +915,7 @@ class _CloudBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppRadius.xs),
       ),
       child: Text(
         text,

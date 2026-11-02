@@ -309,10 +309,10 @@ void main() {
       for (final scene in TranslationScene.values) {
         expect(find.text(scene.label), findsOneWidget);
       }
-      // 四个场景各有一个渠道下拉。
+      // 每个翻译场景各有一个渠道下拉（第六轮新增 playlistTrack）。
       expect(
         find.byType(DropdownButton<TranslationProvider>),
-        findsNWidgets(4),
+        findsNWidgets(TranslationScene.values.length),
       );
 
       // 切换总开关。

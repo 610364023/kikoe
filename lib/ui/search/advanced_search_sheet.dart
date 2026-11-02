@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
+import '../../core/theme/app_theme.dart';
 import '../../services/tags/tag_catalog.dart';
+import '../common/pill_widgets.dart';
 
 /// 高级搜索条件（标签/声优/社团 + 排序 + 筛选）。
 @immutable
@@ -124,8 +126,7 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                     for (final token in _tokensOf(type))
                       InputChip(
                         label: Text(token.title),
-                        onDeleted: () =>
-                            setState(() => _tokens.remove(token)),
+                        onDeleted: () => setState(() => _tokens.remove(token)),
                         visualDensity: VisualDensity.compact,
                       ),
                     ActionChip(
@@ -143,9 +144,11 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
               const SizedBox(height: 8),
               DropdownButtonFormField<WorkOrder>(
                 value: _order,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   isDense: true,
-                  border: OutlineInputBorder(),
+                  border: OutlineInputBorder(
+                    borderRadius: AppRadius.radiusPill,
+                  ),
                 ),
                 items: [
                   for (final order in WorkOrder.values)
@@ -159,23 +162,24 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                 },
               ),
               const SizedBox(height: 10),
-              SegmentedButton<SortDirection>(
-                segments: const [
-                  ButtonSegment(
-                    value: SortDirection.desc,
-                    label: Text('降序'),
-                    icon: Icon(Icons.south_rounded, size: 16),
-                  ),
-                  ButtonSegment(
-                    value: SortDirection.asc,
-                    label: Text('升序'),
-                    icon: Icon(Icons.north_rounded, size: 16),
-                  ),
-                ],
-                selected: {_sort},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) =>
-                    setState(() => _sort = selection.first),
+              Center(
+                child: PillSegmented<SortDirection>(
+                  dense: true,
+                  segments: const [
+                    PillSegment<SortDirection>(
+                      value: SortDirection.desc,
+                      label: '降序',
+                      icon: Icons.south_rounded,
+                    ),
+                    PillSegment<SortDirection>(
+                      value: SortDirection.asc,
+                      label: '升序',
+                      icon: Icons.north_rounded,
+                    ),
+                  ],
+                  selected: _sort,
+                  onChanged: (value) => setState(() => _sort = value),
+                ),
               ),
               const SizedBox(height: 6),
               SwitchListTile(
@@ -242,25 +246,22 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        switch (type) {
-          TagSuggestionType.tag => '标签',
-          TagSuggestionType.circle => '社团',
-          TagSuggestionType.va => '声优',
-        },
-        style: theme.textTheme.titleSmall,
-      ),
+      child: Text(switch (type) {
+        TagSuggestionType.tag => '标签',
+        TagSuggestionType.circle => '社团',
+        TagSuggestionType.va => '声优',
+      }, style: theme.textTheme.titleSmall),
     );
   }
 
   static String _orderLabel(WorkOrder order) => switch (order) {
-        WorkOrder.release => '发布日期',
-        WorkOrder.createDate => '收录时间',
-        WorkOrder.dlCount => '销量',
-        WorkOrder.rate => '评分',
-        WorkOrder.reviewCount => '评价数',
-        WorkOrder.price => '价格',
-      };
+    WorkOrder.release => '发布日期',
+    WorkOrder.createDate => '收录时间',
+    WorkOrder.dlCount => '销量',
+    WorkOrder.rate => '评分',
+    WorkOrder.reviewCount => '评价数',
+    WorkOrder.price => '价格',
+  };
 }
 
 /// 标签 / 社团 / 声优选择器（带搜索）。
@@ -317,9 +318,7 @@ class _SuggestionPickerState extends State<_SuggestionPicker> {
               isDense: true,
               hintText: '搜索${widget.type.label}',
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
+              border: OutlineInputBorder(borderRadius: AppRadius.radiusPill),
             ),
             onChanged: (_) => setState(() {}),
           ),
@@ -329,9 +328,11 @@ class _SuggestionPickerState extends State<_SuggestionPicker> {
               ? Center(
                   child: catalog.loading
                       ? const CircularProgressIndicator()
-                      : Text(catalog.loadingMore
-                          ? '${widget.type.label}仍在加载…'
-                          : '没有匹配的${widget.type.label}'),
+                      : Text(
+                          catalog.loadingMore
+                              ? '${widget.type.label}仍在加载…'
+                              : '没有匹配的${widget.type.label}',
+                        ),
                 )
               : ListView.builder(
                   itemCount: items.length,
@@ -340,9 +341,6 @@ class _SuggestionPickerState extends State<_SuggestionPicker> {
                     return ListTile(
                       dense: true,
                       title: Text(item.title),
-                      subtitle: item.displayName != null && item.name != item.title
-                          ? Text(item.name)
-                          : null,
                       trailing: item.count > 0 ? Text('${item.count}') : null,
                       onTap: () => Navigator.of(context).pop(item),
                     );
@@ -353,6 +351,3 @@ class _SuggestionPickerState extends State<_SuggestionPicker> {
     );
   }
 }
-
-
-

@@ -73,23 +73,6 @@ enum SortDirection {
   final String label;
 }
 
-/// 详情页文件列表模式。
-enum DetailFileMode {
-  album('album', '专辑模式'),
-  original('original', '原始模式');
-
-  const DetailFileMode(this.value, this.label);
-
-  final String value;
-  final String label;
-
-  static DetailFileMode fromValue(String? raw) {
-    for (final mode in DetailFileMode.values) {
-      if (mode.value == raw) return mode;
-    }
-    return DetailFileMode.album;
-  }
-}
 /// 封面尺寸类型（ASMR One 的 /api/cover/{id}.jpg?type=）。
 enum CoverSize {
   thumbnail('240x240'),

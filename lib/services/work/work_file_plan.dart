@@ -1,86 +1,6 @@
 import '../../data/models/track.dart';
 
-/// 文件节点类型（详情页文件列表渲染用）。
-enum WorkFileKind { audio, document, subtitle, image }
-
-/// 文件列表中的一行：文件夹或具体文件。
-class WorkFileNode {
-  const WorkFileNode._({
-    required this.title,
-    this.children = const <WorkFileNode>[],
-    this.kind,
-    this.node,
-    this.track,
-  });
-
-  factory WorkFileNode.folder(String title, List<WorkFileNode> children) =>
-      WorkFileNode._(title: title, children: children);
-
-  factory WorkFileNode.audio(TrackNode node, PlayableTrack track) =>
-      WorkFileNode._(
-        title: node.title,
-        kind: WorkFileKind.audio,
-        node: node,
-        track: track,
-      );
-
-  factory WorkFileNode.document(TrackNode node) => WorkFileNode._(
-    title: node.title,
-    kind: WorkFileKind.document,
-    node: node,
-  );
-
-  factory WorkFileNode.subtitle(TrackNode node) => WorkFileNode._(
-    title: node.title,
-    kind: WorkFileKind.subtitle,
-    node: node,
-  );
-
-  factory WorkFileNode.image(TrackNode node) =>
-      WorkFileNode._(title: node.title, kind: WorkFileKind.image, node: node);
-
-  /// 文件夹显示名 / 文件名（原始名，含扩展名）。
-  final String title;
-
-  /// 文件夹子项；文件为 null。
-  final List<WorkFileNode> children;
-
-  /// null 表示文件夹。
-  final WorkFileKind? kind;
-  final TrackNode? node;
-  final PlayableTrack? track;
-
-  bool get isFolder => kind == null;
-  bool get isAudio => kind == WorkFileKind.audio;
-  bool get isDocument => kind == WorkFileKind.document;
-  bool get isSubtitle => kind == WorkFileKind.subtitle;
-  bool get isImage => kind == WorkFileKind.image;
-
-  /// 可多选的文件（音频 / 台本文档）。
-  bool get isSelectable => isAudio || isDocument;
-
-  String get key => node?.key ?? title;
-
-  int get audioCount {
-    if (isAudio) return 1;
-    var total = 0;
-    for (final child in children) {
-      total += child.audioCount;
-    }
-    return total;
-  }
-
-  int get fileCount {
-    if (!isFolder) return 1;
-    var total = 0;
-    for (final child in children) {
-      total += child.fileCount;
-    }
-    return total;
-  }
-}
-
-/// 专辑模式选出的主列表（默认播放 / 下载 / 展示方向）。
+/// 主列表：按「偏好音频格式 + 无 SE」挑选出的目录及其曲目。
 class WorkMainList {
   const WorkMainList({required this.path, required this.tracks});
 
@@ -95,50 +15,42 @@ class WorkMainList {
   String get pathLabel => path.join(' / ');
 }
 
-/// 详情页文件索引：专辑模式主列表 + 专辑模式计划外目录树 + 原始模式完整目录树。
+/// 详情页文件索引：
+/// - 原始模式默认展开的「偏好版本目录」（[preferredPath] / [preferredKeys]）；
+/// - 播放全部 / 下载全部使用的 [main] 主列表；
+/// - 文件 key → 可播放曲目映射。
 class WorkFilePlan {
   WorkFilePlan({
     required this.main,
-    required this.extras,
-    required this.original,
+    required this.preferredPath,
+    required this.preferredKeys,
     required this.tracksByKey,
+    required this.nodes,
   });
 
-  /// 专辑模式主列表；无音频时为 null。
+  /// 主列表；无音频时为 null。
   final WorkMainList? main;
 
-  /// 专辑模式「计划外内容」目录树（其他格式 / 特典 / 台本 / 图片等，字幕已隐藏）。
-  final List<WorkFileNode> extras;
+  /// 偏好版本目录路径（原始模式默认只展开这条路径上的文件夹）。
+  final List<String> preferredPath;
 
-  /// 原始模式完整目录树（含字幕 / 图片，不翻译）。
-  final List<WorkFileNode> original;
+  /// 偏好版本目录下（含子目录）所有文件的节点 key。
+  final Set<String> preferredKeys;
 
   final Map<String, PlayableTrack> tracksByKey;
 
+  /// 原始文件树（供原始模式渲染）。
+  final List<TrackNode> nodes;
+
   List<PlayableTrack> get mainTracks => main?.tracks ?? const <PlayableTrack>[];
 
-  /// 当前模式下的全选目标（音频 + 台本文档）。
-  Set<String> selectableKeys({required bool albumMode}) {
-    final keys = <String>{};
-    void visit(List<WorkFileNode> nodes) {
-      for (final node in nodes) {
-        if (node.isSelectable) {
-          keys.add(node.key);
-        } else if (node.isFolder) {
-          visit(node.children);
-        }
-      }
+  /// 该目录路径是否位于偏好版本目录内（含自身）。
+  bool isUnderPreferred(List<String> path) {
+    if (path.length < preferredPath.length) return false;
+    for (var i = 0; i < preferredPath.length; i++) {
+      if (path[i] != preferredPath[i]) return false;
     }
-
-    if (albumMode) {
-      for (final track in mainTracks) {
-        keys.add(track.key);
-      }
-      visit(extras);
-    } else {
-      visit(original);
-    }
-    return keys;
+    return true;
   }
 
   /// 构建文件索引。
@@ -153,7 +65,7 @@ class WorkFilePlan {
   }) {
     final byKey = <String, PlayableTrack>{for (final t in tracks) t.key: t};
 
-    // 1) 收集每个目录下的音频节点，用于挑选主列表目录。
+    // 1) 收集每个目录下的音频节点，用于挑选偏好版本目录。
     final dirs = <String, _DirCandidate>{};
     void scan(List<TrackNode> siblings, List<String> path) {
       final key = path.join('\u0000');
@@ -184,7 +96,8 @@ class WorkFilePlan {
     }
 
     WorkMainList? main;
-    final mainKeys = <String>{};
+    final preferredPath = best == null ? const <String>[] : best.path;
+    final preferredKeys = <String>{};
     if (best != null) {
       final mainTracks = <PlayableTrack>[
         for (final track in tracks)
@@ -200,73 +113,41 @@ class WorkFilePlan {
             index: i,
           ),
       ];
-      mainKeys.addAll(best.nodes.map((node) => node.key));
       main = WorkMainList(path: best.path, tracks: reindexed);
-    }
 
-    // 2) 专辑模式计划外目录树（字幕/歌词隐藏）。
-    List<WorkFileNode> buildExtras(List<TrackNode> siblings) {
-      final result = <WorkFileNode>[];
-      for (final node in siblings) {
-        if (node.isFolder) {
-          final children = buildExtras(node.children);
-          if (children.isEmpty) continue;
-          result.add(_mergeChain(node.title, children));
-        } else if (node.isAudio) {
-          if (mainKeys.contains(node.key)) continue;
-          final track = byKey[node.key];
-          if (track == null) continue;
-          result.add(WorkFileNode.audio(node, track));
-        } else if (node.isScriptFile) {
-          result.add(WorkFileNode.document(node));
-        } else if (node.isImage) {
-          result.add(WorkFileNode.image(node));
-        }
-      }
-      return result;
-    }
-
-    // 3) 原始模式完整目录树（含字幕 / 图片，不翻译）。
-    List<WorkFileNode> buildOriginal(List<TrackNode> siblings) {
-      final result = <WorkFileNode>[];
-      for (final node in siblings) {
-        if (node.isFolder) {
-          final children = buildOriginal(node.children);
-          result.add(WorkFileNode.folder(node.title, children));
-        } else if (node.isAudio) {
-          final track = byKey[node.key];
-          if (track == null) continue;
-          result.add(WorkFileNode.audio(node, track));
-        } else if (node.isText) {
-          if (node.isSubtitleFile) {
-            result.add(WorkFileNode.subtitle(node));
-          } else {
-            result.add(WorkFileNode.document(node));
+      // 偏好目录下所有文件 key。
+      void collect(List<TrackNode> siblings, List<String> path) {
+        for (final node in siblings) {
+          if (node.isFolder) {
+            collect(node.children, [...path, node.title]);
+          } else if (_isUnder(path, preferredPath)) {
+            preferredKeys.add(node.key);
           }
-        } else if (node.isImage) {
-          result.add(WorkFileNode.image(node));
         }
       }
-      return result;
+
+      collect(nodes, const <String>[]);
     }
 
     return WorkFilePlan(
       main: main,
-      extras: buildExtras(nodes),
-      original: buildOriginal(nodes),
+      preferredPath: preferredPath,
+      preferredKeys: preferredKeys,
       tracksByKey: byKey,
+      nodes: nodes,
     );
   }
 
-  /// 剪枝后 `/xx/yy/` 下没有除 yy 外的项目时，把两级目录折叠为一行 `xx/yy`。
-  static WorkFileNode _mergeChain(String title, List<WorkFileNode> children) {
-    var mergedTitle = title;
-    var current = children;
-    while (current.length == 1 && current.first.isFolder) {
-      mergedTitle = '$mergedTitle / ${current.first.title}';
-      current = current.first.children;
+  /// 是否是原始模式可多选的文件（音频 / 台本文档，字幕除外）。
+  static bool isSelectableNode(TrackNode node) =>
+      node.isAudio || node.isScriptFile;
+
+  static bool _isUnder(List<String> path, List<String> parent) {
+    if (path.length < parent.length) return false;
+    for (var i = 0; i < parent.length; i++) {
+      if (path[i] != parent[i]) return false;
     }
-    return WorkFileNode.folder(mergedTitle, current);
+    return true;
   }
 
   static int _scoreDir(

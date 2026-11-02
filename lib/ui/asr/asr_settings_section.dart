@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../services/asr/asr_provider.dart';
+import '../../core/theme/app_theme.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
 
@@ -63,7 +64,7 @@ class AsrSettingsSection extends StatelessWidget {
               child: DropdownButton<AsrProvider>(
                 isExpanded: true,
                 value: asr.provider,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadius.radiusMd,
                 items: [
                   for (final provider in AsrProvider.values)
                     DropdownMenuItem(
@@ -108,8 +109,6 @@ class AsrSettingsSection extends StatelessWidget {
                       ? AsrProviderDefaults.dashscopeBaseUrl
                       : '未设置（OpenAI 兼容 /v1 基址）')
                 : asr.baseUrl,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
           ),
           trailing: TextButton(
             onPressed: () => _editBaseUrl(context, asr),
@@ -157,15 +156,15 @@ class AsrSettingsSection extends StatelessWidget {
               child: DropdownButton<String>(
                 isExpanded: true,
                 value: asr.model,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadius.radiusMd,
                 items: [
                   for (final model in models)
                     DropdownMenuItem(
                       value: model,
-                      child: Text(
-                        model,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(model),
                       ),
                     ),
                 ],
@@ -411,6 +410,3 @@ class _SliderSetting extends StatelessWidget {
     );
   }
 }
-
-
-

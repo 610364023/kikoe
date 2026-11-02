@@ -1,19 +1,19 @@
-import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/rj_utils.dart';
-import '../../data/models/collection.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_language_detector.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
-import '../../state/search_state.dart';
 import '../../state/downloads_state.dart';
+import '../../state/playback_source_state.dart';
+import '../../state/search_state.dart';
 import '../common/states.dart';
 import '../common/work_card.dart';
 import '../common/work_cover.dart';
@@ -21,21 +21,11 @@ import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'work_actions.dart';
 
-/// 详情页顶栏（固定紧凑）：折叠时显示返回/标题/操作。
+/// 详情页顶栏：仅返回 + 更多操作（不显示折叠标题，避免截断）。
 class WorkDetailAppBar extends StatelessWidget {
-  const WorkDetailAppBar({
-    super.key,
-    required this.work,
-    required this.tracks,
-    required this.collapse,
-    this.onReload,
-  });
+  const WorkDetailAppBar({super.key, required this.work, this.onReload});
 
   final Work work;
-  final List<PlayableTrack> tracks;
-
-  /// 0 = 头部标题完全可见，1 = 顶栏标题完全显示（由滚动偏移驱动）。
-  final ValueListenable<double> collapse;
   final VoidCallback? onReload;
 
   @override
@@ -52,29 +42,70 @@ class WorkDetailAppBar extends StatelessWidget {
         onPressed: () => Navigator.of(context).maybePop(),
         icon: const Icon(Icons.arrow_back_rounded),
       ),
-      title: ValueListenableBuilder<double>(
-        valueListenable: collapse,
-        builder: (context, progress, _) {
-          final value = (progress * 1.6).clamp(0.0, 1.0);
-          return Opacity(
-            opacity: value,
-            child: Text(
-              work.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: theme.colorScheme.onSurface,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          );
-        },
-      ),
       actions: [
-        _HeaderFavoriteButton(work: work),
-        _HeaderMenuButton(work: work, tracks: tracks, onReload: onReload),
+        _HeaderMenuButton(work: work, onReload: onReload),
         const SizedBox(width: 4),
       ],
+    );
+  }
+}
+
+enum _WorkMenuAction { favoritePlaylist, reload, copyNo }
+
+class _HeaderMenuButton extends StatelessWidget {
+  const _HeaderMenuButton({required this.work, this.onReload});
+
+  final Work work;
+  final VoidCallback? onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopupMenuButton<_WorkMenuAction>(
+      tooltip: '更多操作',
+      icon: const Icon(Icons.more_horiz_rounded),
+      offset: const Offset(0, 52),
+      onSelected: (action) => _onSelected(context, action),
+      itemBuilder: (context) => const [
+        PopupMenuItem(
+          value: _WorkMenuAction.favoritePlaylist,
+          child: _MenuItem(icon: Icons.playlist_add_rounded, label: '收藏到歌单'),
+        ),
+        PopupMenuItem(
+          value: _WorkMenuAction.copyNo,
+          child: _MenuItem(icon: Icons.copy_rounded, label: '复制作品编号'),
+        ),
+        PopupMenuDivider(),
+        PopupMenuItem(
+          value: _WorkMenuAction.reload,
+          child: _MenuItem(icon: Icons.refresh_rounded, label: '重新加载'),
+        ),
+      ],
+    );
+  }
+
+  void _onSelected(BuildContext context, _WorkMenuAction action) {
+    switch (action) {
+      case _WorkMenuAction.favoritePlaylist:
+        showFavoritePlaylistSheet(context, work);
+      case _WorkMenuAction.copyNo:
+        Clipboard.setData(ClipboardData(text: work.workNo));
+        showSnack(context, '已复制作品编号');
+      case _WorkMenuAction.reload:
+        onReload?.call();
+    }
+  }
+}
+
+class _MenuItem extends StatelessWidget {
+  const _MenuItem({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
     );
   }
 }
@@ -83,10 +114,9 @@ class WorkDetailAppBar extends StatelessWidget {
 // 头部：封面与标题并列
 // ---------------------------------------------------------------------------
 
-/// 详情页顶部：封面与标题**并列**（封面不再占用整行），标题只显示一版，
-/// 单击标题切换翻译/原文；默认显示哪一版由设置项决定。
+/// 详情页顶部：封面与完整标题并列（标题多行完整显示，不截断）。
 ///
-/// 其余元信息见 [WorkDetailInfoSection]。
+/// 单击标题切换翻译/原文；默认版本取自设置。
 class WorkDetailHeader extends StatelessWidget {
   const WorkDetailHeader({super.key, required this.work});
 
@@ -189,19 +219,13 @@ class _DetailTitleState extends State<_DetailTitle> {
       fontSize: 17,
       height: 1.35,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        GestureDetector(
-          key: const ValueKey('detail-title-toggle'),
-          behavior: HitTestBehavior.opaque,
-          onTap: canToggle
-              ? () => setState(() => _showOriginal = !_showOriginal)
-              : null,
-          child: Text(display, softWrap: true, style: style),
-        ),
-      ],
+    return GestureDetector(
+      key: const ValueKey('detail-title-toggle'),
+      behavior: HitTestBehavior.opaque,
+      onTap: canToggle
+          ? () => setState(() => _showOriginal = !_showOriginal)
+          : null,
+      child: Text(display, softWrap: true, style: style),
     );
   }
 }
@@ -243,16 +267,14 @@ class _HeroCover extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 信息区：评级/销量、徽章/标签、社团+声优、语言版本、操作按钮
+// 信息区：评级/销量、徽章/标签、操作按钮
 // ---------------------------------------------------------------------------
 
-/// 封面标题下方的全部信息与操作按钮。
+/// 封面标题下方的信息与操作按钮。
 ///
 /// - 评级 / 销量 / 时长 / 评价数；
-/// - 徽章（R18 / 全年龄 / 中文字幕）与全部标签（无 # 前缀，与作品卡片一致）；
-/// - 社团 + 声优合并一行（社团在前、声优 names 在后，无前缀）；
-/// - 语言版本 pill（可跳转）；
-/// - 播放 / 随机 / 歌单 / 下载 / 收藏操作区与继续播放卡片。
+/// - 徽章与全部标签（WorkMetaPills，含多语言 pill）；
+/// - 播放全部（胶囊主按钮）+ 下载 / 收藏（两个同尺寸纯图标圆按钮）。
 class WorkDetailInfoSection extends StatelessWidget {
   const WorkDetailInfoSection({
     super.key,
@@ -263,6 +285,8 @@ class WorkDetailInfoSection extends StatelessWidget {
   });
 
   final Work work;
+
+  /// 播放全部 / 下载全部使用的曲目（偏好版本主列表）。
   final List<PlayableTrack> tracks;
 
   /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
@@ -292,53 +316,307 @@ class WorkDetailInfoSection extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           _ActionArea(work: work, tracks: tracks),
-          _ContinueCard(work: work, tracks: tracks),
         ],
       ),
     );
   }
 }
 
-/// 打开「多语言版本」二级菜单，点击跳转对应语言版本。
-Future<void> _showMultilingualSheet(
-  BuildContext context,
-  List<_EditionEntry> editions,
-  void Function(String workno, String label) onEditionTap,
-) async {
-  await showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    builder: (sheetContext) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Text(
-              '多语言版本',
-              style: Theme.of(sheetContext).textTheme.titleSmall,
+/// 操作区：播放全部（胶囊主按钮）+ 下载 / 收藏（同尺寸圆图标按钮）。
+class _ActionArea extends StatelessWidget {
+  const _ActionArea({required this.work, required this.tracks});
+
+  final Work work;
+  final List<PlayableTrack> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final empty = tracks.isEmpty;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(44),
+            ),
+            onPressed: empty
+                ? null
+                : () {
+                    // 非播放列表来源：清空来源列表名，UI 回退显示作品标题。
+                    context.read<PlaybackSourceState>().setPlaylistName(null);
+                    playWork(context, work, tracks);
+                  },
+            icon: const Icon(Icons.play_arrow_rounded, size: 22),
+            label: const Text('播放全部'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        _WorkDownloadCircle(work: work, tracks: tracks),
+        const SizedBox(width: 10),
+        _FavoriteCircle(work: work),
+      ],
+    );
+  }
+}
+
+/// 圆形图标按钮：40x40、同一底色、图标 20、无文字。
+class _CircleButton extends StatelessWidget {
+  const _CircleButton({
+    required this.tooltip,
+    required this.onPressed,
+    required this.child,
+    this.onLongPress,
+  });
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final bg = theme.colorScheme.surfaceContainerHigh;
+    return Tooltip(
+      message: tooltip,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Material(
+          color: bg,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            onTap: onPressed,
+            onLongPress: onLongPress,
+            child: Center(child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkDownloadStatus {
+  const _WorkDownloadStatus({
+    required this.downloading,
+    required this.downloaded,
+    required this.progress,
+    required this.activeCount,
+  });
+
+  final bool downloading;
+  final bool downloaded;
+  final double progress;
+  final int activeCount;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _WorkDownloadStatus &&
+      other.downloading == downloading &&
+      other.downloaded == downloaded &&
+      other.progress == progress &&
+      other.activeCount == activeCount;
+
+  @override
+  int get hashCode =>
+      Object.hash(downloading, downloaded, progress, activeCount);
+}
+
+class _WorkDownloadCircle extends StatelessWidget {
+  const _WorkDownloadCircle({required this.work, required this.tracks});
+
+  final Work work;
+  final List<PlayableTrack> tracks;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final workId = work.id;
+    return Selector<DownloadsState, _WorkDownloadStatus>(
+      selector: (_, state) => _WorkDownloadStatus(
+        downloading: state.isWorkDownloading(workId),
+        downloaded: state.isWorkDownloaded(workId),
+        progress: state.workProgress(workId),
+        activeCount: state.activeTasks
+            .where((task) => task.workId == workId)
+            .length,
+      ),
+      builder: (context, status, _) {
+        if (status.downloading) {
+          return _CircleButton(
+            tooltip: '取消下载',
+            onPressed: () => cancelWorkDownloads(context, workId),
+            child: SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                value: status.progress > 0
+                    ? status.progress.clamp(0.0, 1.0)
+                    : null,
+                strokeWidth: 2.4,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+              ),
+            ),
+          );
+        }
+        if (status.downloaded) {
+          return _CircleButton(
+            tooltip: '已下载',
+            onPressed: () => showSnack(context, '该作品已下载'),
+            child: Icon(
+              Icons.download_done_rounded,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+          );
+        }
+        return _CircleButton(
+          tooltip: '下载全部',
+          onPressed: tracks.isEmpty
+              ? null
+              : () => downloadWork(context, work, tracks),
+          child: Icon(
+            Icons.download_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurface,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _FavoriteCircle extends StatelessWidget {
+  const _FavoriteCircle({required this.work});
+
+  final Work work;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Selector<CollectionState, bool>(
+      selector: (_, state) => state.isFavorite(work.id),
+      builder: (context, favorite, _) {
+        return _CircleButton(
+          tooltip: favorite ? '取消收藏（长按收藏到歌单）' : '收藏（长按收藏到歌单）',
+          onPressed: () async {
+            final added = await context.read<CollectionState>().toggleFavorite(
+              work,
+            );
+            if (!context.mounted) return;
+            showSnack(context, added ? '已加入收藏' : '已取消收藏');
+          },
+          onLongPress: () => showFavoritePlaylistSheet(context, work),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: Icon(
+              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              key: ValueKey<bool>(favorite),
+              size: 20,
+              color: favorite
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.onSurface,
             ),
           ),
-          const Divider(height: 1),
-          for (final edition in editions)
+        );
+      },
+    );
+  }
+}
+
+/// 长按收藏：把作品加入指定歌单（收藏夹），可新建。
+Future<void> showFavoritePlaylistSheet(BuildContext context, Work work) async {
+  final pageContext = context;
+  final collection = pageContext.read<CollectionState>();
+  await showModalBottomSheet<void>(
+    context: pageContext,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (sheetContext) => SafeArea(
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '收藏到歌单',
+                    style: Theme.of(sheetContext).textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    work.title,
+                    softWrap: true,
+                    style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(
+                        sheetContext,
+                      ).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
             ListTile(
-              leading: const Icon(Icons.translate_rounded),
-              title: Text(edition.label),
-              subtitle: Text(edition.workno),
-              onTap: () {
+              leading: const Icon(Icons.add_rounded),
+              title: const Text('新建收藏夹'),
+              onTap: () async {
                 Navigator.of(sheetContext).pop();
-                onEditionTap(edition.workno, edition.label);
+                final name = await showPlaylistNameDialog(
+                  pageContext,
+                  title: '新建收藏夹',
+                  hint: '给收藏夹起个名字',
+                );
+                if (name == null || !pageContext.mounted) return;
+                final playlist = await collection.createPlaylist(name);
+                await collection.addToPlaylist(playlist.id, work);
+                if (!pageContext.mounted) return;
+                showSnack(pageContext, '已添加到「${playlist.name}」');
               },
             ),
-          SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-        ],
+            for (final playlist in collection.playlists)
+              ListTile(
+                leading: const Icon(Icons.playlist_play_rounded),
+                title: Text(playlist.name, softWrap: true),
+                subtitle: Text('${playlist.works.length} 个作品'),
+                onTap: () async {
+                  Navigator.of(sheetContext).pop();
+                  await collection.addToPlaylist(playlist.id, work);
+                  if (!pageContext.mounted) return;
+                  showSnack(pageContext, '已添加到「${playlist.name}」');
+                },
+              ),
+            if (collection.playlists.isEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Text(
+                  '还没有歌单，先新建一个吧',
+                  style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
+          ],
+        ),
       ),
     ),
   );
 }
 
-/// 评级 / 销量 / 时长 / 评价数（一行小字，必要时换行）。
+// ---------------------------------------------------------------------------
+// 评级 / 销量
+// ---------------------------------------------------------------------------
+
 class _RatingSalesRow extends StatelessWidget {
   const _RatingSalesRow({required this.work});
 
@@ -416,116 +694,6 @@ class _MetaStat extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// AppBar 按钮
-// ---------------------------------------------------------------------------
-
-class _HeaderFavoriteButton extends StatelessWidget {
-  const _HeaderFavoriteButton({required this.work});
-
-  final Work work;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Selector<CollectionState, bool>(
-      selector: (_, state) => state.isFavorite(work.id),
-      builder: (context, favorite, _) {
-        return IconButton(
-          tooltip: favorite ? '取消收藏' : '收藏',
-          color: favorite ? theme.colorScheme.primary : null,
-          onPressed: () async {
-            final added = await context.read<CollectionState>().toggleFavorite(
-              work,
-            );
-            if (!context.mounted) return;
-            showSnack(context, added ? '已加入收藏' : '已取消收藏');
-          },
-          icon: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            transitionBuilder: (child, animation) =>
-                ScaleTransition(scale: animation, child: child),
-            child: Icon(
-              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              key: ValueKey<bool>(favorite),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-enum _WorkMenuAction { playNext, enqueue, playlist, reload }
-
-class _HeaderMenuButton extends StatelessWidget {
-  const _HeaderMenuButton({
-    required this.work,
-    required this.tracks,
-    this.onReload,
-  });
-
-  final Work work;
-  final List<PlayableTrack> tracks;
-  final VoidCallback? onReload;
-
-  @override
-  Widget build(BuildContext context) {
-    return PopupMenuButton<_WorkMenuAction>(
-      tooltip: '更多操作',
-      icon: const Icon(Icons.more_horiz_rounded),
-      offset: const Offset(0, 52),
-      onSelected: (action) => _onSelected(context, action),
-      itemBuilder: (context) => const [
-        PopupMenuItem(
-          value: _WorkMenuAction.playNext,
-          child: _MenuItem(icon: Icons.skip_next_rounded, label: '下一首播放'),
-        ),
-        PopupMenuItem(
-          value: _WorkMenuAction.enqueue,
-          child: _MenuItem(icon: Icons.playlist_add_rounded, label: '加入播放队列'),
-        ),
-        PopupMenuItem(
-          value: _WorkMenuAction.playlist,
-          child: _MenuItem(icon: Icons.playlist_play_rounded, label: '添加到收藏夹'),
-        ),
-        PopupMenuDivider(),
-        PopupMenuItem(
-          value: _WorkMenuAction.reload,
-          child: _MenuItem(icon: Icons.refresh_rounded, label: '重新加载'),
-        ),
-      ],
-    );
-  }
-
-  void _onSelected(BuildContext context, _WorkMenuAction action) {
-    switch (action) {
-      case _WorkMenuAction.playNext:
-        enqueueWorkTracks(context, work, tracks, next: true);
-      case _WorkMenuAction.enqueue:
-        enqueueWorkTracks(context, work, tracks, next: false);
-      case _WorkMenuAction.playlist:
-        showAddToPlaylistSheet(context, work);
-      case _WorkMenuAction.reload:
-        onReload?.call();
-    }
-  }
-}
-
-class _MenuItem extends StatelessWidget {
-  const _MenuItem({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [Icon(icon, size: 20), const SizedBox(width: 12), Text(label)],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // 语言版本
 // ---------------------------------------------------------------------------
 
@@ -570,349 +738,41 @@ List<_EditionEntry> _collectEditions(Work work) {
   return entries;
 }
 
-// ---------------------------------------------------------------------------
-// 操作区
-// ---------------------------------------------------------------------------
-
-class _ActionArea extends StatelessWidget {
-  const _ActionArea({required this.work, required this.tracks});
-
-  final Work work;
-  final List<PlayableTrack> tracks;
-
-  @override
-  Widget build(BuildContext context) {
-    final empty = tracks.isEmpty;
-    return Row(
-      children: [
-        Expanded(
-          child: FilledButton.icon(
-            onPressed: empty ? null : () => playWork(context, work, tracks),
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('播放全部'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        _WorkDownloadButton(work: work, tracks: tracks),
-        const SizedBox(width: 8),
-        _FavoriteButton(work: work),
-      ],
-    );
-  }
-}
-
-class _WorkDownloadStatus {
-  const _WorkDownloadStatus({
-    required this.downloading,
-    required this.downloaded,
-    required this.progress,
-    required this.activeCount,
-  });
-
-  final bool downloading;
-  final bool downloaded;
-  final double progress;
-  final int activeCount;
-
-  @override
-  bool operator ==(Object other) =>
-      other is _WorkDownloadStatus &&
-      other.downloading == downloading &&
-      other.downloaded == downloaded &&
-      other.progress == progress &&
-      other.activeCount == activeCount;
-
-  @override
-  int get hashCode =>
-      Object.hash(downloading, downloaded, progress, activeCount);
-}
-
-class _WorkDownloadButton extends StatelessWidget {
-  const _WorkDownloadButton({required this.work, required this.tracks});
-
-  final Work work;
-  final List<PlayableTrack> tracks;
-
-  @override
-  Widget build(BuildContext context) {
-    final workId = work.id;
-    return Selector<DownloadsState, _WorkDownloadStatus>(
-      selector: (_, state) => _WorkDownloadStatus(
-        downloading: state.isWorkDownloading(workId),
-        downloaded: state.isWorkDownloaded(workId),
-        progress: state.workProgress(workId),
-        activeCount: state.activeTasks
-            .where((task) => task.workId == workId)
-            .length,
-      ),
-      builder: (context, status, _) {
-        if (status.downloading) {
-          final percent = (status.progress * 100).round();
-          return OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-            ),
-            onPressed: () => cancelWorkDownloads(context, workId),
-            icon: const Icon(Icons.stop_circle_outlined, size: 18),
-            label: Text(percent > 0 ? '取消 $percent%' : '取消'),
-          );
-        }
-        if (status.downloaded) {
-          return OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-            ),
-            onPressed: () => showSnack(context, '该作品已下载'),
-            icon: const Icon(Icons.download_done_rounded, size: 18),
-            label: const Text('已下载'),
-          );
-        }
-        return OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-          onPressed: tracks.isEmpty
-              ? null
-              : () => downloadWork(context, work, tracks),
-          icon: const Icon(Icons.download_rounded, size: 18),
-          label: const Text('下载全部'),
-        );
-      },
-    );
-  }
-}
-
-class _FavoriteButton extends StatelessWidget {
-  const _FavoriteButton({required this.work});
-
-  final Work work;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Selector<CollectionState, bool>(
-      selector: (_, state) => state.isFavorite(work.id),
-      builder: (context, favorite, _) {
-        return InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: () async {
-            final added = await context.read<CollectionState>().toggleFavorite(
-              work,
-            );
-            if (!context.mounted) return;
-            showSnack(context, added ? '已加入收藏' : '已取消收藏');
-          },
-          // 长按：收藏到指定收藏夹。
-          onLongPress: () => showFavoritePlaylistSheet(context, work),
-          child: Container(
-            height: 40,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: theme.colorScheme.outline),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 240),
-                  transitionBuilder: (child, animation) =>
-                      ScaleTransition(scale: animation, child: child),
-                  child: Icon(
-                    favorite
-                        ? Icons.favorite_rounded
-                        : Icons.favorite_border_rounded,
-                    key: ValueKey<bool>(favorite),
-                    size: 18,
-                    color: favorite ? theme.colorScheme.primary : null,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(favorite ? '已收藏' : '收藏'),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 长按收藏：把作品加入指定收藏夹，可新建。
-Future<void> showFavoritePlaylistSheet(BuildContext context, Work work) async {
-  final pageContext = context;
-  final collection = pageContext.read<CollectionState>();
+/// 打开「多语言版本」二级菜单，点击跳转对应语言版本。
+Future<void> _showMultilingualSheet(
+  BuildContext context,
+  List<_EditionEntry> editions,
+  void Function(String workno, String label) onEditionTap,
+) async {
   await showModalBottomSheet<void>(
-    context: pageContext,
+    context: context,
     showDragHandle: true,
-    isScrollControlled: true,
     builder: (sheetContext) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '收藏到收藏夹',
-                    style: Theme.of(sheetContext).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    work.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        sheetContext,
-                      ).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              '多语言版本',
+              style: Theme.of(sheetContext).textTheme.titleSmall,
             ),
-            const Divider(height: 1),
+          ),
+          const Divider(height: 1),
+          for (final edition in editions)
             ListTile(
-              leading: const Icon(Icons.add_rounded),
-              title: const Text('新建收藏夹'),
-              onTap: () async {
+              leading: const Icon(Icons.translate_rounded),
+              title: Text(edition.label),
+              subtitle: Text(edition.workno),
+              onTap: () {
                 Navigator.of(sheetContext).pop();
-                final name = await showPlaylistNameDialog(
-                  pageContext,
-                  title: '新建收藏夹',
-                  hint: '给收藏夹起个名字',
-                );
-                if (name == null || !pageContext.mounted) return;
-                final playlist = await collection.createPlaylist(name);
-                await collection.addToPlaylist(playlist.id, work);
-                if (!pageContext.mounted) return;
-                showSnack(pageContext, '已添加到「${playlist.name}」');
+                onEditionTap(edition.workno, edition.label);
               },
             ),
-            for (final playlist in collection.playlists)
-              ListTile(
-                leading: const Icon(Icons.playlist_play_rounded),
-                title: Text(
-                  playlist.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text('${playlist.works.length} 个作品'),
-                onTap: () async {
-                  Navigator.of(sheetContext).pop();
-                  await collection.addToPlaylist(playlist.id, work);
-                  if (!pageContext.mounted) return;
-                  showSnack(pageContext, '已添加到「${playlist.name}」');
-                },
-              ),
-            if (collection.playlists.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  '还没有收藏夹，先新建一个吧',
-                  style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
-        ),
+          SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
+        ],
       ),
     ),
   );
 }
-
-class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.work, required this.tracks});
-
-  final Work work;
-  final List<PlayableTrack> tracks;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Selector<CollectionState, HistoryEntry?>(
-      selector: (_, state) => state.historyFor(work.id),
-      builder: (context, entry, _) {
-        if (entry == null || entry.progressRatio <= 0.01) {
-          return const SizedBox.shrink();
-        }
-        final position = Duration(milliseconds: entry.positionMs);
-        final duration = Duration(milliseconds: entry.durationMs);
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Material(
-            color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => continueFromHistory(context, work, tracks, entry),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.play_circle_fill_rounded,
-                      size: 34,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Text('继续播放', style: theme.textTheme.titleSmall),
-                              const Spacer(),
-                              Text(
-                                duration.inMilliseconds > 0
-                                    ? '${FormatUtils.duration(position)} / ${FormatUtils.duration(duration)}'
-                                    : FormatUtils.duration(position),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            entry.trackTitle,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: entry.progressRatio,
-                              minHeight: 3,
-                              backgroundColor:
-                                  theme.colorScheme.surfaceContainerHighest,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
 import '../../data/models/work.dart';
@@ -394,12 +395,7 @@ class _StatItem extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge,
-              ),
+              Text(value, style: theme.textTheme.labelLarge),
             ],
           ),
         ),
@@ -455,17 +451,10 @@ class _DownloadTaskCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    task.trackTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall,
-                  ),
+                  Text(task.trackTitle, style: theme.textTheme.titleSmall),
                   const SizedBox(height: 2),
                   Text(
                     task.workTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -481,37 +470,44 @@ class _DownloadTaskCard extends StatelessWidget {
                   const SizedBox(height: 6),
                   Row(
                     children: [
-                      // 独立的状态标签（便于阅读与测试定位），例如「下载中」。
-                      Text(
-                        task.status.label,
-                        maxLines: 1,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: failed
-                              ? theme.colorScheme.error
-                              : theme.colorScheme.primary,
-                          fontWeight: FontWeight.w600,
+                      // 独立的状态标签（胶囊，便于阅读与测试定位），例如「下载中」。
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              (failed
+                                      ? theme.colorScheme.error
+                                      : theme.colorScheme.primary)
+                                  .withValues(alpha: 0.12),
+                          borderRadius: AppRadius.radiusPill,
+                        ),
+                        child: Text(
+                          task.status.label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: failed
+                                ? theme.colorScheme.error
+                                : theme.colorScheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _statusLine(task, hasTotal),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          _statusLine(
+                            task,
+                            hasTotal,
+                            downloading: downloading,
+                            eta: eta,
+                          ),
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),
-                      if (downloading)
-                        Text(
-                          eta > Duration.zero
-                              ? '剩余 ${FormatUtils.remaining(eta)}'
-                              : '剩余计算中',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
                     ],
                   ),
                   // 每个任务的错误信息都展示出来（失败 / 自动重试提示）。
@@ -534,8 +530,6 @@ class _DownloadTaskCard extends StatelessWidget {
                           Expanded(
                             child: Text(
                               errorText,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: failed
                                     ? theme.colorScheme.error
@@ -556,7 +550,7 @@ class _DownloadTaskCard extends StatelessWidget {
                 color: theme.colorScheme.surfaceContainerHighest.withValues(
                   alpha: 0.45,
                 ),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: AppRadius.radiusMd,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -598,8 +592,13 @@ class _DownloadTaskCard extends StatelessWidget {
     );
   }
 
-  /// 进度详情（字节 / 百分比 / 速度），状态标签与剩余时间由外层单独渲染。
-  String _statusLine(DownloadTask task, bool hasTotal) {
+  /// 进度详情（字节 / 百分比 / 速度 / 剩余时间），与状态胶囊同一行、完整换行显示。
+  String _statusLine(
+    DownloadTask task,
+    bool hasTotal, {
+    required bool downloading,
+    required Duration eta,
+  }) {
     final parts = <String>[];
     if (hasTotal) {
       parts.add(
@@ -612,6 +611,11 @@ class _DownloadTaskCard extends StatelessWidget {
     if (task.status == DownloadStatus.downloading &&
         task.speedBytesPerSecond > 0) {
       parts.add(FormatUtils.speed(task.speedBytesPerSecond));
+    }
+    if (downloading) {
+      parts.add(
+        eta > Duration.zero ? '剩余 ${FormatUtils.remaining(eta)}' : '剩余计算中',
+      );
     }
     return parts.join(' · ');
   }
@@ -694,17 +698,10 @@ class _DownloadedWorkCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      work.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall,
-                    ),
+                    Text(work.title, style: theme.textTheme.titleSmall),
                     const SizedBox(height: 3),
                     Text(
                       subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -767,7 +764,7 @@ class _Cover extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: AppRadius.radiusSm,
             ),
             child: Icon(
               Icons.headphones_rounded,

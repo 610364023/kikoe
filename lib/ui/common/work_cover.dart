@@ -92,23 +92,20 @@ class _WorkCoverState extends State<WorkCover> {
     _detach();
     final provider = CachedNetworkImageProvider(url);
     final stream = provider.resolve(const ImageConfiguration());
-    final listener = ImageStreamListener(
-      (info, _) {
-        if (!mounted) return;
-        final width = info.image.width;
-        final height = info.image.height;
-        if (width <= 0 || height <= 0) return;
-        final ratio = (width / height).clamp(0.35, 4.0).toDouble();
-        WorkCover._aspectCache[url] = ratio;
-        if (WorkCover._aspectCache.length > 800) {
-          WorkCover._aspectCache.remove(WorkCover._aspectCache.keys.first);
-        }
-        if (!mounted || _url != url) return;
-        setState(() => _ratio = ratio);
-        _detach();
-      },
-      onError: (_, __) => _detach(),
-    );
+    final listener = ImageStreamListener((info, _) {
+      if (!mounted) return;
+      final width = info.image.width;
+      final height = info.image.height;
+      if (width <= 0 || height <= 0) return;
+      final ratio = (width / height).clamp(0.35, 4.0).toDouble();
+      WorkCover._aspectCache[url] = ratio;
+      if (WorkCover._aspectCache.length > 800) {
+        WorkCover._aspectCache.remove(WorkCover._aspectCache.keys.first);
+      }
+      if (!mounted || _url != url) return;
+      setState(() => _ratio = ratio);
+      _detach();
+    }, onError: (_, __) => _detach());
     _stream = stream;
     _listener = listener;
     stream.addListener(listener);
@@ -125,7 +122,8 @@ class _WorkCoverState extends State<WorkCover> {
       if (_ratio == null) _resolveAspect(url);
     }
     final theme = Theme.of(context);
-    final blur = widget.blurWhenNsFW &&
+    final blur =
+        widget.blurWhenNsFW &&
         widget.work.nsfw &&
         services.settings.blurNsfwCovers;
     final ratio = _ratio ?? widget.fallbackAspectRatio;
@@ -135,9 +133,8 @@ class _WorkCoverState extends State<WorkCover> {
       imageUrl: url,
       fit: BoxFit.cover,
       fadeInDuration: const Duration(milliseconds: 160),
-      placeholder: (_, __) => _CoverPlaceholder(
-        color: theme.colorScheme.surfaceContainerHighest,
-      ),
+      placeholder: (_, __) =>
+          _CoverPlaceholder(color: theme.colorScheme.surfaceContainerHighest),
       errorWidget: (_, __, ___) => _CoverPlaceholder(
         color: theme.colorScheme.surfaceContainerHighest,
         icon: Icons.image_not_supported_outlined,
@@ -154,49 +151,69 @@ class _WorkCoverState extends State<WorkCover> {
       borderRadius: radius,
       child: AspectRatio(
         aspectRatio: ratio,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            image,
-            if (blur)
-              ColoredBox(
-                color: Colors.black.withValues(alpha: 0.12),
-                child: const Center(
-                  child: Icon(
-                    Icons.visibility_off_outlined,
-                    color: Colors.white70,
-                    size: 26,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // 徽章文字必须完整显示、绝不省略；这里把可用宽度限制在封面内，
+            // 文字过长时换行而不是溢出/截断。
+            final double available = constraints.maxWidth.isFinite
+                ? constraints.maxWidth - 12
+                : double.infinity;
+            final double maxBadgeWidth = available < 0 ? 0 : available;
+            Widget badge(Widget child) => ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxBadgeWidth),
+              child: child,
+            );
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                image,
+                if (blur)
+                  ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.12),
+                    child: const Center(
+                      child: Icon(
+                        Icons.visibility_off_outlined,
+                        color: Colors.white70,
+                        size: 26,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            if (widget.showRjBadge)
-              Positioned(
-                left: 6,
-                top: 6,
-                child: _CoverBadge(text: widget.work.workNo),
-              ),
-            if (widget.showDateBadge &&
-                widget.work.release != null &&
-                widget.work.release!.isNotEmpty)
-              Positioned(
-                right: 6,
-                bottom: 6,
-                child: _CoverBadge(
-                  text: FormatUtils.date(widget.work.release),
-                  color: Colors.black.withValues(alpha: 0.62),
-                ),
-              ),
-            if (widget.showSubtitleBadge && widget.work.hasSubtitle)
-              Positioned(
-                left: 6,
-                bottom: 6,
-                child: _CoverBadge(
-                  text: '字幕',
-                  color: theme.colorScheme.primary.withValues(alpha: 0.92),
-                  textColor: theme.colorScheme.onPrimary,
-                ),
-              ),
-          ],
+                if (widget.showRjBadge)
+                  Positioned(
+                    left: 6,
+                    top: 6,
+                    child: badge(_CoverBadge(text: widget.work.workNo)),
+                  ),
+                if (widget.showDateBadge &&
+                    widget.work.release != null &&
+                    widget.work.release!.isNotEmpty)
+                  Positioned(
+                    right: 6,
+                    bottom: 6,
+                    child: badge(
+                      _CoverBadge(
+                        text: FormatUtils.date(widget.work.release),
+                        color: Colors.black.withValues(alpha: 0.62),
+                      ),
+                    ),
+                  ),
+                if (widget.showSubtitleBadge && widget.work.hasSubtitle)
+                  Positioned(
+                    left: 6,
+                    bottom: 6,
+                    child: badge(
+                      _CoverBadge(
+                        text: '字幕',
+                        color: theme.colorScheme.primary.withValues(
+                          alpha: 0.92,
+                        ),
+                        textColor: theme.colorScheme.onPrimary,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -229,6 +246,9 @@ class _CoverBadge extends StatelessWidget {
       ),
       child: Text(
         text,
+        softWrap: true,
+        maxLines: null,
+        overflow: TextOverflow.visible,
         style: TextStyle(
           color: textColor,
           fontSize: 10,
@@ -253,15 +273,12 @@ class _CoverPlaceholder extends StatelessWidget {
       child: Center(
         child: Icon(
           icon ?? Icons.headphones_rounded,
-          color: Theme.of(context)
-              .colorScheme
-              .onSurfaceVariant
-              .withValues(alpha: 0.4),
+          color: Theme.of(
+            context,
+          ).colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
           size: 26,
         ),
       ),
     );
   }
 }
-
-

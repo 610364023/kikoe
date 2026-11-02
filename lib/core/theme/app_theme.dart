@@ -21,11 +21,17 @@ class AppRadius {
   /// 全屏面板 / 对话框。
   static const double xl = 24;
 
+  /// 两端半圆（stadium）控件：搜索栏、标签、横向分段按钮。
+  static const double pill = 999;
+
   static const BorderRadius radiusXs = BorderRadius.all(Radius.circular(xs));
   static const BorderRadius radiusSm = BorderRadius.all(Radius.circular(sm));
   static const BorderRadius radiusMd = BorderRadius.all(Radius.circular(md));
   static const BorderRadius radiusLg = BorderRadius.all(Radius.circular(lg));
   static const BorderRadius radiusXl = BorderRadius.all(Radius.circular(xl));
+  static const BorderRadius radiusPill = BorderRadius.all(
+    Radius.circular(pill),
+  );
 
   /// 页面左右统一 padding。
   static const double pagePadding = 16;
@@ -184,15 +190,15 @@ class AppTheme {
           vertical: 14,
         ),
         border: const OutlineInputBorder(
-          borderRadius: AppRadius.radiusMd,
+          borderRadius: AppRadius.radiusPill,
           borderSide: BorderSide.none,
         ),
         enabledBorder: const OutlineInputBorder(
-          borderRadius: AppRadius.radiusMd,
+          borderRadius: AppRadius.radiusPill,
           borderSide: BorderSide.none,
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: AppRadius.radiusMd,
+          borderRadius: AppRadius.radiusPill,
           borderSide: BorderSide(color: scheme.primary, width: 1.6),
         ),
         hintStyle: textTheme.bodyMedium?.copyWith(
@@ -201,14 +207,14 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.radiusMd),
+          shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: textTheme.labelLarge,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.radiusMd),
+          shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           side: BorderSide(color: scheme.outlineVariant),
           textStyle: textTheme.labelLarge,
@@ -216,21 +222,19 @@ class AppTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          shape: const RoundedRectangleBorder(borderRadius: AppRadius.radiusSm),
+          shape: const StadiumBorder(),
           textStyle: textTheme.labelLarge,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
-          shape: WidgetStateProperty.all(
-            const RoundedRectangleBorder(borderRadius: AppRadius.radiusMd),
-          ),
+          shape: WidgetStateProperty.all(const StadiumBorder()),
           textStyle: WidgetStateProperty.all(textTheme.labelMedium),
         ),
       ),
       chipTheme: ChipThemeData(
         side: BorderSide.none,
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.radiusSm),
+        shape: const StadiumBorder(),
         backgroundColor: isDark
             ? scheme.surfaceContainerHigh
             : scheme.surfaceContainerHighest.withValues(alpha: 0.6),

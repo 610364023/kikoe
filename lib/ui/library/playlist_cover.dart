@@ -1,10 +1,14 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../../app_services.dart';
 import '../../data/models/collection.dart';
+import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/work.dart';
 import 'cover_thumb.dart';
 
-/// 歌单封面拼贴：空歌单显示占位图标，1 个作品显示单图，多个作品拼贴前 4 张。
+/// 收藏夹封面拼贴：空收藏夹显示占位图标，1 个作品显示单图，多个作品拼贴前 4 张。
 class PlaylistCover extends StatelessWidget {
   const PlaylistCover({
     super.key,
@@ -99,5 +103,68 @@ class PlaylistCover extends StatelessWidget {
       );
     }
     return WorkCoverThumb(work: work);
+  }
+}
+
+/// 专门播放列表封面缩略图：取首条目的 `coverUrl`，没有则显示占位图标。
+///
+/// 与 [PlaylistCover]（收藏夹作品拼贴）区分：专门播放列表的条目是单个文件，
+/// 首条目的封面即代表整个列表。
+class DedicatedPlaylistCover extends StatelessWidget {
+  const DedicatedPlaylistCover({
+    super.key,
+    required this.playlist,
+    this.size = 56,
+    this.borderRadius = 12,
+  });
+
+  final DedicatedPlaylist playlist;
+  final double size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final raw = playlist.entries.isEmpty
+        ? null
+        : playlist.entries.first.coverUrl;
+    final resolved = (raw == null || raw.trim().isEmpty)
+        ? ''
+        : context.read<AppServices>().api.resolveMediaUrl(raw.trim());
+
+    Widget child;
+    if (resolved.isEmpty) {
+      child = _placeholder(context);
+    } else {
+      child = CachedNetworkImage(
+        imageUrl: resolved,
+        fit: BoxFit.cover,
+        width: size,
+        height: size,
+        fadeInDuration: const Duration(milliseconds: 150),
+        placeholder: (_, __) => _placeholder(context),
+        errorWidget: (_, __, ___) => _placeholder(context),
+      );
+    }
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(borderRadius),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _placeholder(BuildContext context) {
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Icon(
+        Icons.playlist_play_rounded,
+        size: size * 0.45,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
+    );
   }
 }

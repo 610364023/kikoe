@@ -2,23 +2,23 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-01（第五轮功能回归）
+> 负责人：qa-verifier · 最后更新：2026-11-02（第六轮功能回归）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | --- | --- |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（455 / 455） |
-| 测试文件 | 30 个（单元 / 服务 / 翻译 19 + widget 测试 11） |
-| 截图 | ✅ Android 模拟器真机截图 15 张（`real_*.png`，见 §5） |
-| 构建产物 | ✅ Release APK `build/app/outputs/flutter-apk/app-release.apk`（63.68 MB，见 §4）；Windows 桌面版可预览（无音频，见 §6） |
+| `flutter test` | ✅ 全部通过（492 / 492） |
+| 测试文件 | 34 个（单元 / 服务 / 翻译 20 + services 1 + widget 测试 13） |
+| 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
+| 构建产物 | ✅ Release APK `build/app/outputs/flutter-apk/app-release.apk`（65.37 MB，见 §4）；Windows 桌面版可预览（无音频，见 §6） |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译测试（19 个文件 / 381 用例）
+### 2.1 单元 / 服务 / 翻译测试（21 个文件 / 399 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -31,6 +31,8 @@
 | `services_test.dart` | 21 | MediaResolver、LyricCache、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
 | `tag_catalog_test.dart` | 19 | TagCatalog 加载 / 7 天缓存 TTL / 联想排序 / DSL / topTags / JSON 往返 |
 | `playback_marker_test.dart` | 12 | PlaybackMarker JSON / 片段判定 / 时间格式化 / copyWith；MarkerStore 排序、导出、持久化、清除 |
+| `playback_source_state_test.dart` | 2 | **新增**：PlaybackSourceState 设置 / 清空 / 空白归一化 / 通知次数 |
+| `services/dedicated_playlist_store_test.dart` | 16 | **新增**：专门播放列表 store（创建/重命名/删除/加条目去重/移除/排序/移动/清空/列表排序/按作品查询/持久化重载） |
 | `collection_sync_test.dart` | 12 | 云端收藏同步：云端→本地合并、本地→云端推送、删除移除、分页、并发保护、失败降级重试、收藏联动、FavoriteEntry JSON 兼容 |
 | `downloads_engine_test.dart` | 7 | 下载自动重试（5xx 2s/4s、4xx 不重试）、恢复续传、去重、错误文案、取消 |
 | `work_cover_test.dart` | 12 | 4:3 兜底、真实比例注入与缓存、徽章开关、`coverUrl`/`CoverSize`、NSFW 模糊 |
@@ -42,17 +44,18 @@
 | `translation_widgets_test.dart` | 19 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板 |
 | `asr_dashscope_test.dart` | 24 | **新增**：阿里云百炼 ASR 客户端（qwen-audio-3.1-asr-flash）：请求构造、响应解析、错误与取消、Key 优先级 |
 
-### 2.2 Widget 测试（11 个文件 / 74 用例）
+### 2.2 Widget 测试（13 个文件 / 93 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
 | `app_shell_test.dart` | 3 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根 |
 | `home_page_test.dart` | 6 | 首页 AppBar 搜索框、最新/热门/推荐（推荐走 `fetchRecommendations`）、仅 masonry 卡片、`WorkMetaPills` 彩色标签、无布局切换、隐藏 NSFW、进详情、错误态 |
-| `home_search_test.dart` | 5 | **新增（替代已删除的独立搜索页测试）**：聚焦预选词（历史/热门标签/筛选/高级搜索）、联想 `home-suggest-*` → token chip、DSL 提交、文本搜索结果、取消回信息流、筛选面板、高级搜索面板 |
-| `player_page_test.dart` | 25 | 封面模式单屏（真实比例封面、字幕纵深预览、三行标题、图标字幕/作品详情按钮、无分享/CV/角标）、三尺寸双模式无 overflow、播放控制、进度 seek、播放模式四态图标、选择字幕面板（含生成 ASR → AsrSheet）、A-B 三态与进度标记、**沉浸式标记列表**（marker-panel）、**沉浸式播放列表**（player-queue-list / 当前播放队列 / 最近播放 / 关闭返回封面）、歌词模式（进入/跟随/点行 seek/lyrics-close 退出）、下滑退出、缓冲环、定时/收藏/错误 |
-| `mini_player_test.dart` | 6 | 无播放隐藏、曲目/歌词、播放键、播放列表键、左右滑切歌、点击进播放页、无歌词回退 |
-| `work_detail_page_test.dart` | 7 | 封面+标题并列与 `detail-title-toggle`、信息内嵌头部（标签无 #/DLsite、社团+声优统一彩色 pill）、**专辑/原始双模式**与目录树（原始模式文件夹折叠/`.vtt` 隐藏/`.txt` 文档行）、播放全部、收藏、失败重试 |
-| `collection_page_test.dart` | 5 | 资料库标题、下载管理二级入口、无布局切换、**收藏/播放列表/历史**三 Tab 空态、**新建收藏夹**（标题菜单→创建→切换）、**播放列表 Tab 展示持久化播放记录**（PersistentPlaylistStore） |
+| `home_search_test.dart` | 7 | 聚焦空查询只显示历史（`home-history-*`，无标题/热门标签）、联想 → **内嵌 token**（`home-token-*`）、DSL 提交、文本搜索、取消回信息流、**历史 DSL 点击转 token**、**token × 删除 / backspace 删除最后一个标签**、筛选 / 高级搜索面板 |
+| `player_page_test.dart` | 31 | 封面模式单屏（真实比例封面、字幕纵深预览、三行标题、图标字幕/作品详情按钮、无分享/CV/角标）、三尺寸双模式无 overflow、播放控制、进度 seek、播放模式四态图标、选择字幕面板（含生成 ASR → AsrSheet）、A-B 三态与进度标记、**沉浸式标记列表**（marker-panel）、**沉浸式播放列表**（player-queue-list / 当前播放队列 / 最近播放 / 关闭返回封面）、歌词模式（进入/跟随/点行 seek/lyrics-close 退出）、下滑退出、缓冲环、定时/收藏/错误 |
+| `marquee_text_test.dart` | 3 | **新增**：短文本静态不滚动、超宽文本创建滚动动画（手动 pump，不 settle）、文本切换重新测量 |
+| `mini_player_test.dart` | 7 | 无播放隐藏、曲目 + **作品标题跑马灯**、播放键、播放列表键、左右滑切歌、点击进播放页、**播放来源列表名优先 + 长标题不截断 + 高度自适应** |
+| `work_detail_page_test.dart` | 9 | 封面+标题并列与 `detail-title-toggle`、信息内嵌头部（标签无 #/DLsite、社团+声优统一彩色 pill）、**专辑/原始双模式**与目录树（原始模式文件夹折叠/`.vtt` 隐藏/`.txt` 文档行）、播放全部、收藏、失败重试 |
+| `collection_page_test.dart` | 5 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态（专门播放列表空态 `还没有播放列表`）、新建收藏夹、**专门播放列表卡片 → 详情页 → 播放全部**（`playlist-card-*` / `playlist-play-all`） |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
 | `settings_page_test.dart` | 4 | 分组渲染与账号状态、主题模式、存储与关于、下载并发数、翻译分组、详情页标题默认原文开关（设置页第五轮重设计后仍全绿） |
 | `profile_page_test.dart` | 6 | **新增**：档案页账号卡片（未登录/已登录+退出确认）、云端同步区、统计 4 项、数据区（存储占用/清理缓存确认/下载管理/导出弹窗/导入弹窗）、详细设置二级入口、360×640 无 overflow |
@@ -74,13 +77,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (455 / 455)
+All tests passed!   (492 / 492)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 30（单元 / 服务 / 翻译 19 + widget 测试 11） |
-| 用例总数 | **455**（`flutter test` 统计 +455） |
+| 测试文件 | 34（单元 / 服务 / 翻译 20 + services 1 + widget 测试 13） |
+| 用例总数 | **492**（`flutter test` 统计 +492） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；截图由 Android 模拟器真机运行生成。
@@ -90,14 +93,14 @@ All tests passed!   (455 / 455)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 447 / 447 |
-| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（66,771,911 bytes / 63.68 MB，debug 签名；2026-11-01 21:13 构建，Gradle `assembleRelease` 65.0s）；构建产物同步到本地 `dist/`（该目录被 `.gitignore` 排除，不随仓库分发） |
-| Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ 第五轮验收：3 Tab（首页/资料库/档案）、档案页与设置页重设计（毛玻璃 AppBar/统一圆角）、首页集成搜索/推荐/彩色 pill 卡片、详情专辑·原始双模式/缓存秒开/长按多选、沉浸式播放列表与标记面板、歌词动画与滑动回封面、资料库收藏夹与持久播放列表、翻译（DeepSeek/Bing）、ASR（百炼）全部通过 |
+| 测试 | `flutter test` | ✅ 492 / 492 |
+| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（68,541,455 bytes / 65.37 MB，debug 签名；2026-11-02 14:34 构建，Gradle `assembleRelease` 58.5s）；构建产物同步到本地 `dist/`（该目录被 `.gitignore` 排除，不随仓库分发） |
+| Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ 第六轮验收（Lead 模拟器视觉验收）：胶囊化标签栏、首页搜索框内嵌标签、详情原始/专辑双模式与多选建播放列表、资料库专门播放列表管理与历史卡片流、播放页队列高亮/分割线/管理、歌词即时切换与双向滑动、跑马灯标题（迷你/顶栏/队列/列表项）、档案与设置胶囊化等全部通过 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
 
-> 第五轮功能验收的真机截图（1080×2400 Android 模拟器，`real_*.png`，共 15 张）仅保存在本地 `docs/screenshots/`。由于截图可能包含 R-18 封面内容，该目录已加入 `.gitignore`，不随仓库分发，也不进入 git 历史。
+> 真机截图（1080×2400 Android 模拟器，`real_*.png`，共 15 张）仅保存在本地 `docs/screenshots/`，**不随仓库分发**（可能含 R-18 封面，目录已加入 `.gitignore`，也不进入 git 历史）；截图可能对应上一轮界面，最终视觉以模拟器实机验收为准。
 
 ## 6. 已知问题与限制
 
@@ -106,7 +109,7 @@ All tests passed!   (455 / 455)
 | 低 | 登录失败提示偏泛化 | 错误密码时显示「登录状态已失效，请重新登录」而非「账号或密码错误」；不影响登录流程 |
 | 低 | 登录输入框中文 IME 自动化测试限制 | widget 测试用 `enterText` 注入文本，不模拟真机中文输入法候选过程；真机可正常输入 |
 | 低 | 封面真实比例需要一次图片解码 | 首屏 4:3 占位，解码后按真实比例渲染并缓存（上限 800 条）；弱网首屏可能有轻微比例切换 |
-| 低 | 毛玻璃 AppBar 覆盖范围 | 第五轮已用于档案/设置/服务器页与底部导航；其余页面（首页/资料库/详情/播放）仍为不透明 AppBar，后续可按 `glassAppBar()` 逐步接入 |\n| 低 | AI 翻译拒答启发式 | 拒答/非法输出按启发式回退原文，个别模型措辞可能误判；可在后续调整启发式 |
+| 低 | 毛玻璃 AppBar 覆盖范围 | 第五轮已用于档案/设置/服务器页与底部导航；其余页面（首页/资料库/详情/播放）仍为不透明 AppBar，后续可按 `glassAppBar()` 逐步接入 |\n| 低 | 首页搜索 backspace 删标签 | 输入框聚焦时按退格删除最后一个内嵌标签为 best-effort（依赖焦点与键盘事件），点击 × 删除始终可靠 |\n| 低 | 跑马灯动画不可 pumpAndSettle | 播放页顶栏与迷你播放器作品标题为循环跑马灯，自动化测试需手动 pump 帧（已按此编写，不阻塞用户） |\n| 低 | AI 翻译拒答启发式 | 拒答/非法输出按启发式回退原文，个别模型措辞可能误判；可在后续调整启发式 |
 | 中 | AI 翻译 / ASR 需要用户自备 Key | 翻译：DeepSeek 需 Key，Bing 免费无需 Key；ASR：OpenAI 兼容或阿里云百炼需 Key。项目不内置任何凭证（release 未用 dart-define 注入）；文本/音频会发送到所配置服务，费用与合规由用户确认 |
 | 中 | 桌面端无音频输出 | Windows/Linux 缺少 `just_audio` 原生实现，播放降级为演示模式，仅用于 UI 预览 |
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
@@ -118,7 +121,7 @@ All tests passed!   (455 / 455)
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 455 / 455 全绿
+flutter test             # 492 / 492 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

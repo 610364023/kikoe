@@ -312,8 +312,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
               children: [
                 Text(
                   widget.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -321,8 +320,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
                 const SizedBox(height: 1),
                 Text(
                   subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  softWrap: true,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),

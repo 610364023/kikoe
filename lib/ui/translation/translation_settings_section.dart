@@ -10,7 +10,7 @@ import 'translation_scope.dart';
 /// 「翻译」设置区块。
 ///
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器中，因此不套 Card / Scaffold。
-/// 包含：总开关、四场景「启用开关 + 渠道下拉」、目标语言、思考等级、
+/// 包含：总开关、各场景「启用开关 + 渠道下拉」、目标语言、思考等级、
 /// DeepSeek 服务地址 / 模型 / API Key、Bing 免费通道说明、测试连接、
 /// 缓存统计与清空。
 class TranslationSettingsSection extends StatelessWidget {
@@ -56,7 +56,7 @@ class TranslationSettingsSection extends StatelessWidget {
           value: controller.enabled,
           onChanged: controller.setEnabled,
         ),
-        // 四个场景：一行「开关 + 渠道下拉」（默认 DeepSeek，可单独切到 Bing 免费）。
+        // 各场景：一行「开关 + 渠道下拉」（默认 DeepSeek，可单独切到 Bing 免费）。
         for (final scene in TranslationScene.values)
           _SceneProviderTile(scene: scene, controller: controller),
         ListTile(
@@ -106,11 +106,7 @@ class TranslationSettingsSection extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.link_rounded),
           title: const Text('DeepSeek 服务地址'),
-          subtitle: Text(
-            '${controller.baseUrl}\n仅 DeepSeek 渠道使用',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
+          subtitle: Text('${controller.baseUrl}\n仅 DeepSeek 渠道使用'),
           trailing: TextButton(
             onPressed: () => _editBaseUrl(context, controller),
             child: const Text('编辑'),
@@ -420,11 +416,7 @@ class _SceneProviderTile extends StatelessWidget {
     return ListTile(
       leading: Icon(_icon),
       title: Text(scene.label),
-      subtitle: Text(
-        '${scene.description} · ${provider.description}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      subtitle: Text('${scene.description} · ${provider.description}'),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -462,6 +454,7 @@ class _SceneProviderTile extends StatelessWidget {
   IconData get _icon => switch (scene) {
     TranslationScene.title => Icons.title_rounded,
     TranslationScene.fileName => Icons.audio_file_outlined,
+    TranslationScene.playlistTrack => Icons.queue_music_rounded,
     TranslationScene.document => Icons.article_outlined,
     TranslationScene.lyrics => Icons.music_note_rounded,
   };

@@ -274,8 +274,7 @@ class _SectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(6, 12, 6, 2),
       child: Text(
         label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+        softWrap: true,
         style: theme.textTheme.labelSmall?.copyWith(
           color: Colors.white38,
           letterSpacing: 0.3,
@@ -327,8 +326,7 @@ class _MarkerTile extends StatelessWidget {
                 children: [
                   Text(
                     marker.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: Colors.white,
                       fontSize: 14.5,
@@ -336,8 +334,7 @@ class _MarkerTile extends StatelessWidget {
                   ),
                   Text(
                     subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    softWrap: true,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: Colors.white38,
                     ),

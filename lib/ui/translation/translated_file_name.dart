@@ -11,13 +11,15 @@ import 'translation_scope.dart';
 ///
 /// - 只翻译 [TranslationScene.fileName] 场景；
 /// - 译文已是目标语言 / 未启用 / 翻译失败时不显示第二行；
-/// - 返回的译文会去掉扩展名（如 `.mp3`）。
+/// - 返回的译文会去掉扩展名（如 `.mp3`）；
+/// - 默认完整显示、不截断（原文与译文都允许换行；仅当调用方显式传
+///   [maxLines] 时才限制原文行数）。
 class TranslatedFileName extends StatefulWidget {
   const TranslatedFileName({
     super.key,
     required this.name,
     this.style,
-    this.maxLines = 2,
+    this.maxLines,
     this.secondaryStyle,
   });
 
@@ -27,7 +29,7 @@ class TranslatedFileName extends StatefulWidget {
   /// 原文样式。
   final TextStyle? style;
 
-  /// 原文最大行数。
+  /// 原文最大行数；默认 null（完整换行显示，不省略）。
   final int? maxLines;
 
   /// 译文样式（默认由主题派生的小灰字）。
@@ -74,14 +76,16 @@ class _TranslatedFileNameState extends State<TranslatedFileName> {
     final theme = Theme.of(context);
     final controller = maybeTranslationController(context);
     var translated = _translated;
-    if (controller != null && controller.isSceneAvailable(TranslationScene.fileName)) {
+    if (controller != null &&
+        controller.isSceneAvailable(TranslationScene.fileName)) {
       final alreadyTarget = TranslationLanguageDetector.isTargetLanguage(
         widget.name,
         controller.targetLanguage,
       );
       if (!alreadyTarget) {
-        translated ??=
-            controller.cached(widget.name, TranslationScene.fileName)?.trim();
+        translated ??= controller
+            .cached(widget.name, TranslationScene.fileName)
+            ?.trim();
         if (translated != null && translated.isNotEmpty) {
           translated = _stripExtension(translated);
         }
@@ -92,12 +96,17 @@ class _TranslatedFileNameState extends State<TranslatedFileName> {
         translated = null;
       }
     }
-    final secondary = widget.secondaryStyle ??
+    final secondary =
+        widget.secondaryStyle ??
         theme.textTheme.labelSmall?.copyWith(
           color: theme.colorScheme.onSurfaceVariant,
           fontSize: 11,
           height: 1.3,
         );
+    // 未指定 maxLines 时完整换行显示，不画省略号。
+    final originalOverflow = widget.maxLines == null
+        ? TextOverflow.visible
+        : TextOverflow.ellipsis;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -105,15 +114,16 @@ class _TranslatedFileNameState extends State<TranslatedFileName> {
         Text(
           widget.name,
           maxLines: widget.maxLines,
-          overflow: TextOverflow.ellipsis,
+          softWrap: true,
+          overflow: originalOverflow,
           style: widget.style,
         ),
         if (translated != null && translated.isNotEmpty) ...[
           const SizedBox(height: 2),
           Text(
             translated,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            softWrap: true,
+            overflow: TextOverflow.visible,
             style: secondary,
           ),
         ],
@@ -130,4 +140,3 @@ class _TranslatedFileNameState extends State<TranslatedFileName> {
     return result.isEmpty ? trimmed : result;
   }
 }
-

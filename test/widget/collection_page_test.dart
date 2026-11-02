@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart' show Tab, TextField, ValueKey;
+import 'package:flutter/material.dart' show TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
 
 import '../helpers/settle.dart';
@@ -26,18 +27,24 @@ void main() {
     expect(find.text('资料库'), findsWidgets);
     expect(find.byTooltip('下载管理'), findsWidgets);
     expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
-    expect(find.widgetWithText(Tab, '收藏'), findsOneWidget);
-    expect(find.widgetWithText(Tab, '播放列表'), findsOneWidget);
-    expect(find.widgetWithText(Tab, '历史'), findsOneWidget);
+    // 第六轮：TabBar 改为 PillSegmented（key library-tab-0/1/2）。
+    expect(find.byKey(const ValueKey('library-tab-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-tab-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-tab-2')), findsOneWidget);
     expect(find.text('全部收藏'), findsWidgets);
     expect(find.text('还没有收藏'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(Tab, '播放列表'));
+    await tester.tap(find.byKey(const ValueKey('library-tab-1')));
     await pumpFrames(tester, count: 6);
-    expect(find.text('播放列表为空'), findsOneWidget);
-    expect(find.text('播放过的文件会自动出现在这里'), findsOneWidget);
+    // 第六轮：播放列表 Tab 改为专门播放列表管理。
+    expect(find.text('还没有播放列表'), findsOneWidget);
+    expect(
+      find.text('把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('playlist-create')), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(Tab, '历史'));
+    await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
     expect(find.text('暂无播放记录'), findsOneWidget);
   });
@@ -65,11 +72,10 @@ void main() {
     // 让 CollectionState 的 300ms 合并写入定时器落地。
     await flushTimers(tester);
 
-    await tester.tap(find.widgetWithText(Tab, '历史'));
+    await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
-    expect(find.text('最近播放'), findsOneWidget);
+    expect(find.textContaining('最近播放 · 1 条'), findsWidgets);
     expect(find.text(work.title), findsWidgets);
-    expect(find.textContaining('共 1 条'), findsOneWidget);
   });
 
   testWidgets('新建收藏夹并切换为当前收藏夹', (tester) async {
@@ -99,17 +105,44 @@ void main() {
     expect(find.text('收藏夹还是空的'), findsOneWidget);
   });
 
-  testWidgets('播放列表 Tab 展示持久化播放记录', (tester) async {
+  testWidgets('播放列表 Tab 展示专门播放列表并可进入详情播放', (tester) async {
     await setPhoneSurface(tester);
+    final work = TestData.work(0);
     final track = TestData.playbackTrack();
-    await tester.runAsync(() => harness.persistentPlaylist.record(track));
+    final playlist = (await tester.runAsync(
+      () => harness.playlists.createPlaylist(
+        name: '我的测试列表',
+        workId: work.id,
+        workTitle: work.title,
+        entries: [PlaylistEntry.fromPlaybackTrack(track)],
+      ),
+    ))!;
     await tester.pumpWidget(harness.app(const CollectionPage()));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester);
 
-    await tester.tap(find.widgetWithText(Tab, '播放列表'));
+    await tester.tap(find.byKey(const ValueKey('library-tab-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 6);
-    expect(find.textContaining('共 1 条'), findsOneWidget);
-    expect(find.textContaining(track.trackTitle), findsWidgets);
+    expect(
+      find.byKey(ValueKey('playlist-card-${playlist.id}')),
+      findsOneWidget,
+    );
+    expect(find.text('我的测试列表'), findsWidgets);
+    expect(find.textContaining('1 条 · '), findsOneWidget);
+
+    await tester.tap(find.text('我的测试列表').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    expect(find.text('播放全部'), findsOneWidget);
+    expect(find.byKey(const ValueKey('playlist-entry-0')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('playlist-play-all')));
+    await tester.pump();
+    expect(harness.playback.calls, contains('playQueue'));
+    expect(harness.playback.queue.length, 1);
   });
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../state/app_settings.dart';
 import '../../state/downloads_state.dart';
@@ -70,7 +71,7 @@ class DownloadSettingsSection extends StatelessWidget {
               value: _cacheLimitOptions.contains(settings.audioCacheLimitMb)
                   ? settings.audioCacheLimitMb
                   : 2048,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: AppRadius.radiusMd,
               items: [
                 for (final value in _cacheLimitOptions)
                   DropdownMenuItem(

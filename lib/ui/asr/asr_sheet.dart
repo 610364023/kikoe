@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/playback_track.dart';
@@ -209,7 +210,7 @@ class _AsrSheetState extends State<AsrSheet> {
           height: 46,
           decoration: BoxDecoration(
             color: theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: AppRadius.radiusMd,
           ),
           child: Icon(
             Icons.graphic_eq_rounded,
@@ -223,19 +224,12 @@ class _AsrSheetState extends State<AsrSheet> {
             children: [
               Text(
                 widget.work.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: 2),
-              Text(
-                widget.track.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleMedium,
-              ),
+              Text(widget.track.title, style: theme.textTheme.titleMedium),
               const SizedBox(height: 2),
               Text(
                 durationLabel.isEmpty
@@ -263,7 +257,7 @@ class _AsrSheetState extends State<AsrSheet> {
         color: configured
             ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4)
             : theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.radiusLg,
       ),
       child: Row(
         children: [
@@ -292,8 +286,6 @@ class _AsrSheetState extends State<AsrSheet> {
                       : asr.isDashscope
                       ? '需要阿里云百炼 API Key（控制台获取）'
                       : '需要自备 OpenAI 兼容语音识别服务与 API Key',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -424,7 +416,7 @@ class _AsrSheetState extends State<AsrSheet> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.radiusLg,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -469,7 +461,7 @@ class _AsrSheetState extends State<AsrSheet> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.radiusLg,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -554,7 +546,7 @@ class _AsrSheetState extends State<AsrSheet> {
             color: theme.colorScheme.surfaceContainerHighest.withValues(
               alpha: 0.4,
             ),
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: AppRadius.radiusLg,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -575,12 +567,7 @@ class _AsrSheetState extends State<AsrSheet> {
                         ),
                       ),
                       Expanded(
-                        child: Text(
-                          cue.text,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall,
-                        ),
+                        child: Text(cue.text, style: theme.textTheme.bodySmall),
                       ),
                     ],
                   ),

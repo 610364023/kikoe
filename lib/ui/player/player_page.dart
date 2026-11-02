@@ -9,14 +9,16 @@ import 'package:provider/provider.dart';
 
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
-import '../../app_services.dart';
 import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/work.dart';
+import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
 import '../../state/playback/playback_controller.dart';
+import '../../state/playback_source_state.dart';
 import '../../state/search_state.dart';
+import '../common/marquee_text.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
 import '../translation/translated_text.dart';
@@ -94,16 +96,21 @@ Future<void> _cycleQueueMode(PlaybackController controller) async {
   }
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage>
+    with SingleTickerProviderStateMixin {
   PlaybackController? _controller;
   String? _lastErrorShown;
   bool _lyricsMode = false;
   bool _queueMode = false;
   bool _markersMode = false;
 
-  // 歌词页左右滑动返回封面（跟手 + 动画）。
-  double _lyricsBackDx = 0;
-  bool _lyricsBackDragging = false;
+  /// 歌词页切换进度：0=封面控件层，1=歌词控件层。
+  /// 背景固定不动，仅两套控件层平移/淡入淡出。
+  late final AnimationController _lyricsSwipe;
+
+  /// 当前滑动方向（1=向右滑出歌词、-1=向左滑出歌词）与累计位移。
+  int _lyricsSwipeSign = 1;
+  double _lyricsDragAccum = 0;
 
   // 播放页下滑退出手势。
   double _pageDragOffset = 0;
@@ -133,6 +140,11 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void initState() {
     super.initState();
+    _lyricsSwipe = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+      value: 0,
+    );
     if (PlayerPage.openQueueOnStart) {
       PlayerPage.openQueueOnStart = false;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -160,14 +172,17 @@ class _PlayerPageState extends State<PlayerPage> {
   void _handleControllerEvent() {
     final controller = _controller;
     if (controller == null || !mounted) return;
-    if (controller.current == null &&
-        (_lyricsMode || _queueMode || _markersMode)) {
-      setState(() {
-        _lyricsMode = false;
-        _queueMode = false;
-        _markersMode = false;
-        _lyricsBackDx = 0;
-      });
+    if (controller.current == null) {
+      // 队列清空后保留沉浸式队列页以展示空态；歌词/标记页回到封面。
+      if (_lyricsMode || _markersMode) {
+        setState(() {
+          _lyricsMode = false;
+          _markersMode = false;
+          _lyricsSwipe.value = 0;
+          _lyricsSwipeSign = 1;
+          _lyricsDragAccum = 0;
+        });
+      }
     }
     final message = controller.errorMessage;
     if (controller.hasError && message != null && message != _lastErrorShown) {
@@ -196,6 +211,7 @@ class _PlayerPageState extends State<PlayerPage> {
   @override
   void dispose() {
     _controller?.removeListener(_handleControllerEvent);
+    _lyricsSwipe.dispose();
     super.dispose();
   }
 
@@ -205,7 +221,11 @@ class _PlayerPageState extends State<PlayerPage> {
       _lyricsMode = true;
       _queueMode = false;
       _markersMode = false;
-      _lyricsBackDx = 0;
+      _lyricsSwipeSign = 1;
+      _lyricsDragAccum = 0;
+      // 进入歌词页不做整段滑入动画：两套控件层仅在滑动返回时按进度交叉淡化，
+      // 避免进入瞬间出现两份可点击控件与重复 Key。
+      _lyricsSwipe.value = 1;
     });
   }
 
@@ -215,7 +235,9 @@ class _PlayerPageState extends State<PlayerPage> {
       if (_queueMode) {
         _lyricsMode = false;
         _markersMode = false;
-        _lyricsBackDx = 0;
+        _lyricsSwipe.value = 0;
+        _lyricsSwipeSign = 1;
+        _lyricsDragAccum = 0;
       }
     });
   }
@@ -225,7 +247,9 @@ class _PlayerPageState extends State<PlayerPage> {
       _markersMode = true;
       _queueMode = false;
       _lyricsMode = false;
-      _lyricsBackDx = 0;
+      _lyricsSwipe.value = 0;
+      _lyricsSwipeSign = 1;
+      _lyricsDragAccum = 0;
     });
   }
 
@@ -234,31 +258,48 @@ class _PlayerPageState extends State<PlayerPage> {
     setState(() => _markersMode = false);
   }
 
-  /// 歌词页左右滑动返回封面页：跟手拖动，过阈值/快速滑动后动画滑出。
-  Future<void> _endLyricsBackDrag(
-    BuildContext context,
-    double velocityX,
-  ) async {
-    final width = MediaQuery.sizeOf(context).width;
-    final shouldClose =
-        _lyricsBackDx.abs() > width * 0.18 || velocityX.abs() > 600;
+  // ---------------------------------------------------------------------------
+  // 歌词页左右滑动（仅歌词控件层跟手，背景固定）
+  // ---------------------------------------------------------------------------
+
+  void _onLyricsDragUpdate(DragUpdateDetails details, double width) {
+    if (!_lyricsMode || width <= 0) return;
+    final dx = details.delta.dx;
+    if (dx.abs() < 0.01) return;
+    if (_lyricsDragAccum == 0) {
+      // 首次移动决定滑出方向：右滑歌词向右滑出，左滑向左滑出。
+      _lyricsSwipeSign = dx > 0 ? 1 : -1;
+    }
+    _lyricsDragAccum += dx;
+    final traveled = (_lyricsSwipeSign * _lyricsDragAccum).clamp(0.0, width);
+    _lyricsSwipe.value = 1 - traveled / width;
+  }
+
+  Future<void> _onLyricsDragEnd(double velocity, double width) async {
+    if (!_lyricsMode) return;
+    final progress = _lyricsSwipe.value;
+    final shouldClose = progress < 0.72 || velocity * _lyricsSwipeSign > 600;
     if (shouldClose) {
-      setState(() {
-        _lyricsBackDragging = false;
-        _lyricsBackDx = _lyricsBackDx >= 0 ? width : -width;
-      });
-      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await _lyricsSwipe.animateTo(
+        0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
       if (!mounted) return;
       setState(() {
         _lyricsMode = false;
-        _lyricsBackDx = 0;
+        _lyricsSwipeSign = 1;
+        _lyricsDragAccum = 0;
       });
-      return;
+    } else {
+      await _lyricsSwipe.animateTo(
+        1,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+      );
+      _lyricsSwipeSign = 1;
+      _lyricsDragAccum = 0;
     }
-    setState(() {
-      _lyricsBackDragging = false;
-      _lyricsBackDx = 0;
-    });
   }
 
   // ---------------------------------------------------------------------------
@@ -390,7 +431,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget build(BuildContext context) {
     final controller = context.watch<PlaybackController>();
     final track = controller.current;
-    if (track == null) {
+    if (track == null && !_queueMode) {
       return Scaffold(
         appBar: AppBar(title: const Text('正在播放')),
         body: const EmptyState(
@@ -401,20 +442,106 @@ class _PlayerPageState extends State<PlayerPage> {
       );
     }
 
+    // 背景固定不动；歌词/封面两套控件层叠加，由 _lyricsSwipe 进度驱动。
+    late final Widget body;
+    if (_queueMode) {
+      body = SafeArea(
+        child: Column(
+          children: [
+            _buildQueueTopBar(context, controller),
+            Expanded(child: _buildQueueBody(context, controller)),
+          ],
+        ),
+      );
+    } else if (_markersMode) {
+      body = SafeArea(
+        child: Column(
+          children: [
+            _buildMarkersTopBar(context, controller),
+            Expanded(child: _buildMarkersBody(context, controller)),
+          ],
+        ),
+      );
+    } else {
+      body = AnimatedBuilder(
+        animation: _lyricsSwipe,
+        builder: (context, _) {
+          final t = _lyricsSwipe.value.clamp(0.0, 1.0);
+          final width = MediaQuery.sizeOf(context).width;
+          return GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragUpdate: (details) =>
+                _onLyricsDragUpdate(details, width),
+            onHorizontalDragEnd: (details) => unawaited(
+              _onLyricsDragEnd(details.primaryVelocity ?? 0, width),
+            ),
+            onHorizontalDragCancel: () => unawaited(_onLyricsDragEnd(0, width)),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 手势识别器在外层，这里按进度只构建当前可见的控件层；
+                // 滑动过程中两层交叉淡化，静止时不存在重复 Key/重复可点击控件。
+                if (t < 0.999)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: t >= 0.999,
+                      child: Opacity(
+                        opacity: (1 - t).clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(-24 * t * _lyricsSwipeSign, 0),
+                          child: SafeArea(
+                            child: Column(
+                              children: [
+                                _buildTopBar(context, controller),
+                                Expanded(
+                                  child: _buildCoverBody(context, controller),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (t > 0.001)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: t <= 0.001,
+                      child: Opacity(
+                        opacity: t.clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset((1 - t) * width * _lyricsSwipeSign, 0),
+                          child: SafeArea(
+                            child: Column(
+                              children: [
+                                _buildLyricsTopBar(context, controller),
+                                Expanded(
+                                  child: _buildLyricsBody(context, controller),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+
     final content = Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
         fit: StackFit.expand,
         children: [
-          _PlayerBackground(track: track),
-          SafeArea(
-            child: Column(
-              children: [
-                _buildModeTopBar(context, controller),
-                Expanded(child: _buildModeBody(context, controller)),
-              ],
-            ),
-          ),
+          if (track != null)
+            _PlayerBackground(track: track)
+          else
+            const ColoredBox(color: Color(0xFF15151A)),
+          body,
         ],
       ),
     );
@@ -422,30 +549,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final themed = Theme(data: _immersiveTheme(context), child: content);
 
     if (_queueMode || _markersMode) return themed;
-
-    if (_lyricsMode) {
-      // 歌词页：左右滑动返回封面页（跟手 + 动画）。
-      final width = MediaQuery.sizeOf(context).width;
-      return AnimatedSlide(
-        offset: Offset((_lyricsBackDx / width).clamp(-1.0, 1.0), 0),
-        duration: _lyricsBackDragging
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onHorizontalDragStart: (_) =>
-              setState(() => _lyricsBackDragging = true),
-          onHorizontalDragUpdate: (details) => setState(() {
-            _lyricsBackDx += details.delta.dx;
-          }),
-          onHorizontalDragCancel: () => _endLyricsBackDrag(context, 0),
-          onHorizontalDragEnd: (details) =>
-              _endLyricsBackDrag(context, details.primaryVelocity ?? 0),
-          child: themed,
-        ),
-      );
-    }
+    // 歌词层可见/切换中时不接管纵向手势，避免影响歌词滚动。
+    if (_lyricsSwipe.value > 0.001) return themed;
 
     // 封面模式下支持下滑手势退出播放页（上滑进入由路由负责）。
     final height = MediaQuery.sizeOf(context).height;
@@ -489,20 +594,6 @@ class _PlayerPageState extends State<PlayerPage> {
     );
   }
 
-  Widget _buildModeTopBar(BuildContext context, PlaybackController controller) {
-    if (_queueMode) return _buildQueueTopBar(context, controller);
-    if (_markersMode) return _buildMarkersTopBar(context, controller);
-    if (_lyricsMode) return _buildLyricsTopBar(context, controller);
-    return _buildTopBar(context, controller);
-  }
-
-  Widget _buildModeBody(BuildContext context, PlaybackController controller) {
-    if (_queueMode) return _buildQueueBody(context, controller);
-    if (_markersMode) return _buildMarkersBody(context, controller);
-    if (_lyricsMode) return _buildLyricsBody(context, controller);
-    return _buildCoverBody(context, controller);
-  }
-
   // ---------------------------------------------------------------------------
   // 顶栏
   // ---------------------------------------------------------------------------
@@ -512,8 +603,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final title = cleanPlayerWorkTitle(
       controller.currentWork?.title ?? controller.current?.workTitle ?? '',
     );
-    return SizedBox(
-      height: 46,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 46),
       child: Row(
         children: [
           IconButton(
@@ -527,11 +618,8 @@ class _PlayerPageState extends State<PlayerPage> {
             ),
           ),
           Expanded(
-            child: _PlayerTranslatedText(
-              text: title,
-              scene: TranslationScene.title,
-              textAlign: TextAlign.center,
-              maxLines: 1,
+            child: _PlayerTopTitle(
+              workTitle: title,
               style: theme.textTheme.titleSmall?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w600,
@@ -559,8 +647,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final workTitle = cleanPlayerWorkTitle(
       controller.currentWork?.title ?? track?.workTitle ?? '',
     );
-    return SizedBox(
-      height: 46,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 46),
       child: Row(
         children: [
           IconButton(
@@ -589,7 +677,6 @@ class _PlayerPageState extends State<PlayerPage> {
                   text: track?.trackTitle ?? '歌词',
                   scene: TranslationScene.fileName,
                   textAlign: TextAlign.left,
-                  maxLines: 1,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.w600,
@@ -600,7 +687,6 @@ class _PlayerPageState extends State<PlayerPage> {
                     text: workTitle,
                     scene: TranslationScene.title,
                     textAlign: TextAlign.left,
-                    maxLines: 1,
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: Colors.white54,
                     ),
@@ -628,8 +714,8 @@ class _PlayerPageState extends State<PlayerPage> {
     PlaybackController controller,
   ) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: 46,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 46),
       child: Row(
         children: [
           IconButton(
@@ -663,8 +749,8 @@ class _PlayerPageState extends State<PlayerPage> {
     PlaybackController controller,
   ) {
     final theme = Theme.of(context);
-    return SizedBox(
-      height: 46,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 46),
       child: Row(
         children: [
           IconButton(
@@ -1065,7 +1151,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 text: track.trackTitle,
                 scene: TranslationScene.fileName,
                 textAlign: TextAlign.left,
-                maxLines: 1,
                 style: theme.textTheme.titleSmall?.copyWith(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
@@ -1075,7 +1160,6 @@ class _PlayerPageState extends State<PlayerPage> {
                 text: cleanPlayerWorkTitle(track.workTitle),
                 scene: TranslationScene.title,
                 textAlign: TextAlign.left,
-                maxLines: 1,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: Colors.white54,
                 ),
@@ -1096,33 +1180,54 @@ class _PlayerPageState extends State<PlayerPage> {
   Widget _buildQueueList(BuildContext context, PlaybackController controller) {
     final queue = controller.queue;
     final currentIndex = controller.currentIndex;
-    final persistent = context.watch<AppServices>().persistentPlaylist;
-    return ListenableBuilder(
-      listenable: persistent,
-      builder: (context, _) {
-        final recent = persistent.tracks.reversed.take(30).toList();
-        return ListView(
-          key: const Key('player-queue-list'),
-          padding: EdgeInsets.zero,
-          children: [
-            _QueueSectionLabel(label: '当前播放队列 · ${queue.length} 首'),
-            for (var index = 0; index < queue.length; index++)
-              _buildQueueItem(
-                context,
-                controller,
-                queue[index],
-                index,
-                active: index == currentIndex,
-              ),
-            if (recent.isNotEmpty) ...[
-              _QueueSectionLabel(label: '最近播放 · ${recent.length} 首'),
-              for (var index = 0; index < recent.length; index++)
-                _buildRecentItem(context, controller, recent, index),
-            ],
-            const SizedBox(height: 8),
-          ],
-        );
-      },
+    if (queue.isEmpty) {
+      final theme = Theme.of(context);
+      return Center(
+        child: Text(
+          '队列是空的\n从作品详情页添加曲目后会显示在这里',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: Colors.white38,
+            height: 1.6,
+          ),
+        ),
+      );
+    }
+    return ListView(
+      key: const Key('player-queue-list'),
+      padding: EdgeInsets.zero,
+      children: [
+        _QueueSectionLabel(
+          label: '当前播放队列 · ${queue.length} 首',
+          action: TextButton(
+            key: const Key('player-queue-clear'),
+            onPressed: () => unawaited(_confirmClearQueue(context, controller)),
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white54,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            ),
+            child: const Text('清空', style: TextStyle(fontSize: 11.5)),
+          ),
+        ),
+        for (var index = 0; index < queue.length; index++) ...[
+          _buildQueueItem(
+            context,
+            controller,
+            queue[index],
+            index,
+            active: index == currentIndex,
+          ),
+          if (index != queue.length - 1)
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: Colors.white.withValues(alpha: 0.08),
+            ),
+        ],
+        const SizedBox(height: 8),
+      ],
     );
   }
 
@@ -1150,8 +1255,9 @@ class _PlayerPageState extends State<PlayerPage> {
       child: ListTile(
         key: Key('player-queue-item-$index'),
         onTap: () => unawaited(controller.playAt(index)),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        contentPadding: const EdgeInsets.only(left: 6, right: 0),
         visualDensity: VisualDensity.compact,
+        titleAlignment: ListTileTitleAlignment.top,
         leading: SizedBox(
           width: 24,
           child: Center(
@@ -1171,82 +1277,158 @@ class _PlayerPageState extends State<PlayerPage> {
         ),
         title: Text(
           track.trackTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          softWrap: true,
           style: theme.textTheme.bodyMedium?.copyWith(
             color: active ? theme.colorScheme.primary : Colors.white,
             fontWeight: active ? FontWeight.w600 : FontWeight.w400,
             fontSize: 14.5,
+            height: 1.3,
           ),
         ),
-        subtitle: Text(
-          track.workTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white38),
+        subtitle: MarqueeText(
+          key: Key('player-queue-work-title-$index'),
+          text: track.workTitle,
+          velocity: 20,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: Colors.white38,
+            height: 1.3,
+          ),
         ),
-        trailing: Text(
-          FormatUtils.duration(track.duration),
-          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white38),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              FormatUtils.duration(track.duration),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white38,
+              ),
+            ),
+            IconButton(
+              key: Key('player-queue-item-more-$index'),
+              tooltip: '更多操作',
+              onPressed: () =>
+                  unawaited(_showQueueItemMenu(context, controller, index)),
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                size: 18,
+                color: Colors.white54,
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildRecentItem(
+  Future<void> _showQueueItemMenu(
     BuildContext context,
     PlaybackController controller,
-    List<PlaybackTrack> recent,
     int index,
-  ) {
-    final theme = Theme.of(context);
-    final track = recent[index];
-    final currentKey = controller.current?.trackKey;
-    final active = currentKey == track.trackKey;
-    return Dismissible(
-      key: ValueKey<String>('recent-dismiss-$index-${track.trackKey}'),
-      direction: DismissDirection.endToStart,
-      onDismissed: (_) => unawaited(
-        context.read<AppServices>().persistentPlaylist.remove(track.trackKey),
+  ) async {
+    if (index < 0 || index >= controller.queue.length) return;
+    final baseTheme = Theme.of(context);
+    final dark = ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: baseTheme.colorScheme.primary,
+        brightness: Brightness.dark,
       ),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: 18),
-        decoration: BoxDecoration(
-          color: Colors.red.withValues(alpha: 0.32),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: const Icon(Icons.delete_outline_rounded, color: Colors.white70),
-      ),
-      child: ListTile(
-        key: Key('player-recent-item-$index'),
-        onTap: () => unawaited(
-          controller.playPersistentTracks(recent, startIndex: index),
-        ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-        visualDensity: VisualDensity.compact,
-        leading: Icon(
-          Icons.history_rounded,
-          size: 18,
-          color: active ? theme.colorScheme.primary : Colors.white38,
-        ),
-        title: Text(
-          track.trackTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: active ? theme.colorScheme.primary : Colors.white70,
-            fontSize: 14.5,
+      textTheme: baseTheme.textTheme,
+    );
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      builder: (_) => Theme(
+        data: dark,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: ColoredBox(
+              color: Colors.black.withValues(alpha: 0.82),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ListTile(
+                      key: const Key('player-queue-menu-next'),
+                      leading: const Icon(Icons.playlist_play_rounded),
+                      title: const Text('下一首播放'),
+                      onTap: () => Navigator.of(context).pop('next'),
+                    ),
+                    ListTile(
+                      key: const Key('player-queue-menu-up'),
+                      enabled: index > 0,
+                      leading: const Icon(Icons.arrow_upward_rounded),
+                      title: const Text('上移'),
+                      onTap: () => Navigator.of(context).pop('up'),
+                    ),
+                    ListTile(
+                      key: const Key('player-queue-menu-down'),
+                      enabled: index < controller.queue.length - 1,
+                      leading: const Icon(Icons.arrow_downward_rounded),
+                      title: const Text('下移'),
+                      onTap: () => Navigator.of(context).pop('down'),
+                    ),
+                    ListTile(
+                      key: const Key('player-queue-menu-remove'),
+                      leading: const Icon(Icons.delete_outline_rounded),
+                      title: const Text('从队列移除'),
+                      onTap: () => Navigator.of(context).pop('remove'),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                ),
+              ),
+            ),
           ),
-        ),
-        subtitle: Text(
-          track.workTitle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(color: Colors.white30),
         ),
       ),
     );
+    if (action == null || !context.mounted) return;
+    final queue = controller.queue;
+    if (index < 0 || index >= queue.length) return;
+    switch (action) {
+      case 'next':
+        final track = queue[index];
+        await controller.removeAt(index);
+        await controller.addNext(track);
+      case 'up':
+        await controller.move(index, index - 1);
+      case 'down':
+        await controller.move(index, index + 2);
+      case 'remove':
+        await controller.removeAt(index);
+    }
+  }
+
+  Future<void> _confirmClearQueue(
+    BuildContext context,
+    PlaybackController controller,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.black.withValues(alpha: 0.9),
+        title: const Text('清空播放队列'),
+        content: const Text('将停止播放并移除队列中的全部曲目，确定继续吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('player-queue-clear-confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await controller.clearQueue();
   }
 
   // ---------------------------------------------------------------------------
@@ -1517,27 +1699,85 @@ String cleanPlayerWorkTitle(String title) {
   return cleaned.isEmpty ? title.trim() : cleaned;
 }
 
+/// 播放页顶栏标题：播放列表名优先（来自专门播放列表时），否则作品标题。
+///
+/// 单行自动横向滚动（纵向空间固定，不换行、不截断）。
+class _PlayerTopTitle extends StatelessWidget {
+  const _PlayerTopTitle({required this.workTitle, this.style});
+
+  final String workTitle;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final source = context.watch<PlaybackSourceState>();
+    if (source.fromPlaylist) {
+      return MarqueeText(
+        key: const Key('player-playlist-title'),
+        text: source.playlistName!,
+        style: style,
+        textAlign: TextAlign.center,
+      );
+    }
+    return _PlayerTranslatedText(
+      key: const Key('player-work-title-bar'),
+      text: workTitle,
+      scene: TranslationScene.title,
+      textAlign: TextAlign.center,
+      marquee: true,
+      style: style,
+    );
+  }
+}
+
 /// 播放页标题/作品名的「译文优先」文本。
 ///
 /// - 曲目名使用 [TranslationScene.fileName]，作品名使用 [TranslationScene.title]；
 /// - 设置 [AppSettings.playerTitleTranslation] 关闭时始终显示原文；
 /// - 翻译未就绪 / 未配置 Key / 场景关闭时显示原文，就绪后由
-///   [AutoTranslatedText] 的监听自动更新为译文；翻译失败回退原文。
-class _PlayerTranslatedText extends StatelessWidget {
+///   [AutoTranslatedText] 的监听自动更新为译文；翻译失败回退原文；
+/// - [marquee] 为 true 时用单行横向滚动展示（用于顶栏等固定高度场景）。
+class _PlayerTranslatedText extends StatefulWidget {
   const _PlayerTranslatedText({
     super.key,
     required this.text,
     required this.scene,
     this.style,
     this.textAlign = TextAlign.center,
-    this.maxLines,
+    this.marquee = false,
   });
 
   final String text;
   final TranslationScene scene;
   final TextStyle? style;
   final TextAlign textAlign;
-  final int? maxLines;
+  final bool marquee;
+
+  @override
+  State<_PlayerTranslatedText> createState() => _PlayerTranslatedTextState();
+}
+
+class _PlayerTranslatedTextState extends State<_PlayerTranslatedText> {
+  String? _resolved;
+  String? _requestedKey;
+
+  void _scheduleTranslation(TranslationController translation, String key) {
+    if (_requestedKey == key) return;
+    _requestedKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      try {
+        final value = await translation.translate(widget.text, widget.scene);
+        if (!mounted) return;
+        final trimmed = value?.trim();
+        if (trimmed != null && trimmed.isNotEmpty) {
+          setState(() => _resolved = trimmed);
+        }
+      } catch (_) {
+        // 失败回退原文。
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1549,27 +1789,44 @@ class _PlayerTranslatedText extends StatelessWidget {
         translation.ready &&
         translation.enabled &&
         translation.configured &&
-        translation.isSceneEnabled(scene);
-    final effectiveOverflow = maxLines == null
-        ? TextOverflow.visible
-        : TextOverflow.ellipsis;
-    if (!usable) {
-      return Text(
-        text,
-        style: style,
-        textAlign: textAlign,
-        maxLines: maxLines,
-        overflow: effectiveOverflow,
-        softWrap: true,
+        translation.isSceneEnabled(widget.scene);
+
+    if (!widget.marquee) {
+      if (!usable) {
+        return Text(
+          widget.text,
+          style: widget.style,
+          textAlign: widget.textAlign,
+          overflow: TextOverflow.visible,
+          softWrap: true,
+        );
+      }
+      return AutoTranslatedText(
+        text: widget.text,
+        scene: widget.scene,
+        style: widget.style,
+        textAlign: widget.textAlign,
+        overflow: TextOverflow.visible,
       );
     }
-    return AutoTranslatedText(
-      text: text,
-      scene: scene,
-      style: style,
-      textAlign: textAlign,
-      maxLines: maxLines,
-      overflow: effectiveOverflow,
+
+    var display = widget.text;
+    if (usable) {
+      final key =
+          '${widget.scene.value}|${translation.targetLanguage.code}|${widget.text}';
+      final cached = translation.cached(widget.text, widget.scene)?.trim();
+      final value = (cached == null || cached.isEmpty ? _resolved : cached)
+          ?.trim();
+      if (value != null && value.isNotEmpty && value != widget.text) {
+        display = value;
+      } else if ((cached == null || cached.isEmpty) && _requestedKey != key) {
+        _scheduleTranslation(translation, key);
+      }
+    }
+    return MarqueeText(
+      text: display,
+      style: widget.style,
+      textAlign: widget.textAlign,
     );
   }
 }
@@ -1609,7 +1866,6 @@ class _TrackHeading extends StatelessWidget {
           text: workTitle,
           scene: TranslationScene.title,
           textAlign: TextAlign.center,
-          maxLines: 1,
           style: theme.textTheme.bodySmall?.copyWith(
             color: Colors.white.withValues(alpha: 0.62),
             fontSize: compact ? 11.5 : 12.5,
@@ -1623,8 +1879,7 @@ class _TrackHeading extends StatelessWidget {
               path,
               key: const Key('player-path'),
               textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: Colors.white.withValues(alpha: 0.38),
                 fontSize: compact ? 10 : 10.5,
@@ -1826,8 +2081,6 @@ class _LyricsPreviewState extends State<_LyricsPreview>
             cues[index].text,
             textAlign: TextAlign.center,
             softWrap: true,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
             style: (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
               color: active
                   ? Colors.white
@@ -2074,21 +2327,29 @@ class _RoundAction extends StatelessWidget {
 // -----------------------------------------------------------------------------
 
 class _QueueSectionLabel extends StatelessWidget {
-  const _QueueSectionLabel({required this.label});
+  const _QueueSectionLabel({required this.label, this.action});
 
   final String label;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 10, 6, 2),
-      child: Text(
-        label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: Colors.white38,
-          letterSpacing: 0.3,
-        ),
+      padding: const EdgeInsets.fromLTRB(6, 10, 0, 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: Colors.white38,
+                letterSpacing: 0.3,
+              ),
+            ),
+          ),
+          if (action != null) action!,
+        ],
       ),
     );
   }
@@ -2307,8 +2568,7 @@ class _ProgressRowState extends State<_ProgressRow> {
                               ),
                               child: Text(
                                 '吸附「${_snappedMarker!.name}」',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                                softWrap: true,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: theme.colorScheme.tertiary,
                                   fontSize: 9.5,
@@ -2508,33 +2768,37 @@ class _MainIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final iconWidget = Icon(
-      icon,
-      size: iconSize,
-      color: active ? theme.colorScheme.primary : Colors.white,
-    );
+    final placeholder = iconSize + 18;
     return IconButton(
       tooltip: tooltip,
       onPressed: onTap,
       iconSize: iconSize,
       visualDensity: VisualDensity.compact,
       color: Colors.white,
-      icon: active
-          ? Container(
-              width: iconSize + 18,
-              height: iconSize + 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: theme.colorScheme.primary.withValues(alpha: 0.18),
-                border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.45),
+      // active/inactive 使用完全相同的固定占位，避免高亮圆导致图标横向位移。
+      icon: SizedBox(
+        width: placeholder,
+        height: placeholder,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (active)
+              Container(
+                width: iconSize + 10,
+                height: iconSize + 10,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white,
                 ),
               ),
-              alignment: Alignment.center,
-              child: iconWidget,
-            )
-          : iconWidget,
+            Icon(
+              icon,
+              size: iconSize,
+              color: active ? Colors.black : Colors.white,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

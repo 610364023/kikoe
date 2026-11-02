@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
-import '../../core/constants.dart';
 import '../../core/utils/rj_utils.dart';
 import '../../data/api/api_exception.dart';
+import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
@@ -14,18 +14,22 @@ import '../../services/work/work_file_plan.dart';
 import '../../services/work/work_track_cache.dart';
 import '../../state/app_settings.dart';
 import '../../state/downloads_state.dart';
-import '../../state/playback/playback_controller.dart';
+import '../../state/playback_source_state.dart';
+import '../../state/playlist_state.dart';
 import '../asr/asr_sheet.dart';
 import '../common/states.dart';
+import '../library/playlist_picker_sheet.dart';
 import 'detail_header.dart';
+import 'script_document_sheet.dart';
 import 'track_list.dart';
+import 'work_actions.dart';
 import 'work_image_rail.dart';
 
-/// 作品详情页（第五轮）。
+/// 作品详情页（第六轮）。
 ///
 /// - 秒开：先用传入 [Work] 渲染头部/按钮/标签，文件树优先读本地缓存；
-/// - 文件列表支持「专辑 / 原始」双模式、长按多选、行尾下载状态；
-/// - 专辑模式默认播放/下载主列表，播放全部仍保留在头部操作区。
+/// - 文件列表：原始模式（默认）完整目录树；存在专门播放列表时可切专辑模式；
+/// - 多选：长按原始模式音频/文档 → 新建 / 加入播放列表、下载、ASR 等。
 class WorkDetailPage extends StatefulWidget {
   const WorkDetailPage({super.key, required this.work, this.editionDepth = 0});
 
@@ -42,8 +46,6 @@ class WorkDetailPage extends StatefulWidget {
 }
 
 class _WorkDetailPageState extends State<WorkDetailPage> {
-  late final ScrollController _scrollController;
-  final ValueNotifier<double> _collapse = ValueNotifier<double>(0);
   final WorkTrackCache _cache = WorkTrackCache();
 
   /// 先用传入的 Work 渲染（列表页已加载过，避免白屏）。
@@ -56,7 +58,10 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   bool _loadingList = true;
   String? _listError;
 
-  /// 专辑/原始模式切换时的译文名状态（false = 默认译文名）。
+  /// 用户手动选择的模式（null = 自动：有播放列表默认专辑，否则原始）。
+  bool? _albumModeOverride;
+
+  /// 文件名显示原文（false = 默认译文名）。
   bool _showOriginalNames = false;
 
   /// 多选中的文件 key（音频 / 台本文档）。
@@ -69,25 +74,13 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   void initState() {
     super.initState();
     _work = widget.work;
-    _scrollController = ScrollController()..addListener(_onScroll);
     _load();
   }
 
   @override
   void dispose() {
-    _scrollController
-      ..removeListener(_onScroll)
-      ..dispose();
-    _collapse.dispose();
     _cache.dispose();
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_scrollController.hasClients) return;
-    _collapse.value = (_scrollController.offset / 180)
-        .clamp(0.0, 1.0)
-        .toDouble();
   }
 
   String _messageFor(Object error) {
@@ -181,6 +174,22 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   // 多选
   // ---------------------------------------------------------------------------
 
+  Set<String> _selectableKeys() {
+    final keys = <String>{};
+    void visit(List<TrackNode> nodes) {
+      for (final node in nodes) {
+        if (node.isFolder) {
+          visit(node.children);
+        } else if (WorkFilePlan.isSelectableNode(node)) {
+          keys.add(node.key);
+        }
+      }
+    }
+
+    visit(_nodes);
+    return keys;
+  }
+
   void _toggleSelection(String key) {
     setState(() {
       if (!_selected.add(key)) _selected.remove(key);
@@ -200,6 +209,41 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   }
 
   void _clearSelection() => setState(_selected.clear);
+
+  // ---------------------------------------------------------------------------
+  // 播放 / 打开
+  // ---------------------------------------------------------------------------
+
+  void _playTrack(WorkFilePlan plan, PlayableTrack track) {
+    // 单曲/主列表播放不是播放列表来源，清空来源列表名。
+    context.read<PlaybackSourceState>().setPlaylistName(null);
+    if (plan.mainTracks.any((item) => item.key == track.key)) {
+      final index = plan.mainTracks.indexWhere((item) => item.key == track.key);
+      playTrackAt(context, _work, plan.mainTracks, index);
+      return;
+    }
+    final single = PlayableTrack(
+      work: track.work,
+      audio: track.audio,
+      subtitle: track.subtitle,
+      groupPath: track.groupPath,
+      index: 0,
+    );
+    playTrackAt(context, _work, [single], 0);
+  }
+
+  void _openDocument(TrackNode node) {
+    showScriptDocumentSheet(context, node: node);
+  }
+
+  void _openImage(TrackNode node) {
+    final index = _images.indexOf(node);
+    showWorkImageGallery(
+      context,
+      images: _images,
+      initialIndex: index < 0 ? 0 : index,
+    );
+  }
 
   // ---------------------------------------------------------------------------
   // 语言版本跳转
@@ -266,19 +310,20 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     final preferLowQuality = context.select<AppSettings, bool>(
       (settings) => settings.preferLowQuality,
     );
-    final mode = context.select<AppSettings, DetailFileMode>(
-      (settings) => settings.detailFileMode,
-    );
+    final playlistState = context.watch<PlaylistState>();
+    final hasPlaylists = playlistState.workHasPlaylists(work.id);
+    final workPlaylists = playlistState.playlistsForWork(work.id);
+    final albumMode = hasPlaylists && (_albumModeOverride ?? true);
     final plan = WorkFilePlan.build(
       nodes: _nodes,
       tracks: _tracks,
       preferLossless: !preferLowQuality,
     );
-    final playTracks = plan.mainTracks.isNotEmpty ? plan.mainTracks : _tracks;
+    final playAllTracks = plan.mainTracks.isNotEmpty
+        ? plan.mainTracks
+        : _tracks;
     final showEditions = widget.editionDepth < WorkDetailPage.maxEditionDepth;
-    final selectableKeys = plan.selectableKeys(
-      albumMode: mode == DetailFileMode.album,
-    );
+    final selectableKeys = _selectableKeys();
     final selectedTracks = <PlayableTrack>[
       for (final key in _selected)
         if (plan.tracksByKey[key] != null) plan.tracksByKey[key]!,
@@ -289,20 +334,17 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
         onRefresh: () => _load(forceRefresh: true),
         edgeOffset: kToolbarHeight,
         child: CustomScrollView(
-          controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             WorkDetailAppBar(
               work: work,
-              tracks: playTracks,
-              collapse: _collapse,
               onReload: () => _load(forceRefresh: true),
             ),
             SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
             SliverToBoxAdapter(
               child: WorkDetailInfoSection(
                 work: work,
-                tracks: playTracks,
+                tracks: playAllTracks,
                 showLanguageEditions: showEditions,
                 onEditionTap: _openEdition,
               ),
@@ -323,19 +365,24 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
               TrackListSection(
                 work: work,
                 plan: plan,
-                allTracks: _tracks,
-                images: _images,
-                mode: mode,
+                playlists: workPlaylists,
+                albumMode: albumMode,
+                hasPlaylists: hasPlaylists,
                 showOriginalNames: _showOriginalNames,
-                onModeChanged: (value) {
-                  context.read<AppSettings>().detailFileMode = value;
-                  _clearSelection();
+                onModeChanged: (album) {
+                  setState(() {
+                    _albumModeOverride = album;
+                    _selected.clear();
+                  });
                 },
-                onToggleNames: () =>
-                    setState(() => _showOriginalNames = !_showOriginalNames),
-                selectionMode: _selected.isNotEmpty,
+                onNamesChanged: (original) =>
+                    setState(() => _showOriginalNames = original),
+                selectionMode: !albumMode && _selected.isNotEmpty,
                 selectedKeys: _selected,
                 onToggleSelection: _toggleSelection,
+                onPlayTrack: (track) => _playTrack(plan, track),
+                onOpenDocument: _openDocument,
+                onOpenImage: _openImage,
               ),
             SliverToBoxAdapter(
               child: WorkImageRail(
@@ -348,9 +395,8 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
           ],
         ),
       ),
-      bottomNavigationBar: _selected.isEmpty
-          ? null
-          : _SelectionActionBar(
+      bottomNavigationBar: !albumMode && _selected.isNotEmpty
+          ? _SelectionActionBar(
               work: work,
               selectedCount: _selected.length,
               selectedTracks: selectedTracks,
@@ -360,7 +406,10 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                   _selected.containsAll(selectableKeys),
               onToggleSelectAll: () => _toggleSelectAll(selectableKeys),
               onClear: _clearSelection,
-            ),
+              onPlaylistCreated: () =>
+                  setState(() => _albumModeOverride = false),
+            )
+          : null,
     );
   }
 }
@@ -377,6 +426,7 @@ class _SelectionActionBar extends StatelessWidget {
     required this.allSelected,
     required this.onToggleSelectAll,
     required this.onClear,
+    required this.onPlaylistCreated,
   });
 
   final Work work;
@@ -385,6 +435,7 @@ class _SelectionActionBar extends StatelessWidget {
   final bool allSelected;
   final VoidCallback onToggleSelectAll;
   final VoidCallback onClear;
+  final VoidCallback onPlaylistCreated;
 
   @override
   Widget build(BuildContext context) {
@@ -396,42 +447,68 @@ class _SelectionActionBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text('已选 $selectedCount 项', style: theme.textTheme.labelLarge),
-              const Spacer(),
-              TextButton(
-                onPressed: onToggleSelectAll,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: Text(allSelected ? '取消全选' : '全选'),
-              ),
-              IconButton(
-                tooltip: '加入播放列表（队列）',
-                onPressed: canOperate ? () => _enqueue(context) : null,
-                icon: const Icon(Icons.playlist_add_rounded),
-              ),
-              IconButton(
-                tooltip: '下载所选',
-                onPressed: canOperate ? () => _download(context) : null,
-                icon: const Icon(Icons.download_rounded),
-              ),
-              if (selectedTracks.length == 1)
-                IconButton(
-                  tooltip: '生成 ASR 歌词',
-                  onPressed: () => showAsrSheet(
-                    context,
-                    work: work,
-                    track: selectedTracks.first,
+              Row(
+                children: [
+                  Text(
+                    '已选 $selectedCount 项',
+                    style: theme.textTheme.labelLarge,
                   ),
-                  icon: const Icon(Icons.auto_awesome_rounded),
-                ),
-              IconButton(
-                tooltip: '退出多选',
-                onPressed: onClear,
-                icon: const Icon(Icons.close_rounded),
+                  const Spacer(),
+                  TextButton(
+                    onPressed: onToggleSelectAll,
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text(allSelected ? '取消全选' : '全选'),
+                  ),
+                  IconButton(
+                    tooltip: '退出多选',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onClear,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  TextButton.icon(
+                    key: const ValueKey<String>('detail-create-playlist'),
+                    onPressed: canOperate
+                        ? () => _createPlaylist(context)
+                        : null,
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: const Text('新建播放列表'),
+                  ),
+                  const SizedBox(width: 4),
+                  TextButton.icon(
+                    key: const ValueKey<String>('detail-add-to-playlist'),
+                    onPressed: canOperate
+                        ? () => _addToPlaylist(context)
+                        : null,
+                    icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                    label: const Text('加入已有'),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: '下载所选',
+                    onPressed: canOperate ? () => _download(context) : null,
+                    icon: const Icon(Icons.download_rounded),
+                  ),
+                  if (selectedTracks.length == 1)
+                    IconButton(
+                      tooltip: '生成 ASR 歌词',
+                      onPressed: () => showAsrSheet(
+                        context,
+                        work: work,
+                        track: selectedTracks.first,
+                      ),
+                      icon: const Icon(Icons.auto_awesome_rounded),
+                    ),
+                ],
               ),
             ],
           ),
@@ -440,20 +517,94 @@ class _SelectionActionBar extends StatelessWidget {
     );
   }
 
-  Future<void> _enqueue(BuildContext context) async {
-    final playback = context.read<PlaybackController>();
-    final tracks = [
-      for (final track in selectedTracks)
+  List<PlaylistEntry> _entries() => [
+    for (final track in selectedTracks)
+      PlaylistEntry.fromPlaybackTrack(
         buildPlaybackTrack(
           work: work,
           playableTrack: track,
           trackCount: selectedTracks.length,
           coverUrl: work.coverUrl,
         ),
-    ];
-    await playback.addAllToQueue(tracks);
-    if (!context.mounted) return;
-    showSnack(context, '已加入播放队列 · ${tracks.length} 首');
+      ),
+  ];
+
+  Future<void> _createPlaylist(BuildContext context) async {
+    final pageContext = context;
+    final entries = _entries();
+    if (entries.isEmpty) return;
+    final name = await showPlaylistNameDialog(
+      pageContext,
+      title: '新建播放列表',
+      hint: '给播放列表起个名字',
+    );
+    if (name == null || !pageContext.mounted) return;
+    final playlist = await pageContext.read<PlaylistState>().createPlaylist(
+      name: name,
+      workId: work.id,
+      workTitle: work.title,
+      entries: entries,
+    );
+    if (!pageContext.mounted) return;
+    onPlaylistCreated();
+    onClear();
+    showSnack(pageContext, '已创建「${playlist.name}」，可切换到专辑模式查看');
+  }
+
+  Future<void> _addToPlaylist(BuildContext context) async {
+    final pageContext = context;
+    final entries = _entries();
+    if (entries.isEmpty) return;
+    final state = pageContext.read<PlaylistState>();
+    final playlists = state.playlists;
+    final selected = await showModalBottomSheet<DedicatedPlaylist>(
+      context: pageContext,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  '加入播放列表',
+                  style: Theme.of(sheetContext).textTheme.titleSmall,
+                ),
+              ),
+              const Divider(height: 1),
+              for (final playlist in playlists)
+                ListTile(
+                  leading: const Icon(Icons.queue_music_rounded),
+                  title: Text(playlist.name, softWrap: true),
+                  subtitle: Text(
+                    playlist.isWorkScoped
+                        ? (playlist.workTitle.isEmpty
+                              ? '本作品'
+                              : playlist.workTitle)
+                        : '跨作品',
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(playlist),
+                ),
+              if (playlists.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: Text('还没有播放列表'),
+                ),
+              SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (selected == null) return;
+    final added = await state.addEntries(selected.id, entries);
+    if (!pageContext.mounted) return;
+    onPlaylistCreated();
+    onClear();
+    showSnack(pageContext, '已加入「${selected.name}」· 新增 $added 个文件');
   }
 
   Future<void> _download(BuildContext context) async {

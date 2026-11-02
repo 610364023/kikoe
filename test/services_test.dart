@@ -11,6 +11,7 @@ import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/media/media_resolver.dart';
 import 'package:kikoe/services/playback/persistent_playlist_store.dart';
+import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
@@ -69,6 +70,7 @@ void main() {
       tagCatalog: tagCatalog,
       markerStore: markerStore,
       persistentPlaylist: persistentPlaylist,
+      dedicatedPlaylists: DedicatedPlaylistStore(),
     );
     resolver = MediaResolver(services);
   });
