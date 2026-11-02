@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart'
-    show BackdropFilter, CustomScrollView, Icons, ValueKey;
+    show BackdropFilter, CustomScrollView, Icons, Scrollable, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
@@ -44,9 +44,15 @@ void main() {
     // 第六轮：「下载全部」改为纯图标按钮（tooltip 保留）。
     expect(find.byTooltip('下载全部'), findsOneWidget);
 
-    // 文件列表在头部下方，滚动后可见（默认原始模式）。
-    await scrollDown(tester);
+    // 文件列表在头部下方：滚动到模式切换行验证原始模式，再滚动到曲目。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('detail-mode-original')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
+    await scrollDown(tester);
     expect(find.textContaining('Track1 第1轨'), findsWidgets);
     expect(find.textContaining('.vtt'), findsWidgets);
   });
@@ -111,23 +117,20 @@ void main() {
 
   testWidgets('原始模式：完整文件树（含字幕/文档），文件夹可折叠，模式/名称切换为图标胶囊', (tester) async {
     await pumpDetail(tester);
-    await scrollDown(tester);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('detail-mode-original')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
 
     // 默认无专门播放列表 → 原始模式；专辑段 disabled。
     expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-mode-album')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-name-toggle')), findsOneWidget);
-    // 默认展开偏好目录：音频与字幕（.vtt）都展示。
-    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
-    expect(find.textContaining('Track1 第1轨.mp3.vtt'), findsWidgets);
-    // 未展开的「插画」目录中的图片不可见。
-    expect(find.text('封面.jpg'), findsNothing);
-    await tester.tap(find.text('插画'));
+    // 默认展开偏好目录：先折叠/展开「音频」目录，再滚动到文件行验证。
+    await tester.ensureVisible(find.text('音频').first);
     await tester.pump();
-    await pumpFrames(tester, count: 4);
-    expect(find.text('封面.jpg'), findsOneWidget);
-
-    // 折叠/展开「音频」目录。
     await tester.tap(find.text('音频').first);
     await tester.pump();
     await pumpFrames(tester, count: 4);
@@ -135,12 +138,33 @@ void main() {
     await tester.tap(find.text('音频').first);
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
 
-    // 无播放列表时专辑段不可用：不出现专辑列表卡片。
-    expect(find.byKey(const ValueKey('detail-mode-album')), findsOneWidget);
-    expect(find.textContaining('暂无播放列表'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('detail-file-row-1707990/1001')),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
     expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
+    expect(find.textContaining('Track1 第1轨.mp3.vtt'), findsWidgets);
+    // 未展开的「插画」目录中的图片不可见。
+    expect(find.text('封面.jpg'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('插画'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    await tester.tap(find.text('插画'));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    await tester.scrollUntilVisible(
+      find.text('封面.jpg'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+    expect(find.text('封面.jpg'), findsOneWidget);
   });
 
   testWidgets('原始模式长按多选：显示操作栏并可退出', (tester) async {

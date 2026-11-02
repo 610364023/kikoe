@@ -84,7 +84,8 @@ void main() {
     await tester.tap(find.text('推荐'));
     await pumpFrames(tester, count: 8);
     expect(harness.api.fetchRecommendationsCalls, greaterThan(0));
-    expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
+    // IndexedStack 常驻三个信息流，同一作品可能在多页中存在。
+    expect(find.byKey(cardKey(TestData.work(0).id)), findsWidgets);
     await drainImageCacheTimers(tester);
   });
 

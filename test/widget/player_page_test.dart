@@ -693,9 +693,11 @@ void main() {
     await tester.pump();
     await gesture.moveBy(const Offset(60, 0));
     await tester.pump();
-    await gesture.moveBy(const Offset(60, 0));
+    await gesture.moveBy(const Offset(100, 0));
     await tester.pump();
-    await gesture.moveBy(const Offset(60, 0));
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(100, 0));
     await tester.pump();
     expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
     expect(find.byKey(const Key('player-cover')), findsOneWidget);
@@ -724,6 +726,106 @@ void main() {
     expect(find.byKey(const Key('player-cover')), findsOneWidget);
   });
 
+  testWidgets('三段布局：底部控制栏单实例、切换/滑动时位置不变，仅中间内容交叉', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+
+    final pauseFinder = find.byKey(const Key('player-play-pause'));
+    final bottomFinder = find.byKey(const Key('player-bottom-controls'));
+    final pauseRect = tester.getRect(pauseFinder);
+    final bottomRect = tester.getRect(bottomFinder);
+
+    // 进入歌词：顶部 160ms 交叉淡化期间两层顶栏可共存。
+    await tester.tap(find.byKey(const Key('player-lyrics-preview')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(find.byKey(const Key('lyrics-close')), findsOneWidget);
+    expect(find.byKey(const Key('player-back')), findsOneWidget);
+    // 底部控制栏始终只有一份。
+    expect(bottomFinder, findsOneWidget);
+    expect(pauseFinder, findsOneWidget);
+    expect(find.byKey(const Key('player-queue')), findsOneWidget);
+    expect(find.byKey(const Key('player-ab-loop')), findsOneWidget);
+    expect(find.byKey(const Key('player-favorite')), findsOneWidget);
+    expect(find.byKey(const Key('player-lyric-source')), findsOneWidget);
+    expect(find.byKey(const Key('player-work-detail')), findsOneWidget);
+
+    // 顶栏淡入完成后只剩歌词顶栏。
+    await tester.pump(const Duration(milliseconds: 200));
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const Key('player-back')), findsNothing);
+    expect(find.byKey(const Key('lyrics-close')), findsOneWidget);
+    expect(tester.getRect(pauseFinder), pauseRect);
+    expect(tester.getRect(bottomFinder), bottomRect);
+
+    // 滑动返回过程中：只有中间内容层出现两份，底部控制栏仍单实例且位置不变。
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('lyrics-fullscreen'))),
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(100, 0));
+    await tester.pump();
+    expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
+    expect(find.byKey(const Key('player-cover')), findsOneWidget);
+    expect(bottomFinder, findsOneWidget);
+    expect(pauseFinder, findsOneWidget);
+    expect(tester.getRect(pauseFinder), pauseRect);
+    expect(tester.getRect(bottomFinder), bottomRect);
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byKey(const Key('lyrics-fullscreen')), findsNothing);
+    expect(find.byKey(const Key('player-cover')), findsOneWidget);
+    expect(bottomFinder, findsOneWidget);
+    expect(tester.getRect(pauseFinder), pauseRect);
+    expect(tester.getRect(bottomFinder), bottomRect);
+  });
+
+  testWidgets('跟随按钮为不透明暗色圆底（Material alpha >= 0.8）', (tester) async {
+    harness.playback.seedPlayingTrack(lyric: TestData.longLyric());
+    await pumpPlayer(tester);
+    await enterLyricsMode(tester);
+    expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
+
+    // 长歌词列表滚动后退出跟随。
+    await tester.fling(
+      find.byType(ListView).first,
+      const Offset(0, -600),
+      1200,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+
+    final followKey = find.byKey(const Key('lyrics-follow-button'));
+    expect(followKey, findsOneWidget);
+    final materials = find.ancestor(
+      of: followKey,
+      matching: find.byType(Material),
+    );
+    final colors = tester
+        .widgetList<Material>(materials)
+        .map((m) => m.color)
+        .whereType<Color>();
+    expect(
+      colors.any((color) => color.a >= 0.8),
+      isTrue,
+      reason: '跟随按钮应使用不透明暗色圆底',
+    );
+    expect(
+      find.descendant(
+        of: followKey,
+        matching: find.byIcon(Icons.vertical_align_center_rounded),
+      ),
+      findsOneWidget,
+    );
+  });
   testWidgets('标题/队列文本不截断；超长标题三尺寸无 overflow', (tester) async {
     final longTitle = '这是一个非常长的曲目标题用来验证不截断与跑马灯' * 3;
     harness.playback.seedPlayingTrack(

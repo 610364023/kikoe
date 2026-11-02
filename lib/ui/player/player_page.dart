@@ -442,7 +442,7 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
-    // 背景固定不动；歌词/封面两套控件层叠加，由 _lyricsSwipe 进度驱动。
+    // 背景固定不动；顶栏仅交叉淡化；中间内容区才参与滑动；底部控制栏固定单实例。
     late final Widget body;
     if (_queueMode) {
       body = SafeArea(
@@ -463,72 +463,113 @@ class _PlayerPageState extends State<PlayerPage>
         ),
       );
     } else {
-      body = AnimatedBuilder(
-        animation: _lyricsSwipe,
-        builder: (context, _) {
-          final t = _lyricsSwipe.value.clamp(0.0, 1.0);
-          final width = MediaQuery.sizeOf(context).width;
-          return GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onHorizontalDragUpdate: (details) =>
-                _onLyricsDragUpdate(details, width),
-            onHorizontalDragEnd: (details) => unawaited(
-              _onLyricsDragEnd(details.primaryVelocity ?? 0, width),
-            ),
-            onHorizontalDragCancel: () => unawaited(_onLyricsDragEnd(0, width)),
-            child: Stack(
-              fit: StackFit.expand,
+      body = SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 650;
+            return Column(
               children: [
-                // 手势识别器在外层，这里按进度只构建当前可见的控件层；
-                // 滑动过程中两层交叉淡化，静止时不存在重复 Key/重复可点击控件。
-                if (t < 0.999)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: t >= 0.999,
-                      child: Opacity(
-                        opacity: (1 - t).clamp(0.0, 1.0),
-                        child: Transform.translate(
-                          offset: Offset(-24 * t * _lyricsSwipeSign, 0),
-                          child: SafeArea(
-                            child: Column(
-                              children: [
-                                _buildTopBar(context, controller),
-                                Expanded(
-                                  child: _buildCoverBody(context, controller),
-                                ),
-                              ],
+                // 顶栏：封面/歌词顶栏交叉淡化，不做位移动画。
+                TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: _lyricsMode ? 1 : 0),
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  builder: (context, fade, _) {
+                    return Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        if (fade < 0.999)
+                          IgnorePointer(
+                            ignoring: fade > 0.001,
+                            child: Opacity(
+                              opacity: (1 - fade).clamp(0.0, 1.0),
+                              child: _buildTopBar(context, controller),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (t > 0.001)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: t <= 0.001,
-                      child: Opacity(
-                        opacity: t.clamp(0.0, 1.0),
-                        child: Transform.translate(
-                          offset: Offset((1 - t) * width * _lyricsSwipeSign, 0),
-                          child: SafeArea(
-                            child: Column(
-                              children: [
-                                _buildLyricsTopBar(context, controller),
-                                Expanded(
-                                  child: _buildLyricsBody(context, controller),
-                                ),
-                              ],
-                            ),
+                        if (fade > 0.001)
+                          Opacity(
+                            opacity: fade.clamp(0.0, 1.0),
+                            child: _buildLyricsTopBar(context, controller),
                           ),
+                      ],
+                    );
+                  },
+                ),
+                // 仅中间内容区（封面主体 ↔ 歌词主体）跟手滑动/淡出淡入。
+                Expanded(
+                  child: AnimatedBuilder(
+                    animation: _lyricsSwipe,
+                    builder: (context, _) {
+                      final t = _lyricsSwipe.value.clamp(0.0, 1.0);
+                      final width = MediaQuery.sizeOf(context).width;
+                      return GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onHorizontalDragUpdate: (details) =>
+                            _onLyricsDragUpdate(details, width),
+                        onHorizontalDragEnd: (details) => unawaited(
+                          _onLyricsDragEnd(details.primaryVelocity ?? 0, width),
                         ),
-                      ),
-                    ),
+                        onHorizontalDragCancel: () =>
+                            unawaited(_onLyricsDragEnd(0, width)),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (t < 0.999)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  ignoring: t >= 0.999,
+                                  child: Opacity(
+                                    opacity: (1 - t).clamp(0.0, 1.0),
+                                    child: Transform.translate(
+                                      offset: Offset(
+                                        -24 * t * _lyricsSwipeSign,
+                                        0,
+                                      ),
+                                      child: _buildCoverMiddle(
+                                        context,
+                                        controller,
+                                        compact: compact,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (t > 0.001)
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  ignoring: t <= 0.001,
+                                  child: Opacity(
+                                    opacity: t.clamp(0.0, 1.0),
+                                    child: Transform.translate(
+                                      offset: Offset(
+                                        (1 - t) * width * _lyricsSwipeSign,
+                                        0,
+                                      ),
+                                      child: _buildLyricsMiddle(
+                                        context,
+                                        controller,
+                                        compact: compact,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
+                ),
+                // 底部控制栏：单实例、固定不动，不参与切换动画。
+                _buildFixedBottomControls(
+                  context,
+                  controller,
+                  compact: compact,
+                ),
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       );
     }
 
@@ -910,93 +951,68 @@ class _PlayerPageState extends State<PlayerPage>
   // 主体（固定单屏，无滚动）
   // ---------------------------------------------------------------------------
 
-  /// 默认封面模式：顶栏 → 封面（真实比例，有字幕时略缩小）→ 曲目标题 →
-  /// 字幕（当前行 ±1 行，水平/垂直居中）→ 次级行 / 进度 / 主控件。
-  /// 整页固定不滚动。
-  Widget _buildCoverBody(BuildContext context, PlaybackController controller) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxHeight < 600;
-        final lyric = controller.lyric;
-        final hasLyric = lyric != null && lyric.cues.isNotEmpty;
-        final track = controller.current;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 6 : 10),
-          child: Column(
-            children: [
-              Expanded(
-                flex: hasLyric ? 4 : 7,
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: hasLyric ? (compact ? 6 : 12) : 0,
-                    vertical: compact ? 0 : 2,
-                  ),
-                  child: _buildCoverWindow(context, controller),
-                ),
+  /// 封面模式的中间内容区（仅此区域参与歌词切换滑动）。
+  ///
+  /// 封面（真实比例，有字幕时略缩小）→ 曲目标题 → 字幕预览。
+  /// 底部控制栏由 [_buildFixedBottomControls] 单独固定渲染。
+  Widget _buildCoverMiddle(
+    BuildContext context,
+    PlaybackController controller, {
+    required bool compact,
+  }) {
+    final lyric = controller.lyric;
+    final hasLyric = lyric != null && lyric.cues.isNotEmpty;
+    final track = controller.current;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      child: Column(
+        children: [
+          Expanded(
+            flex: hasLyric ? 4 : 7,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: hasLyric ? (compact ? 6 : 12) : 0,
+                vertical: compact ? 0 : 2,
               ),
-              SizedBox(height: compact ? 4 : 6),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                switchInCurve: Curves.easeOutCubic,
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(
-                    position: Tween<Offset>(
-                      begin: const Offset(0, 0.06),
-                      end: Offset.zero,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                ),
-                child: KeyedSubtree(
-                  key: ValueKey<String>(track?.trackKey ?? 'none'),
-                  child: _TrackHeading(
-                    controller: controller,
-                    compact: compact,
-                  ),
-                ),
-              ),
-              if (hasLyric) ...[
-                SizedBox(height: compact ? 2 : 4),
-                Expanded(
-                  flex: 5,
-                  child: Container(
-                    key: const Key('player-lyrics-preview-area'),
-                    alignment: Alignment.center,
-                    child: _LyricsPreview(
-                      controller: controller,
-                      onTap: _openLyrics,
-                    ),
-                  ),
-                ),
-              ] else
-                SizedBox(height: compact ? 6 : 10),
-              SizedBox(height: compact ? 0 : 2),
-              Container(
-                key: _bottomControlsKey,
-                child: Column(
-                  key: const Key('player-bottom-controls'),
-                  children: [
-                    _SecondaryActionsRow(
-                      controller: controller,
-                      onOpenMarkers: _openMarkersMode,
-                    ),
-                    SizedBox(height: compact ? 2 : 6),
-                    _ProgressRow(controller: controller),
-                    SizedBox(height: compact ? 2 : 4),
-                    _MainControlsRow(
-                      controller: controller,
-                      compact: compact,
-                      queueActive: _queueMode,
-                      onToggleQueue: _toggleQueueMode,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              child: _buildCoverWindow(context, controller),
+            ),
           ),
-        );
-      },
+          SizedBox(height: compact ? 4 : 6),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.06),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey<String>(track?.trackKey ?? 'none'),
+              child: _TrackHeading(controller: controller, compact: compact),
+            ),
+          ),
+          if (hasLyric) ...[
+            SizedBox(height: compact ? 2 : 4),
+            Expanded(
+              flex: 5,
+              child: Container(
+                key: const Key('player-lyrics-preview-area'),
+                alignment: Alignment.center,
+                child: _LyricsPreview(
+                  controller: controller,
+                  onTap: _openLyrics,
+                ),
+              ),
+            ),
+          ] else
+            SizedBox(height: compact ? 6 : 10),
+        ],
+      ),
     );
   }
 
@@ -1062,35 +1078,46 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  /// 歌词模式：顶栏（缩略封面+标题）→ 歌词占满主要区域（左对齐）→
-  /// 完整控制栏（次级行 / 进度 / 主控件）。收起/返回退出。
-  Widget _buildLyricsBody(BuildContext context, PlaybackController controller) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxHeight < 600;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 6 : 10),
-          child: Column(
-            children: [
-              Expanded(child: FullLyricsView(controller: controller)),
-              SizedBox(height: compact ? 2 : 6),
-              _SecondaryActionsRow(
-                controller: controller,
-                onOpenMarkers: _openMarkersMode,
-              ),
-              SizedBox(height: compact ? 2 : 6),
-              _ProgressRow(controller: controller),
-              SizedBox(height: compact ? 2 : 4),
-              _MainControlsRow(
-                controller: controller,
-                compact: compact,
-                queueActive: _queueMode,
-                onToggleQueue: _toggleQueueMode,
-              ),
-            ],
+  /// 歌词模式的中间内容区（仅此区域参与歌词切换滑动）。
+  Widget _buildLyricsMiddle(
+    BuildContext context,
+    PlaybackController controller, {
+    required bool compact,
+  }) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 2 : 4),
+      child: FullLyricsView(controller: controller),
+    );
+  }
+
+  /// 封面/歌词模式共享的固定底部控制栏（单实例，不参与切换动画）。
+  Widget _buildFixedBottomControls(
+    BuildContext context,
+    PlaybackController controller, {
+    required bool compact,
+  }) {
+    return Container(
+      key: _bottomControlsKey,
+      padding: EdgeInsets.fromLTRB(18, compact ? 0 : 2, 18, compact ? 6 : 10),
+      child: Column(
+        key: const Key('player-bottom-controls'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _SecondaryActionsRow(
+            controller: controller,
+            onOpenMarkers: _openMarkersMode,
           ),
-        );
-      },
+          SizedBox(height: compact ? 2 : 6),
+          _ProgressRow(controller: controller),
+          SizedBox(height: compact ? 2 : 4),
+          _MainControlsRow(
+            controller: controller,
+            compact: compact,
+            queueActive: _queueMode,
+            onToggleQueue: _toggleQueueMode,
+          ),
+        ],
+      ),
     );
   }
 

@@ -330,68 +330,77 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     ];
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () => _load(forceRefresh: true),
-        edgeOffset: kToolbarHeight,
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            WorkDetailAppBar(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            // 固定常驻头部：封面 + 完整标题 + 操作按钮行（不随文件列表滚动）。
+            WorkDetailFixedHeader(
               work: work,
+              tracks: playAllTracks,
               onReload: () => _load(forceRefresh: true),
             ),
-            SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
-            SliverToBoxAdapter(
-              child: WorkDetailInfoSection(
-                work: work,
-                tracks: playAllTracks,
-                showLanguageEditions: showEditions,
-                onEditionTap: _openEdition,
-              ),
-            ),
-            if (_loadingList)
-              const TrackListSkeleton()
-            else if (_listError != null && _nodes.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: ErrorView(
-                    message: _listError!,
-                    onRetry: () => _load(forceRefresh: true),
-                  ),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => _load(forceRefresh: true),
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    // 可滚动信息区（评分到标签列表）：下滑时收起。
+                    SliverToBoxAdapter(
+                      child: WorkDetailInfoSection(
+                        work: work,
+                        showLanguageEditions: showEditions,
+                        onEditionTap: _openEdition,
+                      ),
+                    ),
+                    if (_loadingList)
+                      const TrackListSkeleton()
+                    else if (_listError != null && _nodes.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: ErrorView(
+                            message: _listError!,
+                            onRetry: () => _load(forceRefresh: true),
+                          ),
+                        ),
+                      )
+                    else
+                      TrackListSection(
+                        work: work,
+                        plan: plan,
+                        playlists: workPlaylists,
+                        albumMode: albumMode,
+                        hasPlaylists: hasPlaylists,
+                        showOriginalNames: _showOriginalNames,
+                        onModeChanged: (album) {
+                          setState(() {
+                            _albumModeOverride = album;
+                            _selected.clear();
+                          });
+                        },
+                        onNamesChanged: (original) =>
+                            setState(() => _showOriginalNames = original),
+                        selectionMode: !albumMode && _selected.isNotEmpty,
+                        selectedKeys: _selected,
+                        onToggleSelection: _toggleSelection,
+                        onPlayTrack: (track) => _playTrack(plan, track),
+                        onOpenDocument: _openDocument,
+                        onOpenImage: _openImage,
+                      ),
+                    SliverToBoxAdapter(
+                      child: WorkImageRail(
+                        key: ValueKey<String>('${work.id}-${_images.length}'),
+                        work: work,
+                        images: _images,
+                      ),
+                    ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                  ],
                 ),
-              )
-            else
-              TrackListSection(
-                work: work,
-                plan: plan,
-                playlists: workPlaylists,
-                albumMode: albumMode,
-                hasPlaylists: hasPlaylists,
-                showOriginalNames: _showOriginalNames,
-                onModeChanged: (album) {
-                  setState(() {
-                    _albumModeOverride = album;
-                    _selected.clear();
-                  });
-                },
-                onNamesChanged: (original) =>
-                    setState(() => _showOriginalNames = original),
-                selectionMode: !albumMode && _selected.isNotEmpty,
-                selectedKeys: _selected,
-                onToggleSelection: _toggleSelection,
-                onPlayTrack: (track) => _playTrack(plan, track),
-                onOpenDocument: _openDocument,
-                onOpenImage: _openImage,
-              ),
-            SliverToBoxAdapter(
-              child: WorkImageRail(
-                key: ValueKey<String>('${work.id}-${_images.length}'),
-                work: work,
-                images: _images,
               ),
             ),
-            const SliverToBoxAdapter(child: SizedBox(height: 32)),
           ],
         ),
       ),

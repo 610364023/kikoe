@@ -243,6 +243,27 @@ class TestData {
   static SubtitleDocument plainLyric() =>
       SubtitleDocument.parse('第一句台词\n第二句台词\n第三句台词');
 
+  /// 长歌词（30 句），用于验证歌词页滚动后出现「回到跟随」按钮。
+  static SubtitleDocument longLyric({int cues = 30}) {
+    final buffer = StringBuffer('WEBVTT\n');
+    for (var i = 0; i < cues; i++) {
+      final start = _vttTime(Duration(seconds: i * 3));
+      final end = _vttTime(Duration(seconds: i * 3 + 2));
+      buffer
+        ..writeln()
+        ..writeln('$start --> $end')
+        ..writeln('第 ${i + 1} 句长长的歌词内容，用于让歌词列表可以滚动。');
+    }
+    return SubtitleDocument.parse(buffer.toString());
+  }
+
+  static String _vttTime(Duration value) {
+    final hours = value.inHours.toString().padLeft(2, '0');
+    final minutes = (value.inMinutes % 60).toString().padLeft(2, '0');
+    final seconds = (value.inSeconds % 60).toString().padLeft(2, '0');
+    final millis = (value.inMilliseconds % 1000).toString().padLeft(3, '0');
+    return '$hours:$minutes:$seconds.$millis';
+  }
   /// 播放历史条目。
   static HistoryEntry historyEntry({Work? forWork, int positionMs = 60000}) {
     final work = forWork ?? TestData.work(0);

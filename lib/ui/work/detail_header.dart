@@ -21,31 +21,72 @@ import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'work_actions.dart';
 
-/// 详情页顶栏：仅返回 + 更多操作（不显示折叠标题，避免截断）。
-class WorkDetailAppBar extends StatelessWidget {
-  const WorkDetailAppBar({super.key, required this.work, this.onReload});
+/// 固定常驻头部：返回/更多 + 封面与完整标题 + 操作按钮行。
+///
+/// 位于滚动区之外（页面 Column 顶部），上下滑动文件列表时常驻显示；
+/// 内容极高时（极长标题 + 小屏）头部内部可滚动，避免 overflow。
+class WorkDetailFixedHeader extends StatelessWidget {
+  const WorkDetailFixedHeader({
+    super.key,
+    required this.work,
+    required this.tracks,
+    this.onReload,
+  });
 
   final Work work;
+
+  /// 播放全部 / 下载全部使用的曲目（偏好版本主列表）。
+  final List<PlayableTrack> tracks;
   final VoidCallback? onReload;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SliverAppBar(
-      pinned: true,
-      backgroundColor: theme.colorScheme.surface,
-      surfaceTintColor: Colors.transparent,
-      scrolledUnderElevation: 0,
-      elevation: 0,
-      leading: IconButton(
-        tooltip: '返回',
-        onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(Icons.arrow_back_rounded),
+    final maxHeight = (MediaQuery.sizeOf(context).height * 0.52).clamp(
+      200.0,
+      440.0,
+    );
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      IconButton(
+                        tooltip: '返回',
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back_rounded),
+                      ),
+                      const Spacer(),
+                      _HeaderMenuButton(work: work, onReload: onReload),
+                      const SizedBox(width: 4),
+                    ],
+                  ),
+                  WorkDetailHeader(work: work),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                    child: WorkDetailActions(work: work, tracks: tracks),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Divider(
+            height: 0.6,
+            thickness: 0.6,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ],
       ),
-      actions: [
-        _HeaderMenuButton(work: work, onReload: onReload),
-        const SizedBox(width: 4),
-      ],
     );
   }
 }
@@ -270,24 +311,19 @@ class _HeroCover extends StatelessWidget {
 // 信息区：评级/销量、徽章/标签、操作按钮
 // ---------------------------------------------------------------------------
 
-/// 封面标题下方的信息与操作按钮。
+/// 可滚动信息区（评分到标签列表）：下滑时随滚动收起。
 ///
 /// - 评级 / 销量 / 时长 / 评价数；
-/// - 徽章与全部标签（WorkMetaPills，含多语言 pill）；
-/// - 播放全部（胶囊主按钮）+ 下载 / 收藏（两个同尺寸纯图标圆按钮）。
+/// - 徽章与全部标签（WorkMetaPills，含多语言 pill）。
 class WorkDetailInfoSection extends StatelessWidget {
   const WorkDetailInfoSection({
     super.key,
     required this.work,
-    required this.tracks,
     required this.onEditionTap,
     this.showLanguageEditions = true,
   });
 
   final Work work;
-
-  /// 播放全部 / 下载全部使用的曲目（偏好版本主列表）。
-  final List<PlayableTrack> tracks;
 
   /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
   final void Function(String workno, String label) onEditionTap;
@@ -301,7 +337,7 @@ class WorkDetailInfoSection extends StatelessWidget {
         ? _collectEditions(work)
         : const <_EditionEntry>[];
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -314,8 +350,6 @@ class WorkDetailInfoSection extends StatelessWidget {
                 ? null
                 : () => _showMultilingualSheet(context, editions, onEditionTap),
           ),
-          const SizedBox(height: 14),
-          _ActionArea(work: work, tracks: tracks),
         ],
       ),
     );
@@ -323,8 +357,12 @@ class WorkDetailInfoSection extends StatelessWidget {
 }
 
 /// 操作区：播放全部（胶囊主按钮）+ 下载 / 收藏（同尺寸圆图标按钮）。
-class _ActionArea extends StatelessWidget {
-  const _ActionArea({required this.work, required this.tracks});
+class WorkDetailActions extends StatelessWidget {
+  const WorkDetailActions({
+    super.key,
+    required this.work,
+    required this.tracks,
+  });
 
   final Work work;
   final List<PlayableTrack> tracks;

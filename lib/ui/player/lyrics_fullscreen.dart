@@ -216,8 +216,14 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                     right: 12,
                     bottom: 8,
                     child: Material(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      shape: const CircleBorder(),
+                      // 不透明暗色圆底：避免下方歌词文字透出影响可读性。
+                      color: const Color(0xF2000000),
+                      shape: CircleBorder(
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      elevation: 2,
                       child: IconButton(
                         key: const Key('lyrics-follow-button'),
                         tooltip: '回到跟随滚动',
@@ -225,7 +231,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                         icon: Icon(
                           Icons.vertical_align_center_rounded,
                           size: 20,
-                          color: Colors.white.withValues(alpha: 0.72),
+                          color: Colors.white.withValues(alpha: 0.92),
                         ),
                       ),
                     ),

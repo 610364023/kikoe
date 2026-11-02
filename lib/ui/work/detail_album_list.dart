@@ -78,8 +78,11 @@ class _PlaylistCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final countLabel = playlist.entries.isEmpty
+        ? '0 项'
+        : '${playlist.entries.length} 项 · ${FormatUtils.duration(playlist.totalDuration)}';
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 8, 10),
+      padding: const EdgeInsets.fromLTRB(16, 10, 8, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -93,15 +96,19 @@ class _PlaylistCard extends StatelessWidget {
                     Text(
                       playlist.name,
                       softWrap: true,
-                      style: theme.textTheme.titleSmall?.copyWith(
+                      style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
+                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 6),
                     Text(
-                      '${playlist.entries.length} 个文件',
-                      style: theme.textTheme.labelSmall?.copyWith(
+                      countLabel,
+                      softWrap: true,
+                      style: theme.textTheme.bodyMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 13.5,
+                        height: 1.25,
                       ),
                     ),
                   ],
@@ -113,7 +120,7 @@ class _PlaylistCard extends StatelessWidget {
                 onPressed: playlist.entries.isEmpty
                     ? null
                     : () => _playFrom(context, 0),
-                icon: const Icon(Icons.play_circle_fill_rounded, size: 26),
+                icon: const Icon(Icons.play_circle_fill_rounded, size: 28),
               ),
               PopupMenuButton<_PlaylistAction>(
                 tooltip: '列表操作',
@@ -144,19 +151,27 @@ class _PlaylistCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 12),
           if (playlist.entries.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Text(
                 '空列表',
-                style: theme.textTheme.bodySmall?.copyWith(
+                style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             )
           else
-            for (var i = 0; i < playlist.entries.length; i++)
+            for (var i = 0; i < playlist.entries.length; i++) ...[
+              if (i > 0)
+                Divider(
+                  height: 0.6,
+                  thickness: 0.6,
+                  color: theme.colorScheme.outlineVariant.withValues(
+                    alpha: 0.35,
+                  ),
+                ),
               _TrackRow(
                 key: ValueKey<String>('album-track-${playlist.id}-$i'),
                 entry: playlist.entries[i],
@@ -164,6 +179,7 @@ class _PlaylistCard extends StatelessWidget {
                 showOriginalNames: showOriginalNames,
                 onTap: () => _playFrom(context, i),
               ),
+            ],
         ],
       ),
     );
@@ -241,22 +257,29 @@ class _TrackRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final nameStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.35);
+    final metaStyle = theme.textTheme.bodyMedium?.copyWith(
+      height: 1.35,
+      fontSize: 12.5,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 编号列固定宽、右对齐，与名称首行对齐（名称换行时编号仍在首行）。
             SizedBox(
-              width: 26,
+              width: 30,
               child: Text(
                 '${index + 1}.',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+                textAlign: TextAlign.right,
+                softWrap: false,
+                style: metaStyle,
               ),
             ),
+            const SizedBox(width: 10),
             Expanded(
               child: showOriginalNames
                   ? Text(entry.trackTitle, softWrap: true, style: nameStyle)
@@ -267,12 +290,11 @@ class _TrackRow extends StatelessWidget {
                       showOriginal: false,
                     ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Text(
               FormatUtils.duration(entry.duration),
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              softWrap: false,
+              style: metaStyle,
             ),
           ],
         ),

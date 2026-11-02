@@ -89,7 +89,9 @@ void main() {
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
     expect(inputText(tester), isEmpty);
 
-    // 有查询内容后提交走键盘搜索动作（右上角变为取消按钮）。
+    // 选中预选词会触发 onTapOutside 失焦；重新聚焦输入框后走键盘搜索动作（右上角变为取消按钮）。
+    await tester.tap(find.byKey(const ValueKey('home-search-field')));
+    await tester.pump();
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
     await pumpFrames(tester, count: 8);

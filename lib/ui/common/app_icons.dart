@@ -52,16 +52,75 @@ class AppSvg {
       'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
       '<circle cx="16" cy="17.2" r="1.9" stroke="currentColor" '
       'stroke-width="1.8"/></svg>';
+
+  // ---------------------------------------------------------------------------
+  // 文件类型图标（详情页原始文件列表的灰字元信息行）
+  // ---------------------------------------------------------------------------
+
+  /// 音频文件：音符 + 文件角。
+  static const String audio =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5L14 3.5Z" '
+      'stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
+      '<path d="M14 3.5v5h5" stroke="currentColor" stroke-width="1.7" '
+      'stroke-linejoin="round"/>'
+      '<path d="M12.4 17v-4.6l2.3-.7v4.6" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+      '<circle cx="10.6" cy="17.2" r="1.6" stroke="currentColor" '
+      'stroke-width="1.6"/></svg>';
+
+  /// 视频文件：播放三角 + 文件角。
+  static const String video =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5L14 3.5Z" '
+      'stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
+      '<path d="M14 3.5v5h5" stroke="currentColor" stroke-width="1.7" '
+      'stroke-linejoin="round"/>'
+      '<path d="M10.4 12.2v4.2l3.6-2.1-3.6-2.1Z" stroke="currentColor" '
+      'stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+  /// 文本 / 台本文件。
+  static const String text =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5L14 3.5Z" '
+      'stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
+      '<path d="M14 3.5v5h5" stroke="currentColor" stroke-width="1.7" '
+      'stroke-linejoin="round"/>'
+      '<path d="M8.8 12.2h6.4M8.8 15.2h4.4" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+  /// 图片文件。
+  static const String image =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<rect x="4.5" y="5" width="15" height="14" rx="2.2" '
+      'stroke="currentColor" stroke-width="1.7"/>'
+      '<circle cx="9" cy="9.6" r="1.4" stroke="currentColor" '
+      'stroke-width="1.5"/>'
+      '<path d="M6 17l4-3.8 2.6 2.3 2.7-2.7L19 17" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+  /// 字幕 / 歌词文件。
+  static const String subtitle =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<rect x="3.5" y="5" width="17" height="14" rx="2.4" '
+      'stroke="currentColor" stroke-width="1.7"/>'
+      '<path d="M7.2 11h4.2M7.2 14.2h2.4" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linecap="round"/>'
+      '<path d="M14 11h3.2M16.2 14.2h1" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+  /// 未知 / 其他文件。
+  static const String file =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M14 3.5H7.5A2.5 2.5 0 0 0 5 6v12a2.5 2.5 0 0 0 2.5 2.5h9A2.5 2.5 0 0 0 19 18V8.5L14 3.5Z" '
+      'stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>'
+      '<path d="M14 3.5v5h5" stroke="currentColor" stroke-width="1.7" '
+      'stroke-linejoin="round"/></svg>';
 }
 
 /// 渲染内联 SVG 图标；`currentColor` 会被替换成 [color]。
 class AppSvgIcon extends StatelessWidget {
-  const AppSvgIcon({
-    super.key,
-    required this.data,
-    this.size = 22,
-    this.color,
-  });
+  const AppSvgIcon({super.key, required this.data, this.size = 22, this.color});
 
   final String data;
   final double size;
@@ -69,7 +128,9 @@ class AppSvgIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effective = color ?? IconTheme.of(context).color ??
+    final effective =
+        color ??
+        IconTheme.of(context).color ??
         Theme.of(context).colorScheme.onSurface;
     return SvgPicture.string(
       data,
