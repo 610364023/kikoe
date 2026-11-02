@@ -2115,6 +2115,8 @@ class _LyricsPreviewState extends State<_LyricsPreview>
               fontSize: active ? 19.5 : 16,
               height: 1.38,
               fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              // 歌词预览不要任何文字阴影。
+              shadows: null,
             ),
           ),
         ),

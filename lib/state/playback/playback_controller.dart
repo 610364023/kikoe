@@ -109,7 +109,13 @@ class AbLoopState {
 }
 
 /// 歌词来源。
-enum LyricSource { none, subtitle, asr, local }
+///
+/// - [subtitle]：内嵌字幕（作品原始语言）；
+/// - [asr]：ASR 生成的原文歌词（带语言标注）；
+/// - [asrTranslated]：ASR 原文经手动翻译生成的译文歌词（用户语言）；
+/// - [local]：自动选择（优先内嵌字幕，其次 ASR 译文，最后 ASR 原文）；
+/// - [none]：关闭歌词。
+enum LyricSource { none, subtitle, asr, asrTranslated, local }
 
 /// 播放控制器接口。
 ///

@@ -1,0 +1,12 @@
+{
+  "request_id": "d30d06fc-69c1-9005-a55c-e07cfa00b9c2",
+  "output": {
+    "task_id": "3946ee0c-6110-4e07-b1a9-dabfa2c64573",
+    "task_status": "FAILED",
+    "submit_time": "2026-11-02 19:29:29.890",
+    "scheduled_time": "2026-11-02 19:29:29.925",
+    "end_time": "2026-11-02 19:29:30.946",
+    "code": "FILE_DOWNLOAD_FAILED",
+    "message": "FILE_DOWNLOAD_FAILED"
+  }
+}

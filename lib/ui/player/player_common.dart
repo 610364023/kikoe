@@ -332,6 +332,7 @@ class PlayerCoverThumb extends StatelessWidget {
 String lyricSourceLabel(LyricSource source) => switch (source) {
   LyricSource.subtitle => '内嵌字幕',
   LyricSource.asr => 'ASR 歌词',
+  LyricSource.asrTranslated => 'ASR 译文',
   LyricSource.local => '本地歌词',
   LyricSource.none => '无歌词',
 };

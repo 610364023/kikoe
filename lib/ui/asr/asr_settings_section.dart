@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../services/asr/asr_provider.dart';
 import '../../core/theme/app_theme.dart';
+import '../../services/asr/asr_filetrans_models.dart';
+import '../../services/asr/asr_provider.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
 
 /// ASR 歌词设置区块。
 ///
-/// 由设置页以“裸 tile 片段”的形式嵌入卡片容器中，因此不套 Card / Scaffold。
+/// 由设置页以「裸 tile 片段」的形式嵌入卡片容器，因此不套 Card / Scaffold。
+///
+/// 两种服务提供方：
+/// - 阿里云百炼（默认）：非实时文件转写，支持模型选择、识别语言、内置敏感词表开关；
+/// - OpenAI 兼容：保留旧配置（分段时长 / 并发转写数），标注为旧配置。
 class AsrSettingsSection extends StatelessWidget {
   const AsrSettingsSection({super.key});
 
@@ -21,27 +26,12 @@ class AsrSettingsSection extends StatelessWidget {
     'Systran/faster-whisper-large-v3',
   ];
 
-  static const List<String> _dashscopeModelOptions = [
-    AsrProviderDefaults.dashscopeModel,
-    'qwen-audio-asr',
-    'qwen-audio-turbo-latest',
-  ];
-
-  static const List<({String value, String label})> _languageOptions = [
-    (value: 'ja', label: '日语'),
-    (value: 'zh', label: '中文'),
-    (value: 'en', label: '英语'),
-    (value: 'auto', label: '自动'),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final asr = context.watch<AsrState>();
     final theme = Theme.of(context);
     final isDashscope = asr.isDashscope;
-    final baseOptions = isDashscope
-        ? _dashscopeModelOptions
-        : _openaiModelOptions;
+    final baseOptions = _openaiModelOptions;
     final models = <String>[
       ...baseOptions,
       if (!baseOptions.contains(asr.model)) asr.model,
@@ -55,7 +45,7 @@ class AsrSettingsSection extends StatelessWidget {
           title: const Text('ASR 服务提供方'),
           subtitle: Text(
             isDashscope
-                ? '阿里云百炼 · ${AsrProviderDefaults.dashscopeModel}'
+                ? '阿里云百炼 · 非实时文件转写'
                 : 'OpenAI 兼容（whisper / faster-whisper-server 等）',
           ),
           trailing: SizedBox(
@@ -142,121 +132,285 @@ class AsrSettingsSection extends StatelessWidget {
             ],
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.memory_rounded),
-          title: const Text('识别模型'),
-          subtitle: Text(
-            isDashscope
-                ? '百炼语音识别模型，默认 ${AsrProviderDefaults.dashscopeModel}'
-                : '需与所配服务支持的模型名一致',
-          ),
-          trailing: SizedBox(
-            width: 165,
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                isExpanded: true,
-                value: asr.model,
-                borderRadius: AppRadius.radiusMd,
-                items: [
-                  for (final model in models)
-                    DropdownMenuItem(
-                      value: model,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: Text(model),
-                      ),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value == null) return;
-                  asr.setModel(value);
-                },
-              ),
-            ),
-          ),
-        ),
-        if (!isDashscope) ...[
-          ListTile(
-            leading: const Icon(Icons.translate_rounded),
-            title: const Text('识别语言'),
-            subtitle: const Text('指定语言通常比自动检测更准确'),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Wrap(
-              spacing: 8,
-              children: [
-                for (final option in _languageOptions)
-                  ChoiceChip(
-                    label: Text(option.label),
-                    selected: asr.language == option.value,
-                    onSelected: (_) => asr.setLanguage(option.value),
-                  ),
-              ],
-            ),
-          ),
-        ] else
-          const ListTile(
-            leading: Icon(Icons.translate_rounded),
-            title: Text('识别语言'),
-            subtitle: Text('百炼按音频自动识别语言，无需选择'),
-          ),
-        _SliderSetting(
-          icon: Icons.timer_outlined,
-          title: '分段时长',
-          subtitle: isDashscope
-              ? '百炼为整段识别，该设置仅对 OpenAI 兼容服务生效'
-              : '长音频会按该时长切分后并发转写；服务端限制较严时可调小',
-          valueLabel: '${asr.chunkSeconds} 秒',
-          value: asr.chunkSeconds.toDouble(),
-          min: 60,
-          max: 1800,
-          divisions: 29,
-          onChanged: (value) =>
-              asr.setChunkSeconds(((value / 60).round() * 60).clamp(60, 1800)),
-        ),
-        _SliderSetting(
-          icon: Icons.speed_rounded,
-          title: '并发转写数',
-          subtitle: isDashscope
-              ? '百炼为单次整段识别，该设置仅对 OpenAI 兼容服务生效'
-              : '同时上传的分段数量，过高可能触发服务端限流',
-          valueLabel: '${asr.concurrency} 个',
-          value: asr.concurrency.toDouble(),
-          min: 1,
-          max: 4,
-          divisions: 3,
-          onChanged: (value) => asr.setConcurrency(value.round()),
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.save_outlined),
-          title: const Text('自动保存生成结果'),
-          subtitle: const Text('生成完成后写入本地歌词缓存，可在播放器中显示'),
-          value: asr.autoSave,
-          onChanged: asr.setAutoSave,
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-          child: Text(
-            isDashscope
-                ? '阿里云百炼（DashScope）qwen-audio 语音识别：在阿里云百炼控制台'
-                      '开通模型并获取 API Key 后填入上方。音频会以 base64 整段发送'
-                      '（单次 ≤10MB），识别文本与时间轴会自动合并为 LRC。'
-                      '调试构建可用 --dart-define=DASHSCOPE_API_KEY 兜底，'
-                      '该 Key 不会写入仓库或磁盘。'
-                : '需要自备 OpenAI 兼容的语音识别服务（如 OpenAI Whisper API、'
-                      'faster-whisper-server、各类兼容网关）。API Key 仅保存在本机'
-                      '安全存储中，不会上传到其他地方；音频会分段发送到所配置的服务'
-                      '进行识别。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+        if (isDashscope)
+          ..._buildDashscopeOptions(context, asr)
+        else
+          ..._buildLegacyOpenAiOptions(context, asr, models),
       ],
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // 百炼（非实时文件转写）
+  // ---------------------------------------------------------------------------
+
+  List<Widget> _buildDashscopeOptions(BuildContext context, AsrState asr) {
+    final theme = Theme.of(context);
+    final model = AsrFiletransModel.byId(asr.filetransModel);
+    return [
+      ListTile(
+        leading: const Icon(Icons.memory_rounded),
+        title: const Text('识别模型'),
+        subtitle: Text(
+          '${model.name}\n${model.summary}',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => _pickFiletransModel(context, asr),
+      ),
+      ListTile(
+        leading: const Icon(Icons.translate_rounded),
+        title: const Text('识别语言'),
+        subtitle: const Text('ASMR 场景建议选择日语；自动检测可能降低识别准确率'),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in AsrLanguageOptions.all)
+              ChoiceChip(
+                label: Text(option.label),
+                selected: asr.languageHint == option.code,
+                onSelected: (_) => asr.setLanguageHint(option.code),
+              ),
+          ],
+        ),
+      ),
+      SwitchListTile(
+        secondary: const Icon(Icons.filter_alt_off_outlined),
+        title: const Text('使用百炼内置敏感词表'),
+        subtitle: const Text(
+          '实测可关闭；官方词表仅中英文，日语不受影响；'
+          '关闭后保留原词（默认关闭）',
+        ),
+        value: asr.useSystemSensitiveWordFilter,
+        onChanged: (value) => asr.setUseSystemSensitiveWordFilter(value),
+      ),
+      SwitchListTile(
+        secondary: const Icon(Icons.save_outlined),
+        title: const Text('自动保存生成结果'),
+        subtitle: const Text('生成完成后写入本地歌词缓存（LRC + SRT），可在播放器中显示'),
+        value: asr.autoSave,
+        onChanged: asr.setAutoSave,
+      ),
+
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Text(
+          '阿里云百炼非实时文件转写：音频先上传到临时存储，再提交异步任务识别，'
+          '支持最长 12 小时 / 2GB 的音频，输出句级时间戳并自动生成 LRC + SRT。'
+          '任务在应用后台会继续；若系统结束进程，回到应用会自动恢复已提交的识别任务。'
+          '生成进度与历史可在「档案 → ASR 任务」查看。'
+          '生成后可对单份歌词手动翻译（播放页 选择字幕 或 ASR 完成弹窗）。'
+          'API Key 仅保存在本机安全存储中，不会上传到其他地方。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.5,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  Future<void> _pickFiletransModel(BuildContext context, AsrState asr) async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final current = asr.filetransModel;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.72,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 20),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('选择识别模型', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      '百炼非实时文件转写模型，均支持最长 12 小时 / 2GB 与句级时间戳',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final option in AsrFiletransModel.all)
+                ListTile(
+                  leading: Icon(
+                    option.id == current
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: option.id == current
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    option.name,
+                    maxLines: null,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text('${option.summary}\n${option.id}'),
+                  isThreeLine: true,
+                  onTap: () => Navigator.of(sheetContext).pop(option.id),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected == null || selected.isEmpty) return;
+    asr.setFiletransModel(selected);
+    if (!context.mounted) return;
+    showSnack(context, '已切换识别模型：${AsrFiletransModel.byId(selected).name}');
+  }
+
+  // ---------------------------------------------------------------------------
+  // OpenAI 兼容（旧配置）
+  // ---------------------------------------------------------------------------
+
+  List<Widget> _buildLegacyOpenAiOptions(
+    BuildContext context,
+    AsrState asr,
+    List<String> models,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        child: Row(
+          children: [
+            Icon(
+              Icons.history_rounded,
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '旧配置：仅适用于 OpenAI 兼容语音识别服务',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.memory_rounded),
+        title: const Text('识别模型'),
+        subtitle: const Text('需与所配服务支持的模型名一致'),
+        trailing: SizedBox(
+          width: 165,
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              value: asr.model,
+              borderRadius: AppRadius.radiusMd,
+              items: [
+                for (final model in models)
+                  DropdownMenuItem(
+                    value: model,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(model),
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                asr.setModel(value);
+              },
+            ),
+          ),
+        ),
+      ),
+      const ListTile(
+        leading: Icon(Icons.translate_rounded),
+        title: Text('识别语言'),
+        subtitle: Text('指定语言通常比自动检测更准确'),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final option in AsrLanguageOptions.all)
+              ChoiceChip(
+                label: Text(option.label),
+                selected: asr.language == option.code,
+                onSelected: (_) => asr.setLanguage(option.code),
+              ),
+          ],
+        ),
+      ),
+      _SliderSetting(
+        icon: Icons.timer_outlined,
+        title: '分段时长',
+        subtitle: '旧配置：长音频会按该时长切分后并发转写',
+        valueLabel: '${asr.chunkSeconds} 秒',
+        value: asr.chunkSeconds.toDouble(),
+        min: 60,
+        max: 1800,
+        divisions: 29,
+        onChanged: (value) =>
+            asr.setChunkSeconds(((value / 60).round() * 60).clamp(60, 1800)),
+      ),
+      _SliderSetting(
+        icon: Icons.speed_rounded,
+        title: '并发转写数',
+        subtitle: '旧配置：同时上传的分段数量，过高可能触发服务端限流',
+        valueLabel: '${asr.concurrency} 个',
+        value: asr.concurrency.toDouble(),
+        min: 1,
+        max: 4,
+        divisions: 3,
+        onChanged: (value) => asr.setConcurrency(value.round()),
+      ),
+      SwitchListTile(
+        secondary: const Icon(Icons.save_outlined),
+        title: const Text('自动保存生成结果'),
+        subtitle: const Text('生成完成后写入本地歌词缓存，可在播放器中显示'),
+        value: asr.autoSave,
+        onChanged: asr.setAutoSave,
+      ),
+
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        child: Text(
+          '旧配置：需要自备 OpenAI 兼容的语音识别服务（如 OpenAI Whisper API、'
+          'faster-whisper-server、各类兼容网关）。音频会分段发送到所配置的服务进行识别。'
+          '新流程建议改用阿里云百炼非实时文件转写（支持超长音频、句级时间戳与任务进度）。'
+          '生成后可对单份歌词手动翻译（播放页 选择字幕 或 ASR 完成弹窗）。'
+          'API Key 仅保存在本机安全存储中，不会上传到其他地方。',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+            height: 1.5,
+          ),
+        ),
+      ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // 编辑服务地址 / API Key / 清除
+  // ---------------------------------------------------------------------------
 
   Future<void> _editBaseUrl(BuildContext context, AsrState asr) async {
     final isDashscope = asr.isDashscope;

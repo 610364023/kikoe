@@ -120,10 +120,15 @@ class FakePlaybackController extends PlaybackController {
   bool get hasLyric => _lyric != null;
 
   /// 可选歌词来源（测试可覆盖）。
-  List<LyricSource> lyricSources = const [LyricSource.subtitle, LyricSource.asr, LyricSource.none];
+  List<LyricSource> lyricSources = const [
+    LyricSource.subtitle,
+    LyricSource.asr,
+    LyricSource.none,
+  ];
 
   @override
-  Future<List<LyricSource>> availableLyricSources() async => List.of(lyricSources);
+  Future<List<LyricSource>> availableLyricSources() async =>
+      List.of(lyricSources);
 
   @override
   Future<void> selectLyricSource(LyricSource source) async {
@@ -135,6 +140,8 @@ class FakePlaybackController extends PlaybackController {
       case LyricSource.subtitle:
         _lyric = _subtitleLyric;
       case LyricSource.asr:
+        _lyric = _asrLyric;
+      case LyricSource.asrTranslated:
         _lyric = _asrLyric;
       case LyricSource.local:
         _lyric = _subtitleLyric ?? _asrLyric;
@@ -295,8 +302,10 @@ class FakePlaybackController extends PlaybackController {
     if (existing >= 0) {
       _currentIndex = existing;
     } else {
-      final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1)
-          .clamp(0, _queue.length);
+      final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1).clamp(
+        0,
+        _queue.length,
+      );
       _queue.insert(insertAt, track);
       _currentIndex = insertAt;
     }
@@ -333,8 +342,7 @@ class FakePlaybackController extends PlaybackController {
   Future<void> next() async {
     calls.add('next');
     if (_queue.isEmpty) return;
-    _currentIndex =
-        _currentIndex < 0 ? 0 : (_currentIndex + 1) % _queue.length;
+    _currentIndex = _currentIndex < 0 ? 0 : (_currentIndex + 1) % _queue.length;
     _current = _queue[_currentIndex];
     _duration = _current!.duration;
     _position = Duration.zero;
@@ -345,8 +353,7 @@ class FakePlaybackController extends PlaybackController {
   Future<void> previous({bool fromUser = true}) async {
     calls.add('previous');
     if (_queue.isEmpty) return;
-    _currentIndex =
-        _currentIndex <= 0 ? _queue.length - 1 : _currentIndex - 1;
+    _currentIndex = _currentIndex <= 0 ? _queue.length - 1 : _currentIndex - 1;
     _current = _queue[_currentIndex];
     _duration = _current!.duration;
     _position = Duration.zero;
@@ -418,8 +425,10 @@ class FakePlaybackController extends PlaybackController {
   // ---------------------------------------------------------------------------
 
   void _insertNext(PlaybackTrack track) {
-    final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1)
-        .clamp(0, _queue.length);
+    final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1).clamp(
+      0,
+      _queue.length,
+    );
     _queue.insert(insertAt, track);
     notifyListeners();
   }
@@ -440,8 +449,10 @@ class FakePlaybackController extends PlaybackController {
   @override
   Future<void> addAllNext(List<PlaybackTrack> tracks) async {
     calls.add('addAllNext:${tracks.length}');
-    final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1)
-        .clamp(0, _queue.length);
+    final insertAt = (_currentIndex < 0 ? 0 : _currentIndex + 1).clamp(
+      0,
+      _queue.length,
+    );
     _queue.insertAll(insertAt, tracks);
     notifyListeners();
   }
@@ -691,6 +702,7 @@ class FakePlaybackController extends PlaybackController {
     _playing = true;
     notifyListeners();
   }
+
   @override
   Future<void> deleteMarker(String id) async {
     calls.add('deleteMarker:$id');

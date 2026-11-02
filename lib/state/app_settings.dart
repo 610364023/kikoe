@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../services/asr/asr_filetrans_models.dart';
 import 'package:uuid/uuid.dart';
 
 /// 应用设置：全部持久化在 SharedPreferences 的一个 JSON 中，
@@ -43,7 +44,11 @@ class AppSettings extends ChangeNotifier {
     }
     if (fallback is bool) {
       if (value is bool) return value as T;
-      return (value?.toString() == 'true') as T;
+      if (value == null) return fallback;
+      final parsed = value.toString().trim().toLowerCase();
+      if (parsed == 'true') return true as T;
+      if (parsed == 'false') return false as T;
+      return fallback;
     }
     if (value == null) return fallback;
     return value as T;
@@ -199,8 +204,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// 播放页标题/名称是否优先显示译文（false = 原文）。
-  bool get playerTitleTranslation =>
-      _values['playerTitleTranslation'] != false;
+  bool get playerTitleTranslation => _values['playerTitleTranslation'] != false;
 
   set playerTitleTranslation(bool value) {
     _values['playerTitleTranslation'] = value;
@@ -302,8 +306,7 @@ class AppSettings extends ChangeNotifier {
   // 下载 / 缓存
   // ---------------------------------------------------------------------------
 
-  int get maxConcurrentDownloads =>
-      extra<int>('maxConcurrentDownloads', 3);
+  int get maxConcurrentDownloads => extra<int>('maxConcurrentDownloads', 3);
 
   set maxConcurrentDownloads(int value) {
     _values['maxConcurrentDownloads'] = value;
@@ -377,8 +380,7 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  String get asrModel =>
-      _values['asrModel']?.toString() ?? 'whisper-1';
+  String get asrModel => _values['asrModel']?.toString() ?? 'whisper-1';
 
   set asrModel(String value) {
     _values['asrModel'] = value;
@@ -387,8 +389,7 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// ASR 识别语言，例如 ja / zh / auto。
-  String get asrLanguage =>
-      _values['asrLanguage']?.toString() ?? 'ja';
+  String get asrLanguage => _values['asrLanguage']?.toString() ?? 'ja';
 
   set asrLanguage(String value) {
     _values['asrLanguage'] = value;
@@ -430,16 +431,44 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 百炼非实时文件转写模型 ID（默认 qwen-audio-3.1-asr-flash-filetrans）。
+  String get asrFiletransModel =>
+      extra<String>('asrFiletransModel', AsrFiletransModel.defaultId);
+
+  set asrFiletransModel(String value) {
+    _values['asrFiletransModel'] = AsrFiletransModel.isKnown(value)
+        ? value.trim()
+        : AsrFiletransModel.defaultId;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 百炼识别语言提示（language_hints），默认日语；`auto` 表示不传。
+  String get asrLanguageHint =>
+      extra<String>('asrLanguageHint', AsrLanguageOptions.defaultCode);
+
+  set asrLanguageHint(String value) {
+    final code = value.trim().toLowerCase();
+    _values['asrLanguageHint'] = code.isEmpty
+        ? AsrLanguageOptions.defaultCode
+        : code;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 是否启用百炼内置敏感词表（默认关闭，保留原文歌词）。
+  bool get asrUseSystemSensitiveWordFilter =>
+      extra<bool>('asrUseSystemSensitiveWordFilter', false);
+
+  set asrUseSystemSensitiveWordFilter(bool value) {
+    _values['asrUseSystemSensitiveWordFilter'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
   @override
   void dispose() {
     _saveTimer?.cancel();
     super.dispose();
   }
 }
-
-
-
-
-
-
-

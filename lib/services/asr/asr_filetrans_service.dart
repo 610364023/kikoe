@@ -1,0 +1,632 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+
+import '../../app_services.dart';
+import '../../core/utils/subtitle_parser.dart';
+import '../../data/models/track.dart';
+import '../../data/models/work.dart';
+import 'asr_client.dart';
+import 'asr_filetrans_models.dart';
+import 'asr_job.dart';
+import 'asr_service.dart';
+import 'dashscope_filetrans_client.dart';
+
+/// 百炼非实时文件转写运行配置。
+class AsrFiletransConfig {
+  const AsrFiletransConfig({
+    required this.baseUrl,
+    required this.apiKey,
+    required this.modelId,
+    this.languageHint = AsrLanguageOptions.defaultCode,
+    this.useSystemSensitiveWordFilter = false,
+    this.pollInterval = DashScopeFileTranscriptionClient.pollInterval,
+  });
+
+  final String baseUrl;
+  final String apiKey;
+
+  /// 百炼文件转写模型 ID。
+  final String modelId;
+
+  /// 识别语言（`language_hints`）；`auto` 不传。
+  final String languageHint;
+
+  /// 是否启用百炼内置敏感词表（默认关闭，保留原文）。
+  final bool useSystemSensitiveWordFilter;
+
+  /// 轮询间隔（默认 2 秒）。
+  final Duration pollInterval;
+
+  bool get isConfigured =>
+      baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
+
+  AsrFiletransConfig copyWith({
+    String? baseUrl,
+    String? apiKey,
+    String? modelId,
+    String? languageHint,
+    bool? useSystemSensitiveWordFilter,
+    Duration? pollInterval,
+  }) => AsrFiletransConfig(
+    baseUrl: baseUrl ?? this.baseUrl,
+    apiKey: apiKey ?? this.apiKey,
+    modelId: modelId ?? this.modelId,
+    languageHint: languageHint ?? this.languageHint,
+    useSystemSensitiveWordFilter:
+        useSystemSensitiveWordFilter ?? this.useSystemSensitiveWordFilter,
+    pollInterval: pollInterval ?? this.pollInterval,
+  );
+}
+
+/// 阶段进度回调（AsrService → AsrState）。
+class AsrProgressUpdate {
+  const AsrProgressUpdate({
+    required this.status,
+    required this.progress,
+    required this.message,
+    this.taskId,
+    this.sentenceCount = 0,
+  });
+
+  final AsrJobStatus status;
+
+  /// 0.0 ~ 1.0。
+  final double progress;
+  final String message;
+  final String? taskId;
+  final int sentenceCount;
+}
+
+/// 文件转写完成结果。
+class AsrFiletransResult {
+  const AsrFiletransResult({
+    required this.document,
+    required this.sentenceCount,
+    this.lrcPath,
+    this.srtPath,
+    this.sourceLanguageCode = '',
+    this.sourceLanguageLabel = '',
+    this.taskId,
+    this.elapsed,
+    this.audioDurationMs = 0,
+  });
+
+  final SubtitleDocument document;
+  final int sentenceCount;
+
+  /// `.asr.lrc` 绝对路径（写入失败时为 null）。
+  final String? lrcPath;
+
+  /// `.asr.<source>.srt` 绝对路径（写入失败时为 null）。
+  final String? srtPath;
+
+  /// 源语言代码（ja/zh/en/ko...）。
+  final String sourceLanguageCode;
+
+  /// 源语言展示名。
+  final String sourceLanguageLabel;
+  final String? taskId;
+  final Duration? elapsed;
+  final int audioDurationMs;
+
+  bool get saved => lrcPath != null || srtPath != null;
+}
+
+/// 文件转写能力抽象：便于 AsrState 单元测试注入假实现（不联网）。
+abstract class AsrFiletransApi {
+  /// 上传音频并提交异步任务，轮询到完成后下载结果、生成 LRC/SRT。
+  Future<AsrFiletransResult> transcribeFiletrans({
+    required Work work,
+    required PlayableTrack track,
+    required AsrFiletransConfig config,
+    AsrCancelToken? cancelToken,
+    void Function(AsrProgressUpdate update)? onProgress,
+    void Function(String taskId)? onTaskSubmitted,
+  });
+
+  /// 应用重启后恢复已提交任务：继续轮询、下载结果并落盘字幕。
+  Future<AsrFiletransResult> resumeFiletrans({
+    required int workId,
+    required String trackKey,
+    required String trackTitle,
+    required String modelId,
+    required String taskId,
+    required int audioDurationMs,
+    required AsrFiletransConfig config,
+    AsrCancelToken? cancelToken,
+    void Function(AsrProgressUpdate update)? onProgress,
+  });
+
+  /// 取消 PENDING 远程任务（失败忽略）。
+  Future<bool> cancelRemoteTask({
+    required String baseUrl,
+    required String apiKey,
+    required String modelId,
+    required String taskId,
+  });
+}
+
+/// 百炼非实时文件转写执行器。
+///
+/// 进度约定（契约 3.4）：
+/// - 0.00–0.04 准备音频；
+/// - 0.04–0.45 上传（真实字节进度）；
+/// - 0.45–0.47 提交任务；
+/// - 0.47–0.92（封顶 0.90）识别轮询；
+/// - 0.92–0.96 下载结果 JSON；
+/// - 0.96–1.00 生成/保存字幕。
+class AsrFiletransService implements AsrFiletransApi {
+  AsrFiletransService(this.services, {AsrService? audioService})
+    : _audio = audioService ?? AsrService(services);
+
+  final AppServices services;
+  final AsrService _audio;
+
+  // 阶段进度边界。
+  static const double prepareProgress = 0.02;
+  static const double uploadStart = 0.04;
+  static const double uploadEnd = 0.45;
+  static const double submitProgress = 0.46;
+  static const double recognizeStart = 0.47;
+  static const double recognizeMax = 0.90;
+  static const double downloadProgress = 0.93;
+  static const double finalizeProgress = 0.96;
+
+  /// 单文件体积上限（2GB）。
+  static const int maxAudioBytes = 2 * 1024 * 1024 * 1024;
+
+  @override
+  Future<AsrFiletransResult> transcribeFiletrans({
+    required Work work,
+    required PlayableTrack track,
+    required AsrFiletransConfig config,
+    AsrCancelToken? cancelToken,
+    void Function(AsrProgressUpdate update)? onProgress,
+    void Function(String taskId)? onTaskSubmitted,
+  }) async {
+    if (!config.isConfigured) {
+      throw const AsrException(
+        '尚未配置百炼服务地址或 API Key',
+        kind: AsrErrorKind.notConfigured,
+      );
+    }
+    final token = cancelToken ?? AsrCancelToken();
+    final stopwatch = Stopwatch()..start();
+    final model = AsrFiletransModel.byId(config.modelId);
+    final client = DashScopeFileTranscriptionClient(
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      modelId: model.id,
+    );
+
+    void report(
+      AsrJobStatus status,
+      double progress,
+      String message, {
+      String? taskId,
+    }) {
+      onProgress?.call(
+        AsrProgressUpdate(
+          status: status,
+          progress: progress.clamp(0.0, 1.0),
+          message: message,
+          taskId: taskId,
+        ),
+      );
+    }
+
+    report(AsrJobStatus.preparing, prepareProgress, '正在准备音频…');
+    final audio = await _audio.resolveAudioFile(
+      track,
+      cancelToken: token,
+      onDownloadProgress: (received, total) {
+        final ratio = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+        report(
+          AsrJobStatus.preparing,
+          prepareProgress + 0.02 * ratio,
+          total > 0 ? '正在下载音频 ${(ratio * 100).round()}%' : '正在下载音频…',
+        );
+      },
+    );
+    token.throwIfCanceled();
+
+    final audioLength = await _safeLength(audio);
+    if (audioLength <= 0) {
+      throw const AsrException('音频文件为空，无法生成歌词', kind: AsrErrorKind.badResponse);
+    }
+    if (audioLength > maxAudioBytes) {
+      throw const AsrException(
+        '音频文件超过 2GB，百炼非实时转写不支持该文件',
+        kind: AsrErrorKind.payloadTooLarge,
+      );
+    }
+    final durationMs = track.duration.inMilliseconds;
+    if (durationMs > model.maxAudioHours * 3600 * 1000) {
+      throw AsrException(
+        '音频超过 ${model.maxAudioHours} 小时，请选择支持更长音频的模型',
+        kind: AsrErrorKind.payloadTooLarge,
+      );
+    }
+
+    report(AsrJobStatus.uploading, uploadStart, '正在上传音频到百炼临时存储…');
+    final ossUrl = await client.uploadAudio(
+      audio,
+      workId: '${work.id}',
+      trackKey: track.key,
+      cancelToken: _register(token),
+      onSendProgress: (sent, total) {
+        final ratio = total > 0 ? (sent / total).clamp(0.0, 1.0) : 0.0;
+        report(
+          AsrJobStatus.uploading,
+          uploadStart + (uploadEnd - uploadStart) * ratio,
+          '正在上传音频 ${(ratio * 100).round()}%',
+        );
+      },
+    );
+    token.throwIfCanceled();
+
+    report(AsrJobStatus.submitting, submitProgress, '正在提交识别任务…');
+    final submit = await client.submitTask(
+      ossUrl,
+      languageHints: <String>[config.languageHint],
+      systemReservedFilter: config.useSystemSensitiveWordFilter,
+      cancelToken: _register(token),
+    );
+    token.throwIfCanceled();
+    onTaskSubmitted?.call(submit.taskId);
+
+    final transcriptionUrl = await _pollForResult(
+      client: client,
+      taskId: submit.taskId,
+      config: config,
+      durationMs: durationMs > 0 ? durationMs : audioLength,
+      token: token,
+      onProgress: onProgress,
+    );
+
+    final result = await _downloadAndSave(
+      client: client,
+      transcriptionUrl: transcriptionUrl,
+      workId: work.id,
+      trackKey: track.key,
+      trackTitle: track.title,
+      taskId: submit.taskId,
+      languageHint: config.languageHint,
+      token: token,
+      onProgress: onProgress,
+    );
+    stopwatch.stop();
+    return AsrFiletransResult(
+      document: result.document,
+      sentenceCount: result.sentenceCount,
+      lrcPath: result.lrcPath,
+      srtPath: result.srtPath,
+      sourceLanguageCode: result.sourceLanguageCode,
+      sourceLanguageLabel: result.sourceLanguageLabel,
+      taskId: submit.taskId,
+      elapsed: stopwatch.elapsed,
+      audioDurationMs: durationMs,
+    );
+  }
+
+  @override
+  Future<AsrFiletransResult> resumeFiletrans({
+    required int workId,
+    required String trackKey,
+    required String trackTitle,
+    required String modelId,
+    required String taskId,
+    required int audioDurationMs,
+    required AsrFiletransConfig config,
+    AsrCancelToken? cancelToken,
+    void Function(AsrProgressUpdate update)? onProgress,
+  }) async {
+    if (!config.isConfigured) {
+      throw const AsrException(
+        '尚未配置百炼服务地址或 API Key，无法恢复识别任务',
+        kind: AsrErrorKind.notConfigured,
+      );
+    }
+    final token = cancelToken ?? AsrCancelToken();
+    final stopwatch = Stopwatch()..start();
+    final client = DashScopeFileTranscriptionClient(
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      modelId: AsrFiletransModel.byId(modelId).id,
+    );
+    onProgress?.call(
+      AsrProgressUpdate(
+        status: AsrJobStatus.recognizing,
+        progress: recognizeStart,
+        message: '正在恢复识别任务，继续查询进度…',
+        taskId: taskId,
+      ),
+    );
+    final transcriptionUrl = await _pollForResult(
+      client: client,
+      taskId: taskId,
+      config: config,
+      durationMs: audioDurationMs,
+      token: token,
+      onProgress: onProgress,
+    );
+    final result = await _downloadAndSave(
+      client: client,
+      transcriptionUrl: transcriptionUrl,
+      workId: workId,
+      trackKey: trackKey,
+      trackTitle: trackTitle,
+      taskId: taskId,
+      languageHint: config.languageHint,
+      token: token,
+      onProgress: onProgress,
+    );
+    stopwatch.stop();
+    return AsrFiletransResult(
+      document: result.document,
+      sentenceCount: result.sentenceCount,
+      lrcPath: result.lrcPath,
+      srtPath: result.srtPath,
+      sourceLanguageCode: result.sourceLanguageCode,
+      sourceLanguageLabel: result.sourceLanguageLabel,
+      taskId: taskId,
+      elapsed: stopwatch.elapsed,
+      audioDurationMs: audioDurationMs,
+    );
+  }
+
+  @override
+  Future<bool> cancelRemoteTask({
+    required String baseUrl,
+    required String apiKey,
+    required String modelId,
+    required String taskId,
+  }) async {
+    if (baseUrl.trim().isEmpty || apiKey.trim().isEmpty) return false;
+    final client = DashScopeFileTranscriptionClient(
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+      modelId: AsrFiletransModel.byId(modelId).id,
+    );
+    return client.cancelTask(taskId);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 轮询
+  // ---------------------------------------------------------------------------
+
+  Future<String> _pollForResult({
+    required DashScopeFileTranscriptionClient client,
+    required String taskId,
+    required AsrFiletransConfig config,
+    required int durationMs,
+    required AsrCancelToken token,
+    void Function(AsrProgressUpdate update)? onProgress,
+  }) async {
+    final model = AsrFiletransModel.byId(config.modelId);
+    final expected = durationMs > 0
+        ? Duration(milliseconds: (durationMs / model.speedFactor).round())
+        : const Duration(seconds: 60);
+    final stopwatch = Stopwatch()..start();
+    while (true) {
+      token.throwIfCanceled();
+      final dioCancel = _register(token);
+      AsrTaskSnapshot snapshot;
+      try {
+        snapshot = await client.queryTask(taskId, cancelToken: dioCancel);
+      } on DioException catch (error) {
+        if (token.isCanceled) throw const AsrCanceledException();
+        throw DashScopeFileTranscriptionClient.mapDioError(error);
+      } finally {
+        token.unregister(dioCancel);
+      }
+      token.throwIfCanceled();
+      if (snapshot.isFailed) {
+        throw AsrException(snapshot.failureMessage, kind: AsrErrorKind.server);
+      }
+      if (snapshot.isCanceled) {
+        throw const AsrCanceledException();
+      }
+      if (snapshot.isSucceeded) {
+        final url = snapshot.transcriptionUrl;
+        if (url == null || url.isEmpty) {
+          throw const AsrException(
+            '识别任务已完成，但没有返回结果下载地址',
+            kind: AsrErrorKind.badResponse,
+          );
+        }
+        return url;
+      }
+      final elapsed = stopwatch.elapsed;
+      final progress = recognizeProgress(elapsed, expected);
+      String message;
+      if (snapshot.isPending) {
+        message = '已提交，排队中…';
+      } else {
+        final remaining = expected - elapsed;
+        message =
+            '识别中 · 已用时 ${AsrJob.formatDuration(elapsed)}'
+            '${remaining > Duration.zero ? ' · 预计剩余 ${AsrJob.formatDuration(remaining)}' : ''}';
+      }
+      onProgress?.call(
+        AsrProgressUpdate(
+          status: AsrJobStatus.recognizing,
+          progress: progress.clamp(recognizeStart, recognizeMax),
+          message: message,
+          taskId: taskId,
+        ),
+      );
+      await _sleep(config.pollInterval, token);
+    }
+  }
+
+  /// 识别阶段进度：随已用时间线性推进，封顶 [recognizeMax]（0.90）。
+  static double recognizeProgress(Duration elapsed, Duration expected) {
+    if (expected <= Duration.zero) return recognizeStart;
+    final ratio = elapsed.inMilliseconds / expected.inMilliseconds;
+    final value =
+        recognizeStart +
+        (recognizeMax - recognizeStart) * ratio.clamp(0.0, 1.0);
+    return value.clamp(recognizeStart, recognizeMax);
+  }
+
+  /// 可取消的 sleep（100ms 粒度检查取消）。
+  static Future<void> _sleep(Duration duration, AsrCancelToken token) async {
+    var remaining = duration;
+    const step = Duration(milliseconds: 100);
+    while (remaining > Duration.zero) {
+      token.throwIfCanceled();
+      final slice = remaining < step ? remaining : step;
+      await Future<void>.delayed(slice);
+      remaining -= slice;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 下载与落盘
+  // ---------------------------------------------------------------------------
+
+  Future<AsrFiletransResult> _downloadAndSave({
+    required DashScopeFileTranscriptionClient client,
+    required String transcriptionUrl,
+    required int workId,
+    required String trackKey,
+    required String trackTitle,
+    required String taskId,
+    required String languageHint,
+    required AsrCancelToken token,
+    void Function(AsrProgressUpdate update)? onProgress,
+  }) async {
+    onProgress?.call(
+      AsrProgressUpdate(
+        status: AsrJobStatus.downloading,
+        progress: downloadProgress,
+        message: '正在下载识别结果…',
+        taskId: taskId,
+      ),
+    );
+    Map<String, dynamic> json;
+    try {
+      json = await client.downloadTranscription(
+        transcriptionUrl,
+        cancelToken: _register(token),
+      );
+    } on AsrException {
+      // 结果 URL 24h 有效；失败时重新查询任务拿新 URL 后再试一次。
+      if (token.isCanceled) rethrow;
+      final snapshot = await client.queryTask(
+        taskId,
+        cancelToken: _register(token),
+      );
+      final refreshed = snapshot.transcriptionUrl;
+      if (!snapshot.isSucceeded || refreshed == null || refreshed.isEmpty) {
+        rethrow;
+      }
+      json = await client.downloadTranscription(
+        refreshed,
+        cancelToken: _register(token),
+      );
+    }
+    token.throwIfCanceled();
+
+    onProgress?.call(
+      AsrProgressUpdate(
+        status: AsrJobStatus.finalizing,
+        progress: finalizeProgress,
+        message: '正在生成 LRC / SRT 字幕…',
+        taskId: taskId,
+      ),
+    );
+    final parsed = DashScopeFileTranscriptionClient.parseTranscriptionResult(
+      json,
+    );
+    final document = DashScopeFileTranscriptionClient.buildDocument(
+      parsed,
+      title: trackTitle,
+    );
+    if (document.cues.isEmpty) {
+      throw const AsrException(
+        '未识别到语音内容，请确认音轨包含人声',
+        kind: AsrErrorKind.badResponse,
+      );
+    }
+    // 保持句级边界：沿用解析阶段的 cues（不再合并句子）。
+    final merged = SubtitleDocument(
+      cues: List<SubtitleCue>.from(document.cues),
+      format: SubtitleFormat.lrc,
+      title: trackTitle,
+      sourceLabel: 'ASR 生成',
+    );
+    // 语言标注：按 language_hints 或文本启发式判断源语言。
+    final sourceCode = AsrLanguageOptions.resolveSourceCode(
+      languageHint,
+      merged.cues.map((cue) => cue.text).join(' '),
+    );
+    final sourceLabel = AsrLanguageOptions.labelFor(sourceCode);
+    String? lrcPath;
+    String? srtPath;
+    try {
+      await services.lyricCache.write(
+        workId,
+        trackKey,
+        merged,
+        asr: true,
+        language: sourceCode,
+      );
+      final lrcFile = await services.lyricCache.fileFor(
+        workId,
+        trackKey,
+        asr: true,
+      );
+      if (await lrcFile.exists()) lrcPath = lrcFile.path;
+    } catch (_) {}
+    try {
+      final srtFile = await services.lyricCache.writeAsrSrt(
+        workId,
+        trackKey,
+        merged,
+        sourceCode,
+      );
+      if (srtFile != null) srtPath = srtFile.path;
+    } catch (_) {}
+    onProgress?.call(
+      AsrProgressUpdate(
+        status: AsrJobStatus.finalizing,
+        progress: 0.99,
+        message: '正在保存字幕文件…',
+        taskId: taskId,
+        sentenceCount: merged.cues.length,
+      ),
+    );
+    return AsrFiletransResult(
+      document: merged,
+      sentenceCount: merged.cues.length,
+      lrcPath: lrcPath,
+      srtPath: srtPath,
+      sourceLanguageCode: sourceCode,
+      sourceLanguageLabel: sourceLabel,
+      taskId: taskId,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 工具
+  // ---------------------------------------------------------------------------
+
+  /// 注册到 [AsrCancelToken] 的 dio CancelToken。
+  static CancelToken _register(AsrCancelToken token) {
+    final dioCancel = CancelToken();
+    token.register(dioCancel);
+    return dioCancel;
+  }
+
+  static Future<int> _safeLength(dynamic file) async {
+    try {
+      final value = await file.length();
+      return value is int ? value : 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+}

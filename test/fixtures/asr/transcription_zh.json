@@ -1,0 +1,174 @@
+{
+  "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/85544ca9-186f-94b7-9f17-08db68a6b1d4/probe5_zh_20261102_191709.wav?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+  "properties": {
+    "audio_format": "pcm_s16le",
+    "channels": [
+      0
+    ],
+    "original_sampling_rate": 16000,
+    "original_duration_in_milliseconds": 8240
+  },
+  "transcripts": [
+    {
+      "channel_id": 0,
+      "content_duration_in_milliseconds": 7640,
+      "text": "你好，这是一段测试音频。我们现在测试一下敏感词过滤，看看“测试”这个词会不会被替换。",
+      "sentences": [
+        {
+          "begin_time": 160,
+          "end_time": 2480,
+          "text": "你好，这是一段测试音频。",
+          "sentence_id": 1,
+          "words": [
+            {
+              "begin_time": 160,
+              "end_time": 520,
+              "text": "你好",
+              "punctuation": "，",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 920,
+              "end_time": 1280,
+              "text": "这是一",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 1280,
+              "end_time": 1600,
+              "text": "段",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 1600,
+              "end_time": 2000,
+              "text": "测试",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 2000,
+              "end_time": 2480,
+              "text": "音频",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        },
+        {
+          "begin_time": 2840,
+          "end_time": 8160,
+          "text": "我们现在测试一下敏感词过滤，看看“测试”这个词会不会被替换。",
+          "sentence_id": 2,
+          "words": [
+            {
+              "begin_time": 2840,
+              "end_time": 3320,
+              "text": "我们现在",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 3320,
+              "end_time": 3640,
+              "text": "测试",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 3640,
+              "end_time": 4120,
+              "text": "一下",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 4120,
+              "end_time": 4520,
+              "text": "敏感",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 4520,
+              "end_time": 4840,
+              "text": "词",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 4840,
+              "end_time": 5280,
+              "text": "过滤",
+              "punctuation": "，",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 5800,
+              "end_time": 6120,
+              "text": "看看",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6120,
+              "end_time": 6200,
+              "text": "“",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6200,
+              "end_time": 6440,
+              "text": "测试",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6440,
+              "end_time": 6560,
+              "text": "”",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6560,
+              "end_time": 7160,
+              "text": "这个词",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 7160,
+              "end_time": 7560,
+              "text": "会不会",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 7560,
+              "end_time": 7800,
+              "text": "被",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 7800,
+              "end_time": 8160,
+              "text": "替换",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 103,
+    "output_tokens": 23,
+    "total_Tokens": 126
+  }
+}

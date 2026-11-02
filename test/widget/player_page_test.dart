@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/models/playback_marker.dart';
-import 'package:kikoe/state/playback/playback_controller.dart' show LyricSource;
+import 'package:kikoe/data/models/playback_track.dart';
+import 'package:kikoe/services/subtitle/lyric_cache.dart';
+import 'package:kikoe/state/playback/playback_controller.dart';
+import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
+import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_page.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
@@ -20,9 +25,9 @@ class _PlayerLauncher extends StatelessWidget {
       body: Center(
         child: TextButton(
           key: const Key('open-player'),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const PlayerPage()),
-          ),
+          onPressed: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const PlayerPage())),
           child: const Text('打开播放页'),
         ),
       ),
@@ -89,7 +94,11 @@ void main() {
   Future<void> openLyricSourceSheet(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('player-lyric-source')));
     await tester.pump();
+    // 面板会读取 ASR 语言标注 sidecar（真实文件 IO），先给真实异步机会完成，
+    // 再推进弹层动画。
+    await settleRealAsync(tester, ms: 150);
     await tester.pump(const Duration(milliseconds: 400));
+    await settleRealAsync(tester, ms: 60);
     await tester.pump();
   }
 
@@ -151,7 +160,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('360x640 / 393x852 / 800x1280 封面与歌词模式均无 overflow', (tester) async {
+  testWidgets('360x640 / 393x852 / 800x1280 封面与歌词模式均无 overflow', (
+    tester,
+  ) async {
     harness.playback.seedPlayingTrack();
     for (final size in [
       const Size(360, 640),
@@ -214,10 +225,7 @@ void main() {
       const Offset(80, 0),
     );
     await tester.pump();
-    expect(
-      harness.playback.calls.any((c) => c.startsWith('seek:')),
-      isTrue,
-    );
+    expect(harness.playback.calls.any((c) => c.startsWith('seek:')), isTrue);
 
     // 封面区滑动不再出现刻度遮罩，也不产生 seek。
     await harness.playback.seek(const Duration(seconds: 2));
@@ -343,6 +351,145 @@ void main() {
     expect(find.byType(AsrSheet), findsNothing);
   });
 
+  testWidgets('选择字幕：ASR 译文来源与「翻译 ASR 歌词」动作', (tester) async {
+    harness.playback.seedPlayingTrack();
+    harness.playback.lyricSources = const [
+      LyricSource.subtitle,
+      LyricSource.asr,
+      LyricSource.asrTranslated,
+      LyricSource.none,
+    ];
+    harness.asr.translationTargetCode = () => 'zh';
+    harness.asr.translationTargetLabel = () => '中文';
+    harness.asr.lyricsTranslator = (lines) async => List<String>.from(lines);
+
+    await pumpPlayer(tester);
+    await openLyricSourceSheet(tester);
+
+    expect(find.byKey(const Key('lyric-source-asr')), findsOneWidget);
+    expect(find.byKey(const Key('lyric-source-asrTranslated')), findsOneWidget);
+    expect(find.byKey(const Key('lyric-source-translate')), findsOneWidget);
+    // 已存在 ASR 译文来源时，动作显示为「重新翻译」。
+    expect(find.text('重新翻译 ASR 歌词'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('lyric-source-asrTranslated')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(harness.playback.calls, contains('selectLyricSource:asrTranslated'));
+    expect(harness.playback.lyricSource, LyricSource.asrTranslated);
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('选择字幕：无译文时显示「翻译 ASR 歌词到 中文」动作', (tester) async {
+    harness.playback.seedPlayingTrack();
+    harness.asr.translationTargetCode = () => 'zh';
+    harness.asr.translationTargetLabel = () => '中文';
+    harness.asr.lyricsTranslator = (lines) async => List<String>.from(lines);
+
+    await pumpPlayer(tester);
+    await openLyricSourceSheet(tester);
+
+    expect(find.byKey(const Key('lyric-source-asr')), findsOneWidget);
+    expect(find.byKey(const Key('lyric-source-asrTranslated')), findsNothing);
+    expect(find.byKey(const Key('lyric-source-translate')), findsOneWidget);
+    expect(find.text('翻译 ASR 歌词到 中文'), findsOneWidget);
+    await drainImageCacheTimers(tester);
+  });
+
+  test('选择字幕来源语言标注文案', () {
+    final meta = AsrLyricMeta(
+      sourceCode: 'ja',
+      sourceLabel: '日语',
+      translations: const [AsrLyricTranslation(code: 'zh', label: '中文')],
+    );
+    expect(lyricSourceSheetLabel(LyricSource.subtitle, meta), '内嵌字幕');
+    expect(lyricSourceSheetLabel(LyricSource.asr, meta), 'ASR 歌词（日语）');
+    expect(
+      lyricSourceSheetLabel(LyricSource.asrTranslated, meta),
+      'ASR 译文（中文）',
+    );
+    expect(lyricSourceSheetLabel(LyricSource.none, meta), '关闭歌词');
+  });
+
+  test(
+    'PlayerController：availableLyricSources 含 asrTranslated 且可切换加载译文',
+    () async {
+      final services = harness.services;
+      final cache = services.lyricCache;
+      final base = TestData.playbackTrack();
+      final track = PlaybackTrack(
+        workId: base.workId,
+        workTitle: base.workTitle,
+        workNo: base.workNo,
+        trackKey: base.trackKey,
+        trackTitle: base.trackTitle,
+        url: base.url,
+        duration: base.duration,
+        index: base.index,
+        trackCount: base.trackCount,
+        groupPath: base.groupPath,
+      );
+      final original = SubtitleDocument.parse(
+        'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n原文一句\n',
+      );
+      final translated = SubtitleDocument.parse(
+        'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n译文一句\n',
+      );
+      await cache.write(track.workId, track.trackKey, original, asr: true);
+      await cache.writeAsrVariant(
+        track.workId,
+        track.trackKey,
+        translated,
+        'zh',
+      );
+      await cache.writeAsrMeta(
+        track.workId,
+        track.trackKey,
+        AsrLyricMeta(
+          sourceCode: 'ja',
+          sourceLabel: '日语',
+          translations: const [AsrLyricTranslation(code: 'zh', label: '中文')],
+        ),
+      );
+      // 先确认缓存层本身可读。
+      expect(await cache.readAsr(track.workId, track.trackKey), isNotNull);
+      expect(
+        await cache.readAsrTranslated(track.workId, track.trackKey),
+        isNotNull,
+      );
+      expect(
+        await cache.hasAsrTranslation(track.workId, track.trackKey),
+        isTrue,
+      );
+
+      final controller = createPlaybackController(
+        services,
+        mediaResolver: harness.mediaResolver,
+      );
+      try {
+        await controller.playQueue([track]);
+        await controller.reloadLyric();
+        final sources = await controller.availableLyricSources();
+        expect(sources, contains(LyricSource.asr));
+        expect(sources, contains(LyricSource.asrTranslated));
+        // 无内嵌字幕时默认优先译文。
+        expect(controller.lyricSource, LyricSource.asrTranslated);
+        expect(controller.lyric!.cues.first.text, '译文一句');
+
+        await controller.selectLyricSource(LyricSource.asr);
+        expect(controller.lyricSource, LyricSource.asr);
+        expect(controller.lyric!.cues.first.text, '原文一句');
+
+        await controller.selectLyricSource(LyricSource.asrTranslated);
+        expect(controller.lyricSource, LyricSource.asrTranslated);
+        expect(controller.lyric!.cues.first.text, '译文一句');
+      } finally {
+        controller.dispose();
+      }
+    },
+  );
+
   testWidgets('A-B 单击三态循环，并在进度条显示 A/B 标记', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
@@ -440,10 +587,7 @@ void main() {
     harness.playback.calls.clear();
     await tester.tap(find.byKey(const ValueKey('lyrics-line-1')));
     await tester.pump();
-    expect(
-      harness.playback.calls.any((c) => c.startsWith('seek:')),
-      isTrue,
-    );
+    expect(harness.playback.calls.any((c) => c.startsWith('seek:')), isTrue);
   });
 
   testWidgets('歌词模式 lyrics-close 直接退出播放页', (tester) async {
@@ -562,10 +706,7 @@ void main() {
 
     await tester.tap(find.text('播完当前曲目'));
     await tester.pump();
-    expect(
-      harness.playback.calls.any((c) => c.contains('endOfTrack')),
-      isTrue,
-    );
+    expect(harness.playback.calls.any((c) => c.contains('endOfTrack')), isTrue);
   });
 
   testWidgets('沉浸式播放列表显示队列曲目并可关闭', (tester) async {
@@ -865,7 +1006,9 @@ void main() {
             .first,
       );
       expect(workTitle.maxLines, isNull);
-      final pathText = tester.widget<Text>(find.byKey(const Key('player-path')));
+      final pathText = tester.widget<Text>(
+        find.byKey(const Key('player-path')),
+      );
       expect(pathText.maxLines, isNull);
     }
 
@@ -879,10 +1022,76 @@ void main() {
     await pumpFrames(tester, count: 8);
     await tester.tap(find.byKey(const Key('player-queue')));
     await pumpFrames(tester, count: 6);
-    final queueTitle = tester.widget<Text>(
-      find.text(longTitle).first,
-    );
+    final queueTitle = tester.widget<Text>(find.text(longTitle).first);
     expect(queueTitle.maxLines, isNull);
+  });
+
+  testWidgets('歌词单语言显示且无文字阴影', (tester) async {
+    harness.playback.seedPlayingTrack();
+    const original0 = '夜里下起了小雨，街道安静得只剩下雨声。';
+    await pumpPlayer(tester);
+
+    // 封面预览只显示当前歌词文件的语言文本，不再混合原文/译文。
+    expect(find.text(original0), findsWidgets);
+    final previewTexts = tester.widgetList<Text>(
+      find.descendant(
+        of: find.byKey(const Key('player-lyrics-preview')),
+        matching: find.byType(Text),
+      ),
+    );
+    expect(previewTexts, isNotEmpty);
+    for (final text in previewTexts) {
+      expect(text.style?.shadows ?? const <Shadow>[], isEmpty);
+      expect(text.maxLines, isNull);
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+    }
+
+    // 小屏下预览经 FittedBox 自适应，不溢出。
+    tester.view.physicalSize = const Size(360, 640);
+    await pumpFrames(tester, count: 4);
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(390, 844);
+    await pumpFrames(tester, count: 4);
+
+    await enterLyricsMode(tester);
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
+    expect(find.text(original0), findsOneWidget);
+
+    final fullscreenWidgets = find.byKey(const Key('lyrics-fullscreen'));
+    final animatedStyles = tester.widgetList<AnimatedDefaultTextStyle>(
+      find.descendant(
+        of: fullscreenWidgets,
+        matching: find.byType(AnimatedDefaultTextStyle),
+      ),
+    );
+    expect(animatedStyles, isNotEmpty);
+    for (final widget in animatedStyles) {
+      expect(widget.style.shadows ?? const <Shadow>[], isEmpty);
+      // 单语言：不再有译文下方的 13.5px 原文小字。
+      expect(widget.style.fontSize, isNot(closeTo(13.5, 0.01)));
+    }
+    final activeStyle = tester
+        .widget<AnimatedDefaultTextStyle>(
+          find
+              .ancestor(
+                of: find.text(original0),
+                matching: find.byType(AnimatedDefaultTextStyle),
+              )
+              .first,
+        )
+        .style;
+    expect(activeStyle.fontSize, 19);
+    expect(activeStyle.fontWeight, FontWeight.w700);
+
+    final fullscreenTexts = tester.widgetList<Text>(
+      find.descendant(of: fullscreenWidgets, matching: find.byType(Text)),
+    );
+    for (final text in fullscreenTexts) {
+      expect(text.style?.shadows ?? const <Shadow>[], isEmpty);
+      expect(text.maxLines, isNull);
+      expect(text.overflow, isNot(TextOverflow.ellipsis));
+    }
   });
 
   testWidgets('播放来源列表名显示在播放页顶栏', (tester) async {

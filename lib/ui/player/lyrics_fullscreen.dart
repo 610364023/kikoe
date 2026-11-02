@@ -6,9 +6,7 @@ import 'package:flutter/scheduler.dart' show Ticker;
 
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
-import '../../services/translation/translation_models.dart';
 import '../../state/playback/playback_controller.dart';
-import '../translation/translation_scope.dart';
 
 /// 歌词模式主区域：左对齐、当前行高亮、自动滚动跟随。
 ///
@@ -36,7 +34,6 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   int _pendingFollowIndex = -1;
   int _followRetries = 0;
   Object? _lastLyric;
-  Object? _translationRequestedFor;
   bool _lastPlaying = false;
 
   @override
@@ -138,39 +135,6 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   }
 
   // ---------------------------------------------------------------------------
-  // 翻译（TranslationController 由 settings-platform 提供，未接入时自动跳过）
-  // ---------------------------------------------------------------------------
-
-  void _scheduleTranslationRequest(SubtitleDocument lyric) {
-    if (identical(_translationRequestedFor, lyric)) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (!identical(widget.controller.lyric, lyric)) return;
-      if (identical(_translationRequestedFor, lyric)) return;
-      if (!isTranslationAvailable(context, TranslationScene.lyrics)) return;
-      final translation = maybeTranslationController(context, listen: false);
-      if (translation == null) return;
-      _translationRequestedFor = lyric;
-      final lines = lyric.cues.map((cue) => cue.text).toList(growable: false);
-      unawaited(
-        translation.translateLines(lines).then((_) {
-          if (mounted) setState(() {});
-        }),
-      );
-    });
-  }
-
-  String? _translationFor(String text) {
-    final translation = maybeTranslationController(context);
-    if (translation == null) return null;
-    final cached = translation.cached(text, TranslationScene.lyrics);
-    if (cached == null) return null;
-    final trimmed = cached.trim();
-    if (trimmed.isEmpty || trimmed == text.trim()) return null;
-    return trimmed;
-  }
-
-  // ---------------------------------------------------------------------------
   // build
   // ---------------------------------------------------------------------------
 
@@ -195,7 +159,6 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       _pendingFollowIndex = -1;
       _followRetries = 0;
     }
-    if (hasLyric) _scheduleTranslationRequest(lyric);
 
     return Container(
       key: const Key('lyrics-fullscreen'),
@@ -325,25 +288,10 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       fontSize: active ? 19 : 17.5,
       height: 1.4,
       fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-      shadows: active
-          ? [
-              Shadow(
-                color: theme.colorScheme.primary.withValues(alpha: 0.42),
-                blurRadius: 12,
-              ),
-            ]
-          : null,
-    );
-
-    final translationStyle = textStyle.copyWith(
-      fontSize: (textStyle.fontSize ?? 18) - 5.5,
-      color: Colors.white.withValues(alpha: 0.42),
-      fontWeight: FontWeight.w400,
-      height: 1.32,
+      // 全屏歌词不要任何文字阴影（用户第八轮反馈）。
       shadows: null,
     );
 
-    // 当前行切换：颜色/字重/缩放使用隐式动画平滑过渡，避免生硬跳变。
     final text = AnimatedScale(
       scale: active ? 1.0 : 0.965,
       alignment: Alignment.centerLeft,
@@ -357,30 +305,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
         child: Text(cue.text, textAlign: TextAlign.left, softWrap: true),
       ),
     );
-    final translation = _translationFor(cue.text);
-    final lineContent = translation == null
-        ? text
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              text,
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: AnimatedDefaultTextStyle(
-                  duration: const Duration(milliseconds: 280),
-                  curve: Curves.easeOutCubic,
-                  style: translationStyle,
-                  textAlign: TextAlign.left,
-                  child: Text(
-                    translation,
-                    textAlign: TextAlign.left,
-                    softWrap: true,
-                  ),
-                ),
-              ),
-            ],
-          );
+    final lineContent = text;
 
     return InkWell(
       key: ValueKey<String>('lyrics-line-$index'),

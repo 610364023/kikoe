@@ -1,0 +1,226 @@
+{
+  "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/9ae7fea5-bc8e-9b5d-aaed-57bf53c2156a/probe5_ja_20261102_191708.wav?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+  "properties": {
+    "audio_format": "pcm_s16le",
+    "channels": [
+      0
+    ],
+    "original_sampling_rate": 16000,
+    "original_duration_in_milliseconds": 10640
+  },
+  "transcripts": [
+    {
+      "channel_id": 0,
+      "content_duration_in_milliseconds": 8120,
+      "text": "こんにちは。今日はとてもいい天気ですね。少しだけ お話ししましょう。昨日は何をしていましたか？私は家でゆっくり 本を読んでいました。",
+      "sentences": [
+        {
+          "begin_time": 80,
+          "end_time": 600,
+          "text": "こんにちは。",
+          "sentence_id": 1,
+          "words": [
+            {
+              "begin_time": 80,
+              "end_time": 600,
+              "text": "こんにちは",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        },
+        {
+          "begin_time": 1120,
+          "end_time": 2800,
+          "text": "今日はとてもいい天気ですね。",
+          "sentence_id": 2,
+          "words": [
+            {
+              "begin_time": 1120,
+              "end_time": 1520,
+              "text": "今日は",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 1520,
+              "end_time": 1840,
+              "text": "とても",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 1840,
+              "end_time": 2080,
+              "text": "いい",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 2080,
+              "end_time": 2360,
+              "text": "天気",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 2360,
+              "end_time": 2800,
+              "text": "ですね",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        },
+        {
+          "begin_time": 3280,
+          "end_time": 4880,
+          "text": "少しだけ お話ししましょう。",
+          "sentence_id": 3,
+          "words": [
+            {
+              "begin_time": 3280,
+              "end_time": 3640,
+              "text": "少し",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 3640,
+              "end_time": 3840,
+              "text": "だけ",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 3840,
+              "end_time": 4120,
+              "text": " お",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 4120,
+              "end_time": 4360,
+              "text": "話し",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 4360,
+              "end_time": 4880,
+              "text": "しましょう",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        },
+        {
+          "begin_time": 5360,
+          "end_time": 7280,
+          "text": "昨日は何をしていましたか？",
+          "sentence_id": 4,
+          "words": [
+            {
+              "begin_time": 5360,
+              "end_time": 5720,
+              "text": "昨日",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 5720,
+              "end_time": 6280,
+              "text": "は何",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6280,
+              "end_time": 6600,
+              "text": "をして",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6600,
+              "end_time": 6960,
+              "text": "いました",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 6960,
+              "end_time": 7280,
+              "text": "か",
+              "punctuation": "？",
+              "confidence": 1.0
+            }
+          ]
+        },
+        {
+          "begin_time": 8160,
+          "end_time": 10560,
+          "text": "私は家でゆっくり 本を読んでいました。",
+          "sentence_id": 5,
+          "words": [
+            {
+              "begin_time": 8160,
+              "end_time": 8480,
+              "text": "私は",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 8480,
+              "end_time": 8840,
+              "text": "家で",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 8840,
+              "end_time": 9320,
+              "text": "ゆっくり",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 9320,
+              "end_time": 9440,
+              "text": " ",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 9440,
+              "end_time": 9680,
+              "text": "本",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 9680,
+              "end_time": 10120,
+              "text": "を読んで",
+              "punctuation": "",
+              "confidence": 1.0
+            },
+            {
+              "begin_time": 10120,
+              "end_time": 10560,
+              "text": "いました",
+              "punctuation": "。",
+              "confidence": 1.0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 133,
+    "output_tokens": 28,
+    "total_Tokens": 161
+  }
+}

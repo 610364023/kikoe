@@ -1,0 +1,122 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/services/asr/asr_provider.dart';
+import 'package:kikoe/ui/asr/asr_settings_section.dart';
+
+import '../helpers/settle.dart';
+import '../helpers/test_app.dart';
+
+void main() {
+  late TestHarness harness;
+
+  setUp(() async {
+    harness = await TestHarness.create();
+  });
+
+  tearDown(() {
+    harness.dispose();
+  });
+
+  Future<void> pumpSection(WidgetTester tester) async {
+    await setPhoneSurface(tester);
+    await tester.pumpWidget(
+      harness.app(
+        Scaffold(
+          body: ListView(children: const <Widget>[AsrSettingsSection()]),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 10);
+    await settleRealAsync(tester, ms: 120);
+  }
+
+  testWidgets('百炼：显示模型 / 语言 / 敏感词 / 自动保存，隐藏旧分段并发', (tester) async {
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    expect(find.text('ASR 服务提供方'), findsOneWidget);
+    expect(find.textContaining('非实时文件转写'), findsWidgets);
+    expect(find.text('识别模型'), findsOneWidget);
+    expect(find.textContaining('Qwen-Audio-ASR 3.1'), findsOneWidget);
+    expect(find.text('识别语言'), findsOneWidget);
+    for (final label in ['日语', '中文', '英语', '韩语', '自动']) {
+      expect(find.text(label), findsOneWidget, reason: '缺少语言选项 $label');
+    }
+    expect(find.text('使用百炼内置敏感词表'), findsOneWidget);
+    expect(find.text('自动保存生成结果'), findsOneWidget);
+    expect(find.textContaining('12 小时 / 2GB'), findsWidgets);
+    expect(find.textContaining('档案 → ASR 任务'), findsOneWidget);
+    // 百炼隐藏旧的分段时长 / 并发转写数滑杆。
+    expect(find.text('分段时长'), findsNothing);
+    expect(find.text('并发转写数'), findsNothing);
+    // 已移除自动双语字幕开关；改为提示可手动翻译单份歌词。
+    expect(find.byKey(const Key('asr-bilingual-switch')), findsNothing);
+    expect(find.textContaining('手动翻译'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
+  testWidgets('语言 ChoiceChip 切换并持久化', (tester) async {
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    expect(harness.asr.languageHint, 'ja');
+    await tester.tap(find.text('中文'));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    await settleRealAsync(tester, ms: 80);
+
+    expect(harness.asr.languageHint, 'zh');
+    await flushTimers(tester);
+  });
+
+  testWidgets('内置敏感词表开关默认关闭，可开启', (tester) async {
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    expect(harness.asr.useSystemSensitiveWordFilter, isFalse);
+    await tester.tap(find.text('使用百炼内置敏感词表'));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    await settleRealAsync(tester, ms: 80);
+
+    expect(harness.asr.useSystemSensitiveWordFilter, isTrue);
+    await flushTimers(tester);
+  });
+
+  testWidgets('模型选择弹层：显示 name + summary + id，可选择其他模型', (tester) async {
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    await tester.tap(find.text('识别模型'));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 120);
+
+    expect(find.text('选择识别模型'), findsOneWidget);
+    expect(find.text('Fun-ASR'), findsOneWidget);
+    expect(
+      find.textContaining('qwen-audio-3.1-asr-flash-filetrans'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Fun-ASR'));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 120);
+
+    expect(harness.asr.filetransModel, 'fun-asr');
+    expect(find.text('选择识别模型'), findsNothing);
+    await flushTimers(tester);
+  });
+
+  testWidgets('OpenAI 兼容：显示旧配置滑杆与提示', (tester) async {
+    harness.asr.setProvider(AsrProvider.openai);
+    await pumpSection(tester);
+
+    expect(find.textContaining('旧配置：仅适用于 OpenAI 兼容'), findsOneWidget);
+    expect(find.text('分段时长'), findsOneWidget);
+    expect(find.text('并发转写数'), findsOneWidget);
+    expect(find.text('使用百炼内置敏感词表'), findsNothing);
+    expect(find.text('自动保存生成结果'), findsOneWidget);
+    await flushTimers(tester);
+  });
+}

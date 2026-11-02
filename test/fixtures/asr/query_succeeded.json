@@ -1,0 +1,47 @@
+{
+  "request_id": "b78f019b-772d-92e7-a9cb-fced13d91487",
+  "output": {
+    "task_id": "d54fa1da-8eb7-4415-90e4-ecf44e462eeb",
+    "task_status": "SUCCEEDED",
+    "submit_time": "2026-11-02 19:27:35.254",
+    "scheduled_time": "2026-11-02 19:27:35.315",
+    "end_time": "2026-11-02 19:27:44.017",
+    "output": {
+      "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/2dfade06-b62f-9916-83dc-1d5eae340cb0/probe7_asmr_20261102_192317.mp3?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+      "results": [
+        {
+          "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/2dfade06-b62f-9916-83dc-1d5eae340cb0/probe7_asmr_20261102_192317.mp3?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+          "results": [],
+          "transcription_url": "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/prod/qwen-audio-3.1-asr-flash-filetrans/20261102/19%3A27/8ed05212-213f-403e-b723-8081a3aab61a.json?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+          "subtask_status": "SUCCEEDED"
+        }
+      ],
+      "transcription_url": "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/prod/qwen-audio-3.1-asr-flash-filetrans/20261102/19%3A27/8ed05212-213f-403e-b723-8081a3aab61a.json?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+      "subtask_status": "SUCCEEDED"
+    },
+    "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/2dfade06-b62f-9916-83dc-1d5eae340cb0/probe7_asmr_20261102_192317.mp3?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+    "usage": {
+      "duration": 417,
+      "total_tokens": 6226,
+      "output_tokens": 846,
+      "input_tokens": 5380
+    },
+    "request_id": "8ed05212-213f-403e-b723-8081a3aab61a",
+    "results": [
+      {
+        "file_url": "http://dashscope-file-mgr.oss-cn-beijing.aliyuncs.com/dashscope-instant/WORKSPACE_ID/2026-11-02/2dfade06-b62f-9916-83dc-1d5eae340cb0/probe7_asmr_20261102_192317.mp3?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+        "results": [],
+        "transcription_url": "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/prod/qwen-audio-3.1-asr-flash-filetrans/20261102/19%3A27/8ed05212-213f-403e-b723-8081a3aab61a.json?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+        "subtask_status": "SUCCEEDED"
+      }
+    ],
+    "transcription_url": "https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/prod/qwen-audio-3.1-asr-flash-filetrans/20261102/19%3A27/8ed05212-213f-403e-b723-8081a3aab61a.json?Expires=0&OSSAccessKeyId=PLACEHOLDER&Signature=PLACEHOLDER",
+    "subtask_status": "SUCCEEDED"
+  },
+  "usage": {
+    "duration": 417,
+    "total_tokens": 6226,
+    "output_tokens": 846,
+    "input_tokens": 5380
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:ui' show Size;
 import 'package:flutter/material.dart'
     show CircularProgressIndicator, TextField;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/ui/asr/asr_tasks_page.dart';
 import 'package:kikoe/ui/profile/profile_page.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
 
@@ -141,6 +142,20 @@ void main() {
     expect(find.textContaining('将清理音频播放缓存与歌词缓存'), findsNothing);
   });
 
+  testWidgets('数据区 ASR 任务入口可进入任务页', (tester) async {
+    await pumpProfile(tester);
+    await scrollTo(tester, 'ASR 任务');
+    expect(find.text('ASR 任务'), findsOneWidget);
+    expect(find.text('查看识别进度与历史'), findsOneWidget);
+
+    await tester.tap(find.text('ASR 任务'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    expect(find.byType(AsrTasksPage), findsOneWidget);
+    expect(find.text('ASR 任务'), findsWidgets);
+  });
   testWidgets('小屏 360x640 渲染无 overflow', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;

@@ -10,11 +10,11 @@ enum SubtitleFormat {
   plain;
 
   String get label => switch (this) {
-        SubtitleFormat.vtt => 'VTT',
-        SubtitleFormat.lrc => 'LRC',
-        SubtitleFormat.srt => 'SRT',
-        SubtitleFormat.plain => '纯文本',
-      };
+    SubtitleFormat.vtt => 'VTT',
+    SubtitleFormat.lrc => 'LRC',
+    SubtitleFormat.srt => 'SRT',
+    SubtitleFormat.plain => '纯文本',
+  };
 }
 
 /// 一条字幕。
@@ -120,13 +120,34 @@ class SubtitleDocument {
   static Duration _max(Duration a, Duration b) => a > b ? a : b;
 
   /// 导出为 LRC 文本。
-  String toLrc({String? title, String? artist}) {
+  ///
+  /// [language] 为语言标注（ISO 639-1，如 ja/zh），写入 `[la:<code>]` 头。
+  String toLrc({String? title, String? artist, String? language}) {
     final buffer = StringBuffer();
     if (title != null && title.isNotEmpty) buffer.writeln('[ti:$title]');
     if (artist != null && artist.isNotEmpty) buffer.writeln('[ar:$artist]');
+    if (language != null && language.isNotEmpty) {
+      buffer.writeln('[la:$language]');
+    }
     buffer.writeln('[by:Kikoe]');
     for (final cue in cues) {
       buffer.writeln('${_lrcStamp(cue.start)}${cue.text}');
+    }
+    return buffer.toString();
+  }
+
+  /// 导出为标准 SRT 文本。
+  ///
+  /// 格式：序号 + `HH:MM:SS,mmm --> HH:MM:SS,mmm` + 文本 + 空行。
+  String toSrt() {
+    final buffer = StringBuffer();
+    for (var i = 0; i < cues.length; i++) {
+      final cue = cues[i];
+      buffer
+        ..writeln(i + 1)
+        ..writeln('${_srtStamp(cue.start)} --> ${_srtStamp(cue.end)}')
+        ..writeln(cue.text)
+        ..writeln();
     }
     return buffer.toString();
   }
@@ -160,6 +181,14 @@ class SubtitleDocument {
     final s = _two(d.inSeconds % 60);
     final ms = (d.inMilliseconds % 1000).toString().padLeft(3, '0');
     return '$h:$m:$s.$ms';
+  }
+
+  static String _srtStamp(Duration d) {
+    final h = _two(d.inHours);
+    final m = _two(d.inMinutes % 60);
+    final s = _two(d.inSeconds % 60);
+    final ms = (d.inMilliseconds % 1000).toString().padLeft(3, '0');
+    return '$h:$m:$s,$ms';
   }
 
   /// 自动识别格式并解析。
@@ -207,7 +236,9 @@ class SubtitleDocument {
     );
   }
 
-  static final RegExp _lrcTimePattern = RegExp(r'\[\d{1,3}:\d{1,2}[.:]\d{1,3}\]');
+  static final RegExp _lrcTimePattern = RegExp(
+    r'\[\d{1,3}:\d{1,2}[.:]\d{1,3}\]',
+  );
   static final RegExp _vttTimeLine = RegExp(
     r'((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})\s*-->\s*((?:\d{1,2}:)?\d{1,2}:\d{2}[.,]\d{1,3})',
   );
@@ -287,16 +318,17 @@ class SubtitleDocument {
         .where((e) => e.isNotEmpty)
         .toList();
     return lines
-        .map((line) => SubtitleCue(
-              start: Duration.zero,
-              end: Duration.zero,
-              text: line,
-            ))
+        .map(
+          (line) =>
+              SubtitleCue(start: Duration.zero, end: Duration.zero, text: line),
+        )
         .toList();
   }
 
-  static List<SubtitleCue> _dedupe(List<SubtitleCue> cues,
-      {String ignoreTitle = ''}) {
+  static List<SubtitleCue> _dedupe(
+    List<SubtitleCue> cues, {
+    String ignoreTitle = '',
+  }) {
     final seen = <String>{};
     final result = <SubtitleCue>[];
     for (final cue in cues) {
@@ -330,7 +362,11 @@ class SubtitleDocument {
       }
     }
     return Duration(
-        hours: hours, minutes: minutes, seconds: seconds, milliseconds: millis);
+      hours: hours,
+      minutes: minutes,
+      seconds: seconds,
+      milliseconds: millis,
+    );
   }
 
   static Duration _parseLrcStamp(String value) {
@@ -350,11 +386,7 @@ class SubtitleDocument {
         fraction = int.tryParse(raw.substring(0, 3)) ?? 0;
       }
     }
-    return Duration(
-      minutes: minutes,
-      seconds: seconds,
-      milliseconds: fraction,
-    );
+    return Duration(minutes: minutes, seconds: seconds, milliseconds: fraction);
   }
 
   static String _cleanCueText(String text) {
@@ -387,16 +419,15 @@ class SubtitleAssembler {
       final start = cue.start;
       var end = cue.end;
       if (end <= start) {
-        end = start +
-            (i + 1 < sorted.length
-                ? sorted[i + 1].start - start
-                : minDuration);
+        end =
+            start +
+            (i + 1 < sorted.length ? sorted[i + 1].start - start : minDuration);
       }
       if (end < start + minDuration) end = start + minDuration;
-      if (result.isNotEmpty && start - result.last.end < maxGap &&
+      if (result.isNotEmpty &&
+          start - result.last.end < maxGap &&
           result.last.text == cue.text) {
-        result[result.length - 1] =
-            result.last.copyWith(end: end);
+        result[result.length - 1] = result.last.copyWith(end: end);
       } else {
         result.add(SubtitleCue(start: start, end: end, text: cue.text));
       }

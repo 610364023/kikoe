@@ -493,6 +493,13 @@ class KikoPlaybackController extends PlaybackController
       final asr = await _subtitles.cache.readAsr(track.workId, track.trackKey);
       if (asr != null && asr.cues.isNotEmpty) sources.add(LyricSource.asr);
     } catch (_) {}
+    try {
+      final hasTranslation = await _subtitles.cache.hasAsrTranslation(
+        track.workId,
+        track.trackKey,
+      );
+      if (hasTranslation) sources.add(LyricSource.asrTranslated);
+    } catch (_) {}
     return sources;
   }
 
@@ -524,6 +531,8 @@ class KikoPlaybackController extends PlaybackController
         );
       } else if (source == LyricSource.asr) {
         document = await _subtitles.cache.readAsr(workId, trackKey);
+      } else if (source == LyricSource.asrTranslated) {
+        document = await _subtitles.cache.readAsrTranslated(workId, trackKey);
       }
     } catch (error) {
       debugPrint('[playback] 选择字幕失败: $error');
@@ -1577,6 +1586,10 @@ class KikoPlaybackController extends PlaybackController
     _notify(force: true);
     try {
       final asrDocument = await _subtitles.cache.readAsr(workId, trackKey);
+      final translatedDocument = await _subtitles.cache.readAsrTranslated(
+        workId,
+        trackKey,
+      );
       final document = await _subtitles.load(
         workId: workId,
         trackKey: trackKey,
@@ -1589,16 +1602,29 @@ class KikoPlaybackController extends PlaybackController
           nowTrack.trackKey != trackKey) {
         return;
       }
-      SubtitleDocument? resolved = document;
-      var source = LyricSource.subtitle;
-      if (resolved == null || resolved.cues.isEmpty) {
+      // 默认优先级：内嵌字幕 > ASR 译文（用户语言）> ASR 原文。
+      // 注意：SubtitleRepository.load 的缓存读取会回退到 ASR LRC，
+      // 因此 raw 与 ASR 原文一致时应视为 ASR 来源，不能当内嵌字幕。
+      final subtitleEchoesAsr =
+          document != null &&
+          asrDocument != null &&
+          document.raw != null &&
+          asrDocument.raw != null &&
+          document.raw == asrDocument.raw;
+      SubtitleDocument? resolved;
+      var source = LyricSource.none;
+      if (document != null && document.cues.isNotEmpty && !subtitleEchoesAsr) {
+        resolved = document;
+        source = LyricSource.subtitle;
+      } else if (translatedDocument != null &&
+          translatedDocument.cues.isNotEmpty) {
+        resolved = translatedDocument;
+        source = LyricSource.asrTranslated;
+      } else if (asrDocument != null && asrDocument.cues.isNotEmpty) {
         resolved = asrDocument;
         source = LyricSource.asr;
-      } else if (asrDocument != null &&
-          asrDocument.cues.isNotEmpty &&
-          resolved.raw != null &&
-          asrDocument.raw != null &&
-          resolved.raw == asrDocument.raw) {
+      } else if (document != null && document.cues.isNotEmpty) {
+        resolved = document;
         source = LyricSource.asr;
       }
       if (resolved == null || resolved.cues.isEmpty) {

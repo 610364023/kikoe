@@ -12,10 +12,12 @@ import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
+import '../../state/asr_state.dart';
 import '../../state/auth_state.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_list_state.dart';
 import '../../state/search_state.dart';
+import '../asr/asr_tasks_page.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
 import '../settings/server_setup_page.dart';
@@ -75,6 +77,12 @@ class _ProfilePageState extends State<ProfilePage> {
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage()));
+  }
+
+  Future<void> _openAsrTasks() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AsrTasksPage()));
   }
 
   // ---------------------------------------------------------------------------
@@ -369,6 +377,14 @@ class _ProfilePageState extends State<ProfilePage> {
         : '${duration.inHours} 小时 $minutes 分';
   }
 
+  /// 档案页 ASR 任务入口的动态副标题。
+  String _asrTasksSubtitle(AsrState asr) {
+    if (asr.jobs.isEmpty) return '查看识别进度与历史';
+    final active = asr.activeJobs.length;
+    final done = asr.jobs.where((job) => job.isDone).length;
+    return '进行中 $active 个 · 已完成 $done 个';
+  }
+
   // ---------------------------------------------------------------------------
   // 构建
   // ---------------------------------------------------------------------------
@@ -381,6 +397,7 @@ class _ProfilePageState extends State<ProfilePage> {
     final collection = context.watch<CollectionState>();
     final playbackList = context.watch<PlaybackListState>();
     final downloads = context.watch<DownloadsState>();
+    final asr = context.watch<AsrState>();
     final stats = downloads.storageStats;
 
     return Scaffold(
@@ -540,6 +557,14 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: _openDownloads,
+                  ),
+                  ListTile(
+                    key: const Key('profile-asr-tasks'),
+                    leading: const Icon(Icons.graphic_eq_rounded),
+                    title: const Text('ASR 任务'),
+                    subtitle: Text(_asrTasksSubtitle(asr)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _openAsrTasks,
                   ),
                   ListTile(
                     leading: const Icon(Icons.ios_share_rounded),

@@ -14,6 +14,7 @@ import 'state/asr_state.dart';
 import 'services/markers/marker_store.dart';
 import 'services/tags/tag_catalog.dart';
 import 'services/translation/translation_controller.dart';
+import 'services/translation/translation_models.dart';
 import 'state/auth_state.dart';
 import 'state/downloads_state.dart';
 import 'state/playback/playback_controller.dart';
@@ -68,8 +69,16 @@ class _KikoeAppState extends State<KikoeApp> {
     _asr.initialize();
     _translation = TranslationController();
     _translation.initialize();
-    _asr.lyricsTranslationWarmer =
-        (lines) async => _translation.translateLyricLines(lines);
+    // ASR 字幕手动翻译：调用翻译控制器「歌词字幕」场景（未启用/未配置时返回 null）。
+    _asr.lyricsTranslator = (lines) async {
+      await _translation.initialize();
+      if (!_translation.isSceneAvailable(TranslationScene.lyrics)) {
+        return null;
+      }
+      return _translation.translateLyricLines(lines);
+    };
+    _asr.translationTargetCode = () => _translation.targetLanguage.code;
+    _asr.translationTargetLabel = () => _translation.targetLanguage.label;
     _playbackList = PlaybackListState(store: _services.persistentPlaylist);
     _playbackList.initialize();
     _playlists = PlaylistState(store: _services.dedicatedPlaylists);

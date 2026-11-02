@@ -1,21 +1,23 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
-import '../../services/asr/asr_provider.dart';
+import '../../services/asr/asr_filetrans_models.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
+import '../settings/settings_page.dart';
 
 /// 打开 ASR 歌词生成面板（底部弹窗）。
 ///
-/// 其他页面（作品详情、播放器）通过该函数触发歌词生成。
+/// 签名保持与旧版一致：详情页 / 播放器通过该函数触发歌词生成。
 Future<void> showAsrSheet(
   BuildContext context, {
   required Work work,
@@ -30,8 +32,6 @@ Future<void> showAsrSheet(
 }
 
 /// 播放页轻量入口：用当前播放曲目（[PlaybackTrack]）打开 ASR 生成面板。
-///
-/// 复用 [showAsrSheet] / [AsrSheet] 的完整逻辑，只做数据结构适配。
 Future<void> showAsrSheetForPlayback(
   BuildContext context, {
   required Work work,
@@ -80,7 +80,13 @@ PlayableTrack _playableTrackFromPlayback(Work work, PlaybackTrack track) {
   );
 }
 
-/// ASR 歌词生成底部弹窗。
+/// ASR 歌词生成底部弹窗（百炼非实时文件转写）。
+///
+/// - 头部作品/曲目/时长（完整多行，不截断），配置摘要 + 未配置「去设置」；
+/// - 未开始：开始生成；已有缓存：句子数 + 前 8 行预览 + 重新生成；
+/// - 进行中：四阶段 + 线性进度 + 百分比 + 阶段文案 + 后台提示 + 取消；
+/// - 完成：句数、已保存 LRC/SRT、前 8 行预览、复制 SRT、重新生成；
+/// - 失败：错误 + 重试 + 去设置。
 ///
 /// 关闭弹窗不会中断生成任务（任务由全局 [AsrState] 持有）。
 class AsrSheet extends StatefulWidget {
@@ -94,32 +100,15 @@ class AsrSheet extends StatefulWidget {
 }
 
 class _AsrSheetState extends State<AsrSheet> {
-  late final TextEditingController _baseUrlController;
-  late final TextEditingController _keyController;
-  late final TextEditingController _modelController;
-
   SubtitleDocument? _cached;
   bool _loadingCached = true;
   bool _submitting = false;
-  bool _showConfig = false;
+  bool _translating = false;
 
   @override
   void initState() {
     super.initState();
-    final asr = context.read<AsrState>();
-    _baseUrlController = TextEditingController(text: asr.baseUrl);
-    _keyController = TextEditingController();
-    _modelController = TextEditingController(text: asr.model);
-    _showConfig = !asr.configured;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadCached());
-  }
-
-  @override
-  void dispose() {
-    _baseUrlController.dispose();
-    _keyController.dispose();
-    _modelController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadCached() async {
@@ -136,58 +125,34 @@ class _AsrSheetState extends State<AsrSheet> {
   Widget build(BuildContext context) {
     final asr = context.watch<AsrState>();
     final job = asr.jobFor(widget.track.key);
-    final document = job?.document ?? _cached;
-    final running = job?.isRunning ?? false;
     final theme = Theme.of(context);
-
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.88,
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
         ),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildHeader(context),
+              _buildHeader(theme),
+              const SizedBox(height: 12),
+              _buildConfigSummary(theme, asr, job),
               const SizedBox(height: 14),
-              _buildConfigStatus(theme, asr),
-              if (_showConfig || !asr.configured) ...[
-                const SizedBox(height: 12),
-                _buildConfigForm(theme, asr),
-              ],
+              _buildContent(theme, asr, job),
               const SizedBox(height: 14),
-              if (running && job != null)
-                _buildProgress(theme, job)
-              else if (job != null && job.status == AsrJobStatus.failed)
-                _buildError(theme, asr, job.error ?? '生成失败')
-              else if (document != null)
-                _buildPreview(theme, job, document)
-              else if (!_loadingCached)
-                _buildStartButton(theme, asr),
-              if (job != null && job.status == AsrJobStatus.canceled) ...[
-                const SizedBox(height: 10),
-                Text(
-                  '任务已取消，可重新开始生成。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 18),
               Text(
-                asr.isDashscope
-                    ? '音频会整段发送到阿里云百炼进行识别（单次 ≤10MB）；'
-                          '长音频可能需要几分钟，生成期间可以关闭弹窗。'
-                    : '音频会按「分段时长」切片后发送到所配置的语音识别服务；'
-                          '长音频可能需要几分钟，生成期间可以关闭弹窗。',
+                '音频会上传到阿里云百炼做文件转写（单任务 ≤12 小时 / ≤2GB）。'
+                '关闭弹窗不会中断任务：应用在后台时继续；若被系统结束进程，'
+                '回到应用会自动恢复已提交的识别任务。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.45,
                 ),
               ),
             ],
@@ -197,8 +162,11 @@ class _AsrSheetState extends State<AsrSheet> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
-    final theme = Theme.of(context);
+  // ---------------------------------------------------------------------------
+  // 头部 / 配置摘要
+  // ---------------------------------------------------------------------------
+
+  Widget _buildHeader(ThemeData theme) {
     final durationLabel = FormatUtils.durationSeconds(
       widget.track.durationSeconds,
     );
@@ -210,7 +178,7 @@ class _AsrSheetState extends State<AsrSheet> {
           height: 46,
           decoration: BoxDecoration(
             color: theme.colorScheme.primaryContainer,
-            borderRadius: AppRadius.radiusMd,
+            shape: BoxShape.circle,
           ),
           child: Icon(
             Icons.graphic_eq_rounded,
@@ -224,17 +192,27 @@ class _AsrSheetState extends State<AsrSheet> {
             children: [
               Text(
                 widget.work.title,
+                softWrap: true,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.35,
                 ),
               ),
               const SizedBox(height: 2),
-              Text(widget.track.title, style: theme.textTheme.titleMedium),
+              Text(
+                widget.track.title,
+                softWrap: true,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  height: 1.35,
+                ),
+              ),
               const SizedBox(height: 2),
               Text(
                 durationLabel.isEmpty
                     ? 'ASR 歌词生成'
                     : '时长 $durationLabel · ASR 歌词生成',
+                softWrap: true,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -246,8 +224,19 @@ class _AsrSheetState extends State<AsrSheet> {
     );
   }
 
-  Widget _buildConfigStatus(ThemeData theme, AsrState asr) {
+  Widget _buildConfigSummary(ThemeData theme, AsrState asr, AsrJob? job) {
     final configured = asr.configured;
+    final isDashscope = asr.isDashscope;
+    final modelId = (job != null && job.model.isNotEmpty)
+        ? job.model
+        : (isDashscope ? asr.filetransModel : asr.model);
+    final modelName = isDashscope
+        ? AsrFiletransModel.byId(modelId).name
+        : modelId;
+    final languageLabel = isDashscope
+        ? AsrLanguageOptions.labelFor(asr.languageHint)
+        : '—';
+    final autoSaveLabel = asr.autoSave ? '开' : '关';
     final color = configured
         ? theme.colorScheme.primary
         : theme.colorScheme.error;
@@ -255,18 +244,22 @@ class _AsrSheetState extends State<AsrSheet> {
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
       decoration: BoxDecoration(
         color: configured
-            ? theme.colorScheme.primaryContainer.withValues(alpha: 0.4)
+            ? theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.6)
             : theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: AppRadius.radiusLg,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            configured
-                ? Icons.check_circle_rounded
-                : Icons.warning_amber_rounded,
-            size: 20,
-            color: color,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(
+              configured
+                  ? Icons.check_circle_rounded
+                  : Icons.warning_amber_rounded,
+              size: 20,
+              color: color,
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -274,185 +267,415 @@ class _AsrSheetState extends State<AsrSheet> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  configured
-                      ? '${asr.provider.label}已配置'
-                      : '${asr.provider.label}未配置',
+                  configured ? '百炼文件转写已配置' : '尚未配置百炼 API Key',
+                  softWrap: true,
                   style: theme.textTheme.labelLarge?.copyWith(color: color),
                 ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 3),
                 Text(
                   configured
-                      ? '${asr.model} · ${asr.baseUrl}'
-                      : asr.isDashscope
-                      ? '需要阿里云百炼 API Key（控制台获取）'
-                      : '需要自备 OpenAI 兼容语音识别服务与 API Key',
+                      ? '$modelName · 语言：$languageLabel · 自动保存：$autoSaveLabel'
+                      : '请在设置页填写 API Key 后返回生成（无需在此处填写）',
+                  softWrap: true,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.4,
                   ),
                 ),
               ],
             ),
           ),
-          TextButton(
-            onPressed: () => setState(() => _showConfig = !_showConfig),
-            child: Text(configured ? '修改配置' : '去填写'),
-          ),
+          if (!configured)
+            TextButton(
+              key: const ValueKey<String>('asr-sheet-settings'),
+              onPressed: _openSettings,
+              child: const Text('去设置'),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildConfigForm(ThemeData theme, AsrState asr) {
-    final isDashscope = asr.isDashscope;
+  Future<void> _openSettings() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+  }
+
+  // ---------------------------------------------------------------------------
+  // 内容区
+  // ---------------------------------------------------------------------------
+
+  Widget _buildContent(ThemeData theme, AsrState asr, AsrJob? job) {
+    if (job != null && job.isRunning) {
+      return _buildProgress(theme, asr, job);
+    }
+    if (job != null && job.status == AsrJobStatus.failed) {
+      return _buildError(theme, asr, job.error ?? '生成失败，请稍后重试');
+    }
+    if (job != null && job.isDone) {
+      return _buildDone(theme, asr, job);
+    }
+    if (job != null && job.status == AsrJobStatus.canceled) {
+      return _buildCanceled(theme, asr);
+    }
+    final cached = _cached;
+    if (cached != null) {
+      return _buildCachedPreview(theme, asr, cached);
+    }
+    if (_loadingCached) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 18),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.4),
+          ),
+        ),
+      );
+    }
+    return _buildStart(theme, asr);
+  }
+
+  /// 未开始：开始生成（按钮显示模型名）。
+  Widget _buildStart(ThemeData theme, AsrState asr) {
+    final configured = asr.configured;
+    final modelName = AsrFiletransModel.byId(asr.filetransModel).name;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        DropdownButtonFormField<AsrProvider>(
-          value: asr.provider,
-          decoration: const InputDecoration(
-            labelText: '服务提供方',
-            prefixIcon: Icon(Icons.cloud_outlined),
-          ),
-          items: [
-            for (final provider in AsrProvider.values)
-              DropdownMenuItem(value: provider, child: Text(provider.label)),
-          ],
-          onChanged: (value) {
-            if (value == null || value == asr.provider) return;
-            asr.setProvider(value);
-            _baseUrlController.text = asr.baseUrl;
-            _modelController.text = asr.model;
-            _keyController.clear();
-            setState(() {});
-          },
+        FilledButton.icon(
+          key: const ValueKey<String>('asr-sheet-start'),
+          onPressed: (!configured || _submitting) ? null : () => _start(asr),
+          icon: _submitting
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                )
+              : const Icon(Icons.auto_awesome_rounded),
+          label: Text(_submitting ? '正在提交…' : '开始生成 · $modelName'),
         ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _baseUrlController,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: isDashscope ? '百炼服务地址' : '服务地址（OpenAI 兼容 /v1 基址）',
-            hintText: isDashscope
-                ? AsrProviderDefaults.dashscopeBaseUrl
-                : 'https://api.openai.com/v1',
-            prefixIcon: const Icon(Icons.link_rounded),
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _keyController,
-          obscureText: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(
-            labelText: isDashscope ? '百炼 API Key' : 'API Key',
-            hintText: asr.apiKey == null || asr.apiKey!.isEmpty
-                ? (isDashscope ? 'sk-...（阿里云百炼控制台 API-KEY）' : 'sk-...')
-                : '已设置 ${asr.maskedApiKey}，留空则不修改',
-            prefixIcon: const Icon(Icons.key_rounded),
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _modelController,
-          autocorrect: false,
-          decoration: InputDecoration(
-            labelText: '模型',
-            hintText: isDashscope
-                ? AsrProviderDefaults.dashscopeModel
-                : AsrProviderDefaults.openaiModel,
-            prefixIcon: const Icon(Icons.memory_rounded),
-          ),
-        ),
-        if (isDashscope) ...[
-          const SizedBox(height: 6),
-          Text(
-            '百炼会整段上传音频并以 qwen-audio 识别（无需分段）；'
-            '调试构建可用 --dart-define=DASHSCOPE_API_KEY 兜底。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.tonalIcon(
-            onPressed: () => _saveConfig(asr),
-            icon: const Icon(Icons.save_rounded, size: 18),
-            label: const Text('保存配置'),
+        const SizedBox(height: 8),
+        Text(
+          '句级时间戳 · 自动生成 LRC/SRT',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
       ],
     );
   }
 
-  void _saveConfig(AsrState asr) {
-    final baseUrl = _baseUrlController.text.trim();
-    final key = _keyController.text.trim();
-    final model = _modelController.text.trim();
-    if (baseUrl.isEmpty) {
-      showSnack(context, '请填写 ASR 服务地址', error: true);
-      return;
-    }
-    if (key.isEmpty && (asr.apiKey == null || asr.apiKey!.isEmpty)) {
-      showSnack(context, '请填写 ${asr.provider.label} API Key', error: true);
-      return;
-    }
-    asr.setBaseUrl(baseUrl);
-    if (model.isNotEmpty) asr.setModel(model);
-    if (key.isNotEmpty) unawaited(asr.setAsrApiKey(key));
-    setState(() => _showConfig = false);
-    showSnack(context, 'ASR 配置已保存');
+  /// 已有缓存：句子数 + 前 8 行预览 + 重新生成。
+  Widget _buildCachedPreview(
+    ThemeData theme,
+    AsrState asr,
+    SubtitleDocument document,
+  ) {
+    final cues = document.cues.take(8).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.check_circle_rounded,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '已有 ASR 歌词缓存 · 共 ${document.cues.length} 句',
+                softWrap: true,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        _PreviewList(cues: cues),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>('asr-sheet-regenerate'),
+                onPressed: _submitting || !asr.configured
+                    ? null
+                    : () => _start(asr),
+                icon: const Icon(Icons.autorenew_rounded, size: 18),
+                label: const Text('重新生成'),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
   }
 
-  Widget _buildProgress(ThemeData theme, AsrJob job) {
-    final percent = (job.progress * 100).round();
-    final chunkLabel = job.chunkCount > 0
-        ? '分段 ${job.chunkIndex.clamp(0, job.chunkCount)}/${job.chunkCount}'
-        : '';
+  /// 进行中：四阶段 + 进度条 + 百分比 + 文案 + 后台提示 + 取消。
+  Widget _buildProgress(ThemeData theme, AsrState asr, AsrJob job) {
+    final percent = job.percent;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
-        borderRadius: AppRadius.radiusLg,
+        color: theme.colorScheme.surfaceContainerHighest.withValues(
+          alpha: 0.45,
+        ),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _StageIndicator(progress: job.progress),
+          const SizedBox(height: 12),
           Row(
             children: [
-              Text('生成中', style: theme.textTheme.titleSmall),
-              const Spacer(),
-              Text('$percent%', style: theme.textTheme.labelLarge),
+              Expanded(
+                child: Text(
+                  job.statusLabel,
+                  softWrap: true,
+                  style: theme.textTheme.titleSmall,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$percent%',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: LinearProgressIndicator(value: job.progress),
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              key: const ValueKey<String>('asr-sheet-progress'),
+              value: job.progress.clamp(0.0, 1.0),
+              minHeight: 6,
+            ),
           ),
           const SizedBox(height: 8),
           Text(
-            [job.message, if (chunkLabel.isNotEmpty) chunkLabel].join(' · '),
+            job.stageMessage,
+            softWrap: true,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: theme.colorScheme.onPrimaryContainer,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    '可在 档案 → ASR 任务 查看进度；关闭弹窗不会中断任务',
+                    softWrap: true,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onPrimaryContainer,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerRight,
             child: OutlinedButton.icon(
-              onPressed: () {
-                context.read<AsrState>().cancel(widget.track.key);
-              },
+              key: const ValueKey<String>('asr-sheet-cancel'),
+              onPressed: () => asr.cancel(widget.track.key),
               icon: const Icon(Icons.stop_circle_outlined, size: 18),
-              label: const Text('取消'),
+              label: const Text('取消任务'),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// 完成：句数 / 已保存 LRC/SRT / 歌词语言 / 前 8 行 / 复制 SRT / 翻译 / 重新生成。
+  Widget _buildDone(ThemeData theme, AsrState asr, AsrJob job) {
+    final document = job.document ?? _cached;
+    final cues = document?.cues.take(8).toList() ?? const <SubtitleCue>[];
+    final sentenceCount = job.sentenceCount > 0
+        ? job.sentenceCount
+        : (document?.cues.length ?? 0);
+    final savedParts = <String>[
+      if (job.lrcPath != null && job.lrcPath!.isNotEmpty) 'LRC',
+      if (job.srtPath != null && job.srtPath!.isNotEmpty) 'SRT',
+    ];
+    final sourceLanguage = job.sourceLanguageLabel.trim().isEmpty
+        ? '未知'
+        : job.sourceLanguageLabel.trim();
+    final translatedLanguage = job.translatedLanguageLabel;
+    final translateAvailable = asr.lyricsTranslator != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.check_circle_rounded,
+              size: 20,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'ASR 歌词已生成 · 共 $sentenceCount 句',
+                softWrap: true,
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          savedParts.isEmpty
+              ? '未保存字幕文件'
+              : '已保存 ${savedParts.join(' / ')} 文件，可在播放器中显示',
+          softWrap: true,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 8),
+        _buildLanguageRow(theme, sourceLanguage, translatedLanguage),
+        const SizedBox(height: 10),
+        if (cues.isNotEmpty) _PreviewList(cues: cues),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              key: const ValueKey<String>('asr-sheet-copy-srt'),
+              onPressed: () => _copySrt(asr, job),
+              icon: const Icon(Icons.copy_all_rounded, size: 18),
+              label: const Text('复制 SRT'),
+            ),
+            _buildTranslateButton(theme, asr, job),
+            FilledButton.tonalIcon(
+              key: const ValueKey<String>('asr-sheet-regenerate'),
+              onPressed: _submitting ? null : () => _start(asr),
+              icon: const Icon(Icons.autorenew_rounded, size: 18),
+              label: const Text('重新生成'),
+            ),
+          ],
+        ),
+        if (!translateAvailable)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '翻译不可用：请在设置 → 翻译 中启用歌词字幕并配置渠道',
+              softWrap: true,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+                height: 1.35,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 歌词语言标注（含已生成译文歌词提示）。
+  Widget _buildLanguageRow(
+    ThemeData theme,
+    String sourceLanguage,
+    String? translatedLanguage,
+  ) {
+    return Row(
+      key: const ValueKey<String>('asr-sheet-language'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(
+            Icons.language_rounded,
+            size: 16,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '歌词语言：$sourceLanguage',
+                softWrap: true,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  height: 1.35,
+                ),
+              ),
+              if (translatedLanguage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 1),
+                  child: Text(
+                    '已生成$translatedLanguage译文歌词（可在播放页 选择字幕 切换）',
+                    softWrap: true,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 手动翻译按钮：翻译为「目标语言」/ 重新翻译；不可用或进行中禁用。
+  Widget _buildTranslateButton(ThemeData theme, AsrState asr, AsrJob job) {
+    final available = asr.lyricsTranslator != null;
+    final target = asr.translationTargetLabel?.call();
+    final targetLabel = (target == null || target.trim().isEmpty)
+        ? null
+        : target.trim();
+    final hasTranslation = job.translatedLanguageLabel != null;
+    final label = _translating
+        ? '翻译中…'
+        : hasTranslation
+        ? '重新翻译'
+        : (targetLabel == null ? '翻译' : '翻译为 $targetLabel');
+    return FilledButton.tonalIcon(
+      key: const ValueKey<String>('asr-sheet-translate'),
+      onPressed: (!available || _translating)
+          ? null
+          : () => _translateLyrics(asr, job),
+      icon: _translating
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.translate_rounded, size: 18),
+      label: Text(label),
     );
   }
 
@@ -461,12 +684,13 @@ class _AsrSheetState extends State<AsrSheet> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: AppRadius.radiusLg,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
                 Icons.error_outline_rounded,
@@ -477,6 +701,7 @@ class _AsrSheetState extends State<AsrSheet> {
               Expanded(
                 child: Text(
                   '生成失败',
+                  softWrap: true,
                   style: theme.textTheme.titleSmall?.copyWith(
                     color: theme.colorScheme.error,
                   ),
@@ -485,19 +710,28 @@ class _AsrSheetState extends State<AsrSheet> {
             ],
           ),
           const SizedBox(height: 6),
-          Text(message, style: theme.textTheme.bodySmall),
+          Text(
+            message,
+            softWrap: true,
+            style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+          ),
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               FilledButton.tonalIcon(
-                onPressed: () => _start(asr),
+                key: const ValueKey<String>('asr-sheet-retry'),
+                onPressed: (asr.configured && !_submitting)
+                    ? () => _start(asr)
+                    : null,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
                 label: const Text('重试'),
               ),
-              const SizedBox(width: 8),
               TextButton(
-                onPressed: () => setState(() => _showConfig = true),
-                child: const Text('检查配置'),
+                key: const ValueKey<String>('asr-sheet-settings'),
+                onPressed: _openSettings,
+                child: const Text('去设置'),
               ),
             ],
           ),
@@ -506,117 +740,38 @@ class _AsrSheetState extends State<AsrSheet> {
     );
   }
 
-  Widget _buildPreview(
-    ThemeData theme,
-    AsrJob? job,
-    SubtitleDocument document,
-  ) {
-    final cues = document.cues.take(6).toList();
-    final saved = job?.saved ?? (_cached != null);
+  Widget _buildCanceled(ThemeData theme, AsrState asr) {
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Icon(
-              Icons.check_circle_rounded,
-              size: 20,
-              color: theme.colorScheme.primary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              job == null ? '已存在 ASR 歌词缓存' : 'ASR 歌词已生成',
-              style: theme.textTheme.titleSmall,
-            ),
-          ],
-        ),
-        const SizedBox(height: 4),
         Text(
-          '共 ${document.cues.length} 行 · '
-          '${saved ? '已保存，可在播放器中显示' : '未保存（可在设置中开启自动保存）'}',
-          style: theme.textTheme.bodySmall?.copyWith(
+          '任务已取消，可重新开始生成。',
+          softWrap: true,
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 10),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(
-              alpha: 0.4,
-            ),
-            borderRadius: AppRadius.radiusLg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final cue in cues)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 52,
-                        child: Text(
-                          FormatUtils.duration(cue.start),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(cue.text, style: theme.textTheme.bodySmall),
-                      ),
-                    ],
-                  ),
-                ),
-              if (document.cues.length > cues.length)
-                Text(
-                  '……还有 ${document.cues.length - cues.length} 行',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () => _start(context.read<AsrState>()),
-            icon: const Icon(Icons.autorenew_rounded, size: 18),
-            label: const Text('重新生成'),
-          ),
+        FilledButton.icon(
+          key: const ValueKey<String>('asr-sheet-start'),
+          onPressed: (asr.configured && !_submitting)
+              ? () => _start(asr)
+              : null,
+          icon: const Icon(Icons.auto_awesome_rounded),
+          label: const Text('重新生成'),
         ),
       ],
     );
   }
 
-  Widget _buildStartButton(ThemeData theme, AsrState asr) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: _submitting ? null : () => _start(asr),
-        icon: _submitting
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2.2),
-              )
-            : const Icon(Icons.auto_awesome_rounded),
-        label: Text(_submitting ? '正在准备…' : '开始生成歌词'),
-      ),
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // 动作
+  // ---------------------------------------------------------------------------
 
   Future<void> _start(AsrState asr) async {
     if (_submitting) return;
     if (!asr.configured) {
-      setState(() => _showConfig = true);
-      showSnack(context, '请先填写 ASR 服务地址与 API Key', error: true);
+      showSnack(context, '请先在设置中填写百炼 API Key', error: true);
       return;
     }
     setState(() => _submitting = true);
@@ -629,12 +784,179 @@ class _AsrSheetState extends State<AsrSheet> {
       if (!mounted) return;
       if (job.status == AsrJobStatus.failed) {
         showSnack(context, job.error ?? '生成失败', error: true);
-      } else if (job.status == AsrJobStatus.done && job.document != null) {
-        setState(() => _cached = job.document);
-        showSnack(context, job.saved ? 'ASR 歌词已保存，可在播放器中显示' : 'ASR 歌词已生成');
+      } else if (job.isDone) {
+        setState(() => _cached = job.document ?? _cached);
+        showSnack(context, 'ASR 歌词已生成并保存');
       }
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, '生成失败：$error', error: true);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
+  }
+
+  Future<void> _copySrt(AsrState asr, AsrJob job) async {
+    final path = job.srtPath;
+    if (path == null || path.isEmpty) {
+      showSnack(context, '尚未生成 SRT 文件，请重新生成', error: true);
+      return;
+    }
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        if (!mounted) return;
+        showSnack(context, 'SRT 文件不存在，请重新生成', error: true);
+        return;
+      }
+      final content = await file.readAsString();
+      await Clipboard.setData(ClipboardData(text: content));
+      if (!mounted) return;
+      showSnack(context, '已复制 SRT 字幕');
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, '复制 SRT 失败：$error', error: true);
+    }
+  }
+
+  /// 手动把 ASR 原始歌词翻译到用户语言（按需触发，不再自动生成双语字幕）。
+  Future<void> _translateLyrics(AsrState asr, AsrJob job) async {
+    if (_translating) return;
+    setState(() => _translating = true);
+    try {
+      await asr.translateLyrics(job.trackKey);
+      if (!mounted) return;
+      final updated = asr.jobFor(job.trackKey);
+      final translatedLanguage = updated?.translatedLanguageLabel;
+      if (translatedLanguage != null && translatedLanguage.trim().isNotEmpty) {
+        showSnack(context, '已生成${translatedLanguage.trim()}译文歌词，可在播放页选择字幕');
+      } else {
+        showSnack(context, updated?.translationError ?? '翻译失败', error: true);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, '翻译失败：$error', error: true);
+    } finally {
+      if (mounted) setState(() => _translating = false);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 子组件
+// ---------------------------------------------------------------------------
+
+/// 四阶段提示：准备音频 → 上传 → 识别 → 生成字幕。
+class _StageIndicator extends StatelessWidget {
+  const _StageIndicator({required this.progress});
+
+  final double progress;
+
+  static const List<String> _labels = ['准备', '上传', '识别', '字幕'];
+  static const List<double> _starts = [0.0, 0.04, 0.45, 0.92];
+
+  int get _activeStage {
+    var index = 0;
+    for (var i = 0; i < _starts.length; i++) {
+      if (progress >= _starts[i]) index = i;
+    }
+    return index;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final active = _activeStage;
+    return Row(
+      children: [
+        for (var i = 0; i < _labels.length; i++) ...[
+          if (i > 0)
+            Expanded(
+              child: Container(
+                height: 2,
+                margin: const EdgeInsets.symmetric(horizontal: 4),
+                color: i <= active
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.outlineVariant,
+              ),
+            ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                i < active
+                    ? Icons.check_circle_rounded
+                    : i == active
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.circle_outlined,
+                size: 16,
+                color: i <= active
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _labels[i],
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: i <= active
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// 前 8 行带 [mm:ss] 时间戳的预览列表（单语言：ASR 原文）。
+class _PreviewList extends StatelessWidget {
+  const _PreviewList({required this.cues});
+
+  final List<SubtitleCue> cues;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final cue in cues)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 52,
+                    child: Text(
+                      FormatUtils.duration(cue.start),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      cue.text,
+                      softWrap: true,
+                      style: theme.textTheme.bodySmall?.copyWith(height: 1.35),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
