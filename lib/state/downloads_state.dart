@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../app_services.dart';
@@ -51,6 +52,7 @@ class DownloadsState extends ChangeNotifier {
   bool _disposed = false;
   bool _restoring = false;
   Timer? _persistTimer;
+  StreamSubscription<List<ConnectivityResult>>? _networkSub;
   int _taskSeq = 0;
 
   bool get isInitialized => _initialized;
@@ -200,6 +202,8 @@ class DownloadsState extends ChangeNotifier {
     try {
       await _restoreQueue();
       await _scanManifests();
+      await _sweepOrphanTempFiles();
+      _listenNetwork();
     } finally {
       _restoring = false;
     }
@@ -214,8 +218,95 @@ class DownloadsState extends ChangeNotifier {
     _notify();
   }
 
-  Future<void> _restoreQueue() async {
-    Map<String, dynamic> data;
+  /// 启动时清理没有任务引用的 `.part` 与过期的 manifest `.tmp`。
+  ///
+  /// 只清理“陈旧”文件（断点 10 分钟、临时清单 30 分钟），避免误删刚写入的传输。
+  Future<void> _sweepOrphanTempFiles() async {
+    final root = DownloadManifestStore.tryDownloadsRoot();
+    if (root == null || !await root.exists()) return;
+    final knownParts = <String>{
+      for (final task in _engine.tasks) '${task.localPath}.part',
+    };
+    final cutoff = DateTime.now().subtract(const Duration(minutes: 10));
+    try {
+      await for (final entity in root.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is! File) continue;
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (name.endsWith('.part')) {
+          if (knownParts.contains(entity.path)) continue;
+          try {
+            final modified = (await entity.stat()).modified;
+            if (modified.isAfter(cutoff)) continue;
+          } catch (_) {
+            continue;
+          }
+          try {
+            await entity.delete();
+            debugPrint('[downloads] 已清理孤立断点: ${entity.path}');
+          } catch (_) {}
+        } else if (name == '${DownloadManifestStore.manifestFileName}.tmp') {
+          // 没有正式清单/备份时保留，避免删掉唯一可用副本。
+          final dir = entity.parent.path;
+          final separator = Platform.pathSeparator;
+          final hasManifest = await File(
+            '$dir$separator${DownloadManifestStore.manifestFileName}',
+          ).exists();
+          final hasBackup = await File(
+            '$dir$separator${DownloadManifestStore.manifestFileName}.bak',
+          ).exists();
+          if (!hasManifest && !hasBackup) continue;
+          try {
+            final modified = (await entity.stat()).modified;
+            if (DateTime.now().difference(modified) <
+                const Duration(minutes: 30)) {
+              continue;
+            }
+            await entity.delete();
+            debugPrint('[downloads] 已清理过期清单临时文件: ${entity.path}');
+          } catch (_) {}
+        }
+      }
+    } catch (error) {
+      debugPrint('[downloads] 清理临时文件失败: $error');
+    }
+  }
+
+  /// 监听网络恢复：仅自动重试“因仅 Wi-Fi 限制而失败”的任务。
+  void _listenNetwork() {
+    if (_disposed) return;
+    try {
+      _networkSub = Connectivity().onConnectivityChanged.listen(
+        (results) {
+          final wifi = results.any(
+            (result) =>
+                result == ConnectivityResult.wifi ||
+                result == ConnectivityResult.ethernet,
+          );
+          if (wifi) unawaited(retryWifiBlocked());
+        },
+        onError: (Object error) {
+          debugPrint('[downloads] 网络状态监听失败: $error');
+        },
+      );
+    } catch (error) {
+      debugPrint('[downloads] 无法监听网络状态: $error');
+    }
+  }
+
+  /// 重试所有因「仅 Wi-Fi」被停止的任务（网络恢复时自动调用）。
+  Future<void> retryWifiBlocked() async {
+    if (_disposed) return;
+    for (final task in _engine.tasks.toList()) {
+      if (task.status != DownloadStatus.failed) continue;
+      if (!(task.error?.contains('仅 Wi-Fi') ?? false)) continue;
+      _engine.retry(task.id);
+    }
+  }
+
+  Future<void> _restoreQueue() async {    Map<String, dynamic> data;
     try {
       data = await _indexStore.read();
     } catch (_) {
@@ -262,11 +353,9 @@ class DownloadsState extends ChangeNotifier {
           );
           continue;
         }
-        // 文件缺失/不完整：删除残留后按未完成任务重新下载。
+        // 文件缺失/不完整：隔离残留文件后按未完成任务重新下载，避免误删。
         if (exists) {
-          try {
-            await File(task.localPath).delete();
-          } catch (_) {}
+          await _quarantine(File(task.localPath), '已完成记录长度不匹配');
         }
       } else if (task.status == DownloadStatus.canceled) {
         continue;
@@ -275,7 +364,7 @@ class DownloadsState extends ChangeNotifier {
       final target = File(task.localPath);
       final part = File('${task.localPath}.part');
 
-      // 校验目标文件：完整则交给 manifest 扫描恢复；不完整则删除重下。
+      // 校验目标文件：完整则交给 manifest 扫描恢复；不完整则隔离重下。
       var targetExists = false;
       var targetLength = 0;
       try {
@@ -287,12 +376,10 @@ class DownloadsState extends ChangeNotifier {
         if (targetLength > 0 && (expected <= 0 || targetLength >= expected)) {
           continue;
         }
-        try {
-          await target.delete();
-        } catch (_) {}
+        await _quarantine(target, '目标文件不完整');
       }
 
-      // 校验 .part：达到总长度则直接收尾；超过或损坏则丢弃。
+      // 校验 .part：达到总长度则收尾；远超总长度则隔离丢弃。
       var received = 0;
       try {
         if (await part.exists()) received = await part.length();
@@ -300,21 +387,37 @@ class DownloadsState extends ChangeNotifier {
       final expected = task.totalBytes;
       if (received > 0 && expected > 0 && received >= expected) {
         try {
-          if (await target.exists()) await target.delete();
+          if (await target.exists()) {
+            await _quarantine(target, '断点收尾前目标文件已存在');
+          }
           await part.rename(target.path);
+          final completed = task.copyWith(
+            status: DownloadStatus.completed,
+            receivedBytes: expected,
+            totalBytes: expected,
+            error: '',
+          );
+          _extras[completed.id] = extras;
+          _lastStatuses[completed.id] = DownloadStatus.completed;
+          _engine.enqueue(
+            completed,
+            subtitleUrl: extras.subtitleUrl,
+            subtitlePath: extras.subtitlePath,
+            includeSubtitle: extras.includeSubtitle,
+            autoStart: false,
+          );
+          // 重启时补齐 manifest，避免文件成为孤儿。
+          unawaited(_handleCompleted(completed));
           continue;
-        } catch (_) {
-          try {
-            if (await part.exists()) await part.delete();
-          } catch (_) {}
+        } catch (error) {
+          debugPrint('[downloads] 断点收尾失败，重新下载: $error');
+          await _quarantine(part, '断点收尾失败');
           received = 0;
         }
       } else if (received > 0 &&
           expected > 0 &&
           received > expected + 1024 * 1024) {
-        try {
-          await part.delete();
-        } catch (_) {}
+        await _quarantine(part, '断点文件超出预期大小');
         received = 0;
       }
 
@@ -433,24 +536,26 @@ class DownloadsState extends ChangeNotifier {
     List<PlayableTrack> tracks,
   ) async {
     try {
-      final existing = await DownloadManifestStore.instance.read(
+      final updated = await DownloadManifestStore.instance.update(
         work.id,
-        refresh: true,
+        (existing) async {
+          final pending = <String>{...?existing?.pendingTrackKeys};
+          for (final track in tracks) {
+            pending.add(track.key);
+          }
+          return DownloadedWork(
+            work: work,
+            tracks: existing?.tracks ?? const <DownloadedTrack>[],
+            downloadedAt: existing?.downloadedAt ?? DateTime.now(),
+            totalBytes: existing?.totalBytes ?? 0,
+            pendingTrackKeys: pending,
+          );
+        },
       );
-      final pending = <String>{...?existing?.pendingTrackKeys};
-      for (final track in tracks) {
-        pending.add(track.key);
-      }
-      final updated = DownloadedWork(
-        work: work,
-        tracks: existing?.tracks ?? const <DownloadedTrack>[],
-        downloadedAt: existing?.downloadedAt ?? DateTime.now(),
-        totalBytes: existing?.totalBytes ?? 0,
-        pendingTrackKeys: pending,
-      );
-      await DownloadManifestStore.instance.write(updated);
       _manifests[work.id] = updated;
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('[downloads] 写入待下载清单失败: $error');
+    }
   }
 
   Future<void> _enqueueTrack(
@@ -670,28 +775,36 @@ class DownloadsState extends ChangeNotifier {
     }
     for (final entry in _manifests.entries.toList()) {
       final work = entry.value;
-      final index = work.tracks.indexWhere((track) => track.key == trackKey);
-      if (index < 0) continue;
-      final track = work.tracks[index];
-      await _deleteFile(track.localPath);
-      if (track.subtitlePath != null) {
-        await _deleteFile(track.subtitlePath!);
-      }
-      final tracks = List<DownloadedTrack>.from(work.tracks)..removeAt(index);
-      if (tracks.isEmpty) {
-        await DownloadManifestStore.instance.deleteWork(work.work.id);
+      final updated = await DownloadManifestStore.instance.updateOrDelete(
+        work.work.id,
+        (current) async {
+          if (current == null) return null;
+          final index =
+              current.tracks.indexWhere((track) => track.key == trackKey);
+          if (index < 0) return current;
+          final track = current.tracks[index];
+          await _deleteFile(track.localPath);
+          if (track.subtitlePath != null) {
+            await _deleteFile(track.subtitlePath!);
+          }
+          final tracks = List<DownloadedTrack>.from(current.tracks)
+            ..removeAt(index);
+          if (tracks.isEmpty) return null;
+          final pending = <String>{...current.pendingTrackKeys}
+            ..remove(trackKey);
+          return current.copyWith(
+            tracks: tracks,
+            totalBytes:
+                tracks.fold<int>(0, (sum, item) => sum + item.sizeBytes),
+            pendingTrackKeys: pending,
+          );
+        },
+      );
+      if (updated == null) {
         _manifests.remove(work.work.id);
       } else {
-        final pending = <String>{...work.pendingTrackKeys}..remove(trackKey);
-        final updated = work.copyWith(
-          tracks: tracks,
-          totalBytes: tracks.fold<int>(0, (sum, item) => sum + item.sizeBytes),
-          pendingTrackKeys: pending,
-        );
-        await DownloadManifestStore.instance.write(updated);
         _manifests[work.work.id] = updated;
       }
-      break;
     }
     await _refreshStats();
     _persistNow();
@@ -840,13 +953,6 @@ class DownloadsState extends ChangeNotifier {
     if (_disposed) return;
     try {
       final extras = _extras[task.id] ?? const DownloadExtras();
-      final manifest = await DownloadManifestStore.instance.read(
-        task.workId,
-        refresh: true,
-      );
-      if (_disposed) return;
-      final work = manifest?.work ?? _fallbackWork(task);
-      final existingTracks = manifest?.tracks ?? const <DownloadedTrack>[];
       final size = await _fileSize(task.localPath, task.totalBytes);
       var subtitlePath = extras.subtitlePath;
       if (subtitlePath != null && subtitlePath.isNotEmpty) {
@@ -856,38 +962,50 @@ class DownloadsState extends ChangeNotifier {
           subtitlePath = null;
         }
       }
-      final downloadedTrack = DownloadedTrack(
-        key: task.trackKey,
-        title: extras.rawTitle.isEmpty ? task.trackTitle : extras.rawTitle,
-        localPath: task.localPath,
-        sizeBytes: size,
-        durationSeconds: task.durationSeconds,
-        subtitlePath: subtitlePath,
-        subtitleUrl: extras.subtitleUrl,
-        index: extras.index,
-        groupPath: extras.groupPath,
+      final updated = await DownloadManifestStore.instance.update(
+        task.workId,
+        (manifest) async {
+          final work = manifest?.work ?? _fallbackWork(task);
+          final existingTracks =
+              manifest?.tracks ?? const <DownloadedTrack>[];
+          final downloadedTrack = DownloadedTrack(
+            key: task.trackKey,
+            title:
+                extras.rawTitle.isEmpty ? task.trackTitle : extras.rawTitle,
+            localPath: task.localPath,
+            sizeBytes: size,
+            durationSeconds: task.durationSeconds,
+            subtitlePath: subtitlePath,
+            subtitleUrl: extras.subtitleUrl,
+            index: extras.index,
+            groupPath: extras.groupPath,
+          );
+          final tracks =
+              existingTracks.where((track) => track.key != task.trackKey).toList()
+                ..add(downloadedTrack);
+          tracks.sort((a, b) => a.index.compareTo(b.index));
+          final pending = <String>{...?manifest?.pendingTrackKeys}
+            ..remove(task.trackKey);
+          final total =
+              tracks.fold<int>(0, (sum, track) => sum + track.sizeBytes);
+          return DownloadedWork(
+            work: work,
+            tracks: tracks,
+            downloadedAt: DateTime.now(),
+            totalBytes: total,
+            pendingTrackKeys: pending,
+          );
+        },
       );
-      final tracks =
-          existingTracks.where((track) => track.key != task.trackKey).toList()
-            ..add(downloadedTrack);
-      tracks.sort((a, b) => a.index.compareTo(b.index));
-      final pending = <String>{...?manifest?.pendingTrackKeys}
-        ..remove(task.trackKey);
-      final total = tracks.fold<int>(0, (sum, track) => sum + track.sizeBytes);
-      final updated = DownloadedWork(
-        work: work,
-        tracks: tracks,
-        downloadedAt: DateTime.now(),
-        totalBytes: total,
-        pendingTrackKeys: pending,
-      );
-      await DownloadManifestStore.instance.write(updated);
+      if (_disposed) return;
       _manifests[task.workId] = updated;
       _extras.remove(task.id);
       // 离线播放也能显示歌词：随音频一起下载的字幕同步写入歌词缓存。
       await _cacheSubtitleForLyrics(task.workId, task.trackKey, subtitlePath);
       await _refreshStats();
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('[downloads] 写入清单失败: $error');
+    }
     _persistNow();
     _notify();
   }
@@ -915,6 +1033,19 @@ class DownloadsState extends ChangeNotifier {
       if (await file.exists()) return await file.length();
     } catch (_) {}
     return fallback;
+  }
+
+  /// 把可疑文件改名隔离，而不是直接删除，便于用户/日志追溯。
+  Future<void> _quarantine(File file, String reason) async {
+    try {
+      if (!await file.exists()) return;
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final target = '${file.path}.corrupt-$stamp';
+      await file.rename(target);
+      debugPrint('[downloads] 隔离文件（$reason）: ${file.path} -> $target');
+    } catch (error) {
+      debugPrint('[downloads] 隔离文件失败（$reason）: $error');
+    }
   }
 
   Future<void> _refreshStats() async {
@@ -959,6 +1090,13 @@ class DownloadsState extends ChangeNotifier {
     _engine.pump();
   }
 
+  /// 立即把队列索引写入数据库（生命周期进入后台时调用）。
+  Future<void> flush() async {
+    if (_disposed) return;
+    _persistNow();
+    await _indexStore.flush();
+  }
+
   void _notify() {
     if (_disposed) return;
     notifyListeners();
@@ -968,6 +1106,7 @@ class DownloadsState extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     services.settings.removeListener(_onSettingsChanged);
+    _networkSub?.cancel();
     _persistTimer?.cancel();
     _persistNow();
     // 取消 LocalJsonStore 的延迟落盘定时器，避免测试/退出时残留 Timer。

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../../app_services.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/glass.dart';
 import '../home/home_page.dart';
@@ -67,65 +69,79 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        final navigator = _navigatorKey.currentState;
-        if (navigator != null && navigator.canPop()) {
-          navigator.maybePop();
-          return;
-        }
-        if (_index.value != 0) {
-          _index.value = 0;
-          return;
-        }
-        SystemNavigator.pop();
-      },
-      child: Scaffold(
-        body: Column(
-          children: [
-            Expanded(
-              child: Navigator(
-                key: _navigatorKey,
-                onGenerateRoute: _onGenerateRoute,
-              ),
-            ),
-            const MiniPlayer(),
-          ],
-        ),
-        bottomNavigationBar: GlassContainer(
-          blurSigma: 22,
-          border: Border(
-            top: BorderSide(color: AppSurfaces.glassBorder(scheme)),
-          ),
-          child: ValueListenableBuilder<int>(
-            valueListenable: _index,
-            builder: (context, index, _) => NavigationBar(
-              selectedIndex: index,
-              onDestinationSelected: _onDestinationSelected,
-              backgroundColor: Colors.transparent,
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.home_outlined),
-                  selectedIcon: Icon(Icons.home_rounded),
-                  label: '首页',
+    final services = context.read<AppServices>();
+    // 首页全屏搜索预选框展开时，隐藏底部导航与迷你播放器，让预选框铺满整屏。
+    return ValueListenableBuilder<bool>(
+      valueListenable: services.homeSearchMode,
+      builder: (context, searchMode, _) {
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            // 全屏搜索预选框优先关闭，不退出页面/App。
+            if (searchMode) {
+              services.homeSearchMode.value = false;
+              return;
+            }
+            final navigator = _navigatorKey.currentState;
+            if (navigator != null && navigator.canPop()) {
+              navigator.maybePop();
+              return;
+            }
+            if (_index.value != 0) {
+              _index.value = 0;
+              return;
+            }
+            SystemNavigator.pop();
+          },
+          child: Scaffold(
+            body: Column(
+              children: [
+                Expanded(
+                  child: Navigator(
+                    key: _navigatorKey,
+                    onGenerateRoute: _onGenerateRoute,
+                  ),
                 ),
-                NavigationDestination(
-                  icon: Icon(Icons.video_library_outlined),
-                  selectedIcon: Icon(Icons.video_library_rounded),
-                  label: '资料库',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline_rounded),
-                  selectedIcon: Icon(Icons.person_rounded),
-                  label: '档案',
-                ),
+                if (!searchMode) const MiniPlayer(),
               ],
             ),
+            bottomNavigationBar: searchMode
+                ? null
+                : GlassContainer(
+                    blurSigma: 22,
+                    border: Border(
+                      top: BorderSide(color: AppSurfaces.glassBorder(scheme)),
+                    ),
+                    child: ValueListenableBuilder<int>(
+                      valueListenable: _index,
+                      builder: (context, index, _) => NavigationBar(
+                        selectedIndex: index,
+                        onDestinationSelected: _onDestinationSelected,
+                        backgroundColor: Colors.transparent,
+                        destinations: const [
+                          NavigationDestination(
+                            icon: Icon(Icons.home_outlined),
+                            selectedIcon: Icon(Icons.home_rounded),
+                            label: '首页',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.video_library_outlined),
+                            selectedIcon: Icon(Icons.video_library_rounded),
+                            label: '资料库',
+                          ),
+                          NavigationDestination(
+                            icon: Icon(Icons.person_outline_rounded),
+                            selectedIcon: Icon(Icons.person_rounded),
+                            label: '档案',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

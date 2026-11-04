@@ -43,7 +43,21 @@ class AuthState extends ChangeNotifier {
   KikoeruApi get api => _api;
 
   /// 启动时恢复会话；没有会话且允许游客时自动游客登录。
-  Future<void> initialize() async {
+  ///
+  /// 该方法是**网络流程**：校验 token / 静默重登 / 游客登录。启动时应先
+  /// [restoreLocal] 渲染首帧，再在首帧之后调用本方法，避免弱网白屏。
+  Future<void> initialize() {
+    return _initialization ??= _initialize();
+  }
+
+  Future<void>? _initialization;
+
+  /// 仅从本地安全存储恢复会话（不发起网络请求，毫秒级）。
+  ///
+  /// - 有未过期 token：直接进入 authenticated / guest，随后由 [initialize]
+  ///   在后台校验；
+  /// - 无 token：状态置为 unauthenticated，由 UI 提供匿名浏览或登录入口。
+  Future<void> restoreLocal() async {
     _serverUrl = KikoeruApi.normalizeBaseUrl(_settings.serverUrl);
     _api.configure(baseUrl: _serverUrl);
     final stored = await SecureStore.instance.read(StorageKeys.secureToken);
@@ -51,21 +65,62 @@ class AuthState extends ChangeNotifier {
     if (session != null && !session.isExpired) {
       _session = session;
       _api.setToken(session.token);
-      final validated = await _validateSession(session);
-      if (validated) {
-        _status = session.user.isGuest ? AuthStatus.guest : AuthStatus.authenticated;
+      _status =
+          session.user.isGuest ? AuthStatus.guest : AuthStatus.authenticated;
+    } else {
+      _session = null;
+      _api.setToken(null);
+      _status = AuthStatus.unauthenticated;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _initialize() async {
+    try {
+      if (_status == AuthStatus.initializing) {
+        await restoreLocal();
+      }
+      final session = _session;
+      if (session != null && !session.isExpired) {
+        final validated = await _validateSessionWithTimeout(session);
+        if (validated) {
+          _status = session.user.isGuest
+              ? AuthStatus.guest
+              : AuthStatus.authenticated;
+          notifyListeners();
+          return;
+        }
+      }
+      // token 失效：尝试用保存的凭据静默登录
+      final relogged = await _silentRelogin();
+      if (relogged) return;
+      if (_settings.autoGuestLogin) {
+        await continueAsGuest(showError: false);
+      } else {
+        _status = AuthStatus.unauthenticated;
         notifyListeners();
-        return;
+      }
+    } catch (error) {
+      debugPrint('[auth] 初始化失败，降级为未登录: $error');
+      if (!isAuthenticated) {
+        _status = AuthStatus.unauthenticated;
+        notifyListeners();
       }
     }
-    // token 失效：尝试用保存的凭据静默登录
-    final relogged = await _silentRelogin();
-    if (relogged) return;
-    if (_settings.autoGuestLogin) {
-      await continueAsGuest(showError: false);
-    } else {
-      _status = AuthStatus.unauthenticated;
-      notifyListeners();
+  }
+
+  /// 校验 token；网络不可用或超时时保留本地会话（离线可用）。
+  Future<bool> _validateSessionWithTimeout(AuthSession session) async {
+    try {
+      return await _validateSession(session).timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          debugPrint('[auth] token 校验超时，保留本地会话');
+          return true;
+        },
+      );
+    } on TimeoutException {
+      return true;
     }
   }
 

@@ -29,8 +29,10 @@ class WorkCoverThumb extends StatelessWidget {
     final blur = work.nsfw && services.settings.blurNsfwCovers;
     final placeholderColor = theme.colorScheme.surfaceContainerHighest;
 
+    final coverUrl = services.api.coverUrl(work);
     Widget image = CachedNetworkImage(
-      imageUrl: services.api.coverUrl(work),
+      imageUrl: coverUrl,
+      httpHeaders: services.api.authHeadersFor(coverUrl),
       fit: BoxFit.cover,
       width: width,
       height: height,

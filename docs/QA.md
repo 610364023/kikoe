@@ -2,19 +2,120 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-02（第六轮功能回归）
+> 负责人：qa-verifier · 最后更新：2026-11-04（第二十三轮：歌词预览拆分 / 封面语义）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | --- | --- |
+| 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.10+10`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（562 / 562） |
-| 测试文件 | 44 个（单元 / 服务 / 翻译 25 + widget 测试 19） |
+| `flutter test` | ✅ 全部通过（596 / 596，含装配/启动/播放/下载/ASR 回归） |
+| 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入 |
+| 测试文件 | 45 个测试文件 + 11 个 helper（新增 `db_test.dart`、`version_consistency_test.dart`） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ Release APK `build/app/outputs/flutter-apk/app-release.apk`（**67,770,085 bytes / 64.63 MB**，2026-11-04 14:10 构建；见 §4）；已同步本地 `dist/`（gitignored） |
+| 构建产物 | ✅ Release APK 已归档到本地 `dist/kikoe-0.1.0-alpha.10+10.apk`（64.27 MB，SHA256 `E3ED90FE…D417DA`）；保留 alpha.1–alpha.9 用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
+
+### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
+
+本轮不新增用户功能，目标是让后续迭代有可靠地基。
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 存储 | JSON 文件 → SQLite schema v1：`documents` + `favorites/history/playlists/markers/search_history`；启动时打开数据库 | `db_test.dart`（建表 / 文档往返 / 关闭重开 / DAO 幂等）；ASR/资料库/标记/下载测试全绿 |
+| 启动 | `auth.initialize()` 移到首帧后；本地会话先恢复；8s 超时降级匿名 | 代码审查 + `AppServices.bootstrap` 测试 |
+| 列表 | `updateQuery` 放弃在途请求并复位 `_loading` | `work_list_controller_test` 新增并发回归 |
+| 搜索历史 | 改为 DAO 整表替换，修复「先 flush 后 write」 | `state_test` 搜索历史用例全绿 |
+| 退出 | store `dispose` 先 flush；后台时 flush 设置与下载索引 | 代码审查 |
+| 下载 | 206 校验 `Content-Range.start`；不一致清理 `.part` 重下 | `utils_test` 新增续传校验用例 |
+| 401 | 单请求最多重试一次；并发 401 共享一次刷新 | `api_test` 新增「刷新后仍 401」用例 |
+| 版本 | `0.1.0-alpha.1+1`（展示 Alpha 0.1.0），版本单一来源 | `version_consistency_test` |
+| 发布 | Release 启用 R8/shrink、ProGuard 规则、`key.properties` 签名脚手架 | Release 构建（见 §4） |
+| 文档 | `AGENTS.md`、`ARCHITECTURE`、`CONVENTIONS`、`DB_SCHEMA`、`PROJECT_MANAGEMENT`、`ROADMAP`、`CHANGELOG` | 代码评审 |
+
+### 1.2 第十五轮：下载 / ASR / 播放可靠性（2026-11-04，build 2）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 下载 | manifest 按 workId 串行「读-改-写」；临时文件 + `.bak` 原子替换；主文件缺失自动恢复；大小不一致文件不再视为已下载；重启恢复改为隔离 `.corrupt-<ts>`；失败记录清除时清理 `.part` | `downloads_engine_test` 新增并发完成、`.bak` 恢复用例 |
+| ASR | 轮询 6h 总超时、连续错误上限 5、指数退避 2s→60s；鉴权/参数错误不重试；取消按任务模型判断；文件转写遵守 `asrAutoSave` | `asr_filetrans_client_test` 新增退避/错误分类/配置默认值 |
+| 播放 | 完成判定使用事件前播放意图；模拟模式结尾重播先归零；删当前曲目历史归属修复 | 新增 `player_controller_sim_test`（连播/重播/删曲） |
+| 收藏 | 同步分页上限 1 万条；回传评分 | `collection_sync_test` 全绿 |
+| 性能 | 播放页沉浸式主题按 ColorScheme 缓存，避免每帧重建 | `player_page_test` 38 用例全绿 |
+
+### 1.3 第十六轮：token 安全与体验（2026-11-04，build 3）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 安全 | token 退出媒体 URL；封面/字幕/播放/下载/流缓存/通知栏封面统一走 `Authorization`；`authHeadersFor` 仅对同源发送 | `api_test` 新增 authHeadersFor、resolveMediaUrl 不再带 token；`services_test` 断言 header |
+| 体验 | 播放页系统返回优先收起标记/队列/歌词；`lyrics-close` 仍直接退出 | `player_page_test`「先退出歌词，再退出播放页」 |
+| 下载 | 启动清理陈旧孤立 `.part` 与过期 manifest `.tmp`，保留近期/有引用文件 | `downloads_engine_test` 新增清理用例 |
+| 性能 | 封面按显示宽度 `memCacheWidth` 解码；比例探测 `maxWidth: 512` | `work_cover_test` 全绿 |
+| 清理 | 删除未使用的 `cover_image.dart` | `flutter analyze` |
+
+### 1.4 第十七轮：统一备份与下载配额（2026-11-04，build 4）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 备份 | 新增 `BackupService`（schema v2）：收藏/歌单/历史/标记/设置统一导出；合并导入、去重、跳过 `serverUrl` 与凭据 | `backup_service_test` 4 用例；档案页弹窗测试 |
+| 下载 | 新增 `downloadLimitMb` 配额；下载前按 `downloads` 实际占用预检，超限任务失败并提示 | `downloads_engine_test` 配额用例 |
+| 清理 | 删除 `HomeFeedState`、`JsonFileStore`、`AppTheme.build`、`AppColors.of` | `flutter analyze` + 全量测试 |
+| 设置 | 下载设置新增「下载配额」下拉（0 = 不限制） | `downloads_page_test` 冒烟 |
+
+### 1.5 第十八轮：网络策略与任务恢复（2026-11-04，build 5）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 下载 | 「仅 Wi-Fi 下载」开关；`connectivity_plus` 检测 Wi-Fi/以太网，移动网络下任务停止并提示 | `downloads_engine_test` 新增移动网络用例 |
+| ASR | 失败/取消且已有 `taskId` 时，再次生成复用 `resumeFiletrans`，不重新上传 | `asr_state_test` 新增续轮询用例 |
+| 无障碍 | 封面增加图片语义标签（作品标题 + 封面） | `work_cover_test` 语义断言 |
+| 依赖 | 新增 `connectivity_plus ^6.1.4`（7.x 需要 AGP 8.9.1，当前 8.7.3 不兼容），插件注册更新 | `flutter analyze` / Release 构建 |
+
+### 1.6 第十九轮：网络恢复与播放页拆分（2026-11-04，build 6）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 下载 | Wi-Fi/以太网恢复后，仅自动重试因「仅 Wi-Fi」失败的任务 | `downloads_engine_test` 新增恢复用例 |
+| ASR | LRC/SRT 写盘后校验文件真实存在，`saved` 与路径可信 | `asr_state_test` / `asr_filetrans_client_test` |
+| 重构 | 拖动覆盖层 + 刻度尺 painter 拆至 `player_scrub_overlay.dart`；`player_page.dart` 3,129 → 2,947 行 | `player_page_test` 38 用例全绿 |
+| 版本 | `0.1.0-alpha.6+6`，展示名 Alpha 0.1.0 | `version_consistency_test` |
+
+### 1.7 第二十轮：队列拆分与发布流水线（2026-11-04，build 7）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 重构 | 队列单行提取为 `PlayerQueueItem`（`player_queue_item.dart`），保留原 key 与交互 | `player_page_test` 38 用例全绿 |
+| CI | 新增 `.github/workflows/release.yml`：版本一致性、analyze/test、可选签名、APK artifact + SHA256 | 工作流静态评审 |
+| 文档 | `PROJECT_MANAGEMENT` 补充 CI 发布步骤；明确下载清单/ASR 任务不纳入备份的理由 | 文档评审 |
+| 版本 | `0.1.0-alpha.7+7`，展示名 Alpha 0.1.0 | `version_consistency_test` |
+
+### 1.8 第二十一轮：队列列表拆分与装配测试（2026-11-04，build 8）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 重构 | 队列列表/空态/标题/清空拆至 `PlayerQueueList`；`player_page.dart` 2,861 → 2,790 行 | `player_page_test` 38 用例全绿 |
+| 测试 | 新增 `app_services_test`：真实 `AppServices.bootstrap()` 装配、默认匿名、服务器地址恢复、不触发网络 | 2 用例通过 |
+| 版本 | `0.1.0-alpha.8+8`，展示名 Alpha 0.1.0 | `version_consistency_test` |
+
+### 1.9 第二十二轮：封面 / 译名组件拆分（2026-11-04，build 9）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 重构 | 背景/封面区拆至 `player_cover_area.dart`（`PlayerBackground` / `PlayerCoverArea`） | `player_page_test` 38 用例全绿 |
+| 重构 | 译文优先标题拆至 `player_translated_text.dart`（`PlayerTranslatedText`），供后续队列组件复用 | 同上 |
+| 行数 | `player_page.dart` 2,790 → 2,560 行（累计 3,129 → 2,560，-569） | `flutter analyze` |
+| 版本 | `0.1.0-alpha.9+9`，展示名 Alpha 0.1.0 | `version_consistency_test` |
+
+### 1.10 第二十三轮：歌词预览拆分与封面语义（2026-11-04，build 10）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 重构 | 歌词预览拆至 `player_lyrics_preview.dart`（`PlayerLyricsPreview`） | `player_page_test` 39 用例全绿 |
+| 行数 | `player_page.dart` 2,559 → 2,360 行（累计 3,129 → 2,360，-769） | `flutter analyze` |
+| 无障碍 | 播放封面增加图片语义「播放封面」 | 新增语义断言 |
+| 版本 | `0.1.0-alpha.10+10`，展示名 Alpha 0.1.0 | `version_consistency_test` |
 
 ## 2. 测试矩阵
 
@@ -48,13 +149,13 @@
 | `asr_task_store_test.dart` | 5 | **新增**：ASR 任务持久化 round-trip、恢复、清理 |
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 
-### 2.2 Widget 测试（19 个文件 / 136 用例）
+### 2.2 Widget 测试（19 个文件 / 139 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
-| `app_shell_test.dart` | 3 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根 |
-| `home_page_test.dart` | 6 | 首页 AppBar 搜索框、最新/热门/推荐（推荐走 `fetchRecommendations`）、仅 masonry 卡片、`WorkMetaPills` 彩色标签、无布局切换、隐藏 NSFW、进详情、错误态 |
-| `home_search_test.dart` | 11 | **本轮重写**：聚焦展开预选面板（紧凑行/分割线/左侧清除 X/筛选与高级搜索）、**失焦不自动收起**且失焦后点历史/联想仍生效、左侧 X 清空并回首页、点面板外不收起、无历史时不出现空面板、**历史行左滑 Dismissible 删除**、联想 → 内嵌 token、DSL 提交、token × / backspace 删除、筛选/高级搜索面板 |
+| `app_shell_test.dart` | 4 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根、**首页全屏搜索隐藏底栏/迷你播放器并可由返回键恢复** |
+| `home_page_test.dart` | 6 | 首页搜索卡片、最新/热门/推荐（推荐走 `fetchRecommendations`）、仅 masonry 卡片、`WorkMetaPills` 彩色标签、无布局切换、隐藏 NSFW、进详情、错误态 |
+| `home_search_test.dart` | 13 | **本轮重写**：搜索卡片（16 圆角/白底/筛选常驻）、**全屏预选框铺满信息流**（左右到边、底部到底、与卡片 8 间距）、紧凑行/分割线/左侧清除 X/筛选与高级搜索、**失焦不自动收起**且失焦后点历史/联想仍生效、左侧 X 清空并回首页、全屏空白点击不误触、**系统返回先收起预选框**、无历史时显示全屏空态、**历史行左滑 Dismissible 删除**、联想 → 标签独立行 token、DSL 提交、**token 不再撑高输入行**、token × / backspace 删除、筛选/高级搜索面板 |
 | `player_page_test.dart` | 38 | 封面模式单屏（真实比例封面、字幕纵深预览、三行标题、图标字幕/作品详情按钮、无分享/CV/角标）、三尺寸双模式无 overflow、播放控制、进度 seek、播放模式四态图标、选择字幕面板（含生成 ASR → AsrSheet）、A-B 三态与进度标记、**沉浸式标记列表**（marker-panel）、**沉浸式播放列表**（player-queue-list / 当前播放队列 / 最近播放 / 关闭返回封面）、歌词模式（进入/跟随/点行 seek/lyrics-close 退出）、下滑退出、缓冲环、定时/收藏/错误 |
 | `marquee_text_test.dart` | 3 | **新增**：短文本静态不滚动、超宽文本创建滚动动画（手动 pump，不 settle）、文本切换重新测量 |
 | `mini_player_test.dart` | 7 | 无播放隐藏、曲目 + **作品标题跑马灯**、播放键、播放列表键、左右滑切歌、点击进播放页、**播放来源列表名优先 + 长标题不截断 + 高度自适应** |
@@ -87,13 +188,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (562 / 562)
+All tests passed!   (565 / 565)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 44（单元 / 服务 / 翻译 25（含 services 1）+ widget 测试 19） |
-| 用例总数 | **562**（`flutter test` 统计 +562） |
+| 用例总数 | **565**（`flutter test` 统计 +565） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -103,11 +204,22 @@ All tests passed!   (562 / 562)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 562 / 562 |
-| Android Release APK | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,770,085 bytes / 64.63 MB**，debug 签名；**2026-11-04 14:10:34** 构建，Gradle `assembleRelease` **59.4s**）；体积较上轮减小约 1.39 MB（移除 flutter_svg/cupertino_icons）；APK 时间晚于最新 lib 改动（13:59 最后修改 `lib/ui/work/track_list.dart`）；已同步到本地 `dist/kikoe-1.0.0-release.apk`（dist 被 `.gitignore` 排除，不随仓库分发）；解包 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key 或其前缀**，包内**无 SVG 相关 native/资源库（0 项）** |
+| 测试 | `flutter test` | ✅ 596 / 596 |
+| Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第二十轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 19:54:07** 构建，Gradle 186.0s，SHA256 `B145A5E758ADD3BB35B31531B0769B05774253975B64F36501097D8505689CAE`）；归档 `dist/kikoe-0.1.0-alpha.7+7.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第十九轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 19:43:41** 构建，Gradle 200.3s，SHA256 `7532EA6F0CC2E1030E895F8CDA7177D650329F4123376FE53D3F9BF665BDA60C`）；归档 `dist/kikoe-0.1.0-alpha.6+6.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第十八轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,374,894 bytes / 64.25 MB**，**2026-11-04 19:28:26** 构建，Gradle 224.6s，SHA256 `224C72BE270D77592F53060562FA7E6F6141EE8E49FE2960246324677C3B2AFF`）；归档 `dist/kikoe-0.1.0-alpha.5+5.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证）。注：`connectivity_plus 7.x` 依赖 androidx.core 1.18（要求 AGP ≥ 8.9.1），已固定 6.1.4 以匹配当前 AGP 8.7.3 |
+| Android Release APK（第十七轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,304,102 bytes / 64.19 MB**，**2026-11-04 19:09:06** 构建，Gradle 202.2s，SHA256 `FC0A9B0DC0B51B7B029961FE187C743E4EA09159CC3D880B0ADBA7B38F2552A5`）；归档 `dist/kikoe-0.1.0-alpha.4+4.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第十六轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,303,966 bytes / 64.19 MB**，**2026-11-04 18:51:40** 构建，Gradle 183.9s，SHA256 `8764EEC4248D5FCFFD0ED7DB56ACFD74976AF12A729CCC8799C179A468684A19`）；归档 `dist/kikoe-0.1.0-alpha.3+3.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第十五轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,254,810 bytes / 64.14 MB**，**2026-11-04 18:29:27** 构建，Gradle `assembleRelease` 194.1s，SHA256 `91CCF8207A8B3785A8C65D8D822688F295BCB89DAEA7D6C53BC59BE406B9925D`）；已归档 `dist/kikoe-0.1.0-alpha.2+2.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
+| Android Release APK（第十四轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,172,890 bytes / 64.06 MB**，**2026-11-04 17:59:33** 构建，SHA256 `A09C3CCB4B8F1917C80AB22872FDA23B9A0553A3DBB2BE7460B0A50D0A943858`）；已归档本地 `dist/kikoe-0.1.0-alpha.1+1.apk`（dist 被 `.gitignore` 排除）；**首次启用 R8 + resource shrink**，ProGuard 规则见 `android/app/proguard-rules.pro`（补充 Play Core `-dontwarn`）；因本机无 `android/key.properties`，产物仍为 debug 签名，**仅本地验证**，对外发布需按 `docs/PROJECT_MANAGEMENT.md` 配置正式签名 |
 | Android 真机运行 | Android 模拟器（1080×2400）+ ASMR One 真实网络 | ✅ **第九轮 ASR release 验收通过**：ASR 弹窗「百炼文件转写已配置 / Qwen-Audio-ASR 3.1 · 语言：日语」+「ASR 歌词已生成 · 共 54 句」+「歌词语言：日语」+「已生成简体中文译文歌词（可在播放页 选择字幕 切换）」+ 复制 SRT / 重新翻译 / 重新生成；播放页 选择字幕 =「ASR 歌词（日语）」「ASR 译文（简体中文）」「关闭歌词」，切换后分别单语言日语/中文显示、无混排、无文字阴影；档案 → ASR 任务页显示「歌词语言：日语」「已生成中文译文歌词」；设置 → ASR：模型选择弹层 4 个模型（Qwen-Audio-ASR 3.1 / 3.0 / Fun-ASR / Paraformer v2）、语言 chips 日语/中文/英语/韩语/自动（默认日语）、敏感词开关、自动保存，**无双语字幕开关**；档案页入口「进行中 0 个 · 已完成 1 个」。真实 API 生成/翻译链路由 Lead 用 debug 包端到端验证（8:36 日语 → 54 句时间戳 + 手动翻译），QA release 复用同机数据验证 UI/切换；模拟器安全存储保留已配置 Key，故 release 包未出现“未配置”禁用态 |
 | Android 真机运行（第十轮） | 模拟器 emulator-5554（1080×2400）+ debug 包（User 级 `DEEPSEEK_API_KEY` / `DASHSCOPE_API_KEY` 注入，仅本地验收） | ✅ **第十轮 release/debug E2E 通过**：① 首页搜索：聚焦预选面板与搜索框无缝衔接（同色填角、无圆角缝隙）、面板行紧凑+分割线、点历史成功提交且不因失焦消失、点面板外不收起、历史行左滑删除（右侧无 X）、面板/搜索结果时左侧图标变 X 且点击清空回首页、面板与键盘/底部迷你播放器无遮挡；② 详情固定头部：标签位于封面标题与播放全部之间，上滑后评分/标签/播放全部平滑折叠仅留返回行+封面标题，回顶展开，标题字号明显减小；③ 原始目录树：圆滑引导线、Material 文件夹图标展开/收起、副行图标+数量概览、WAV 目录行尾播放按钮（播放直接音频）、音频+字幕合并（`.vtt` 后缀、无独立字幕行）、目录内文件→图片卡片→子目录顺序、图片卡片完整比例居中不裁剪、深层目录缩进封顶、底部无「作品图片」横条；④ 专辑模式：无命名列表作品切专辑显示默认编号列表（无标题行）、有命名列表时默认列表置顶+命名卡片在下、编号更大灰色基线对齐；⑤ 冒烟：档案/设置/播放页/歌词全屏正常。截图见 §5 |
 | Android 真机运行（第十一轮） | 模拟器 emulator-5554（1080×2400）+ debug 包（User 级 Key 注入，仅本地验收） | ✅ **第十一轮 Material Icons 统一验收通过**：`lib/` 无 flutter_svg/SvgPicture/AppSvg/自定义图标字体/Image.asset 图标残留，pubspec/lock 无 flutter_svg/cupertino_icons；详情原始模式模式切换 `account_tree_rounded`/`queue_music_rounded`、文件夹 `folder_rounded`（收起）/`folder_open_rounded`（展开）、音频 `music_note_rounded`、字幕 `subtitles_rounded`、图片 `image_rounded`、文本 `description_rounded`、目录行尾 `play_circle_outline_rounded`、译文 `translate_rounded` 全部为 Material Icons 且无 tofu/缺字/溢出；首页卡片评分行 = Material `star_rounded` + 数字 + 销量（无 ★ 文本）、资料库空态心形为 Material 图标；专辑模式编号行/图片卡片/目录概览正常；冒烟：首页搜索面板、播放页/歌词、档案、设置均正常，无图标替换导致的布局溢出。云端评分星标因未登录/无云端数据显示，跳过（代码已用 Material 图标）。截图见 §5 |
+| Android 真机运行（第十二轮） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收） | ✅ **第十二轮搜索展开样式按草图验收通过**（离屏像素测量）：搜索框 **完整胶囊**（底部圆角恢复，`BorderRadius` 全圆）；预选面板左右各收窄 **37 px = 14.1 dp**（搜索框 x 32–1047 / 面板 x 69–1010；面板宽 942 px，搜索框宽 1016 px）；面板顶边与胶囊底边**贴合无缝隙**（x=540 列自胶囊到面板同色连续，搜索框底 y≈197、面板顶 y≈198）；上圆角 **10 dp**（≈26 px）/ 下圆角 **24 dp**（≈63 px）（`BorderRadius.vertical(top:10,bottom:24)`，放大截图 q12_crop_join_left/right、q12_crop_bottom 确认）；**取色一致**：搜索框与面板均为 **RGB(245,228,229)**（surfaceContainerHigh），与上一轮 q10/q11 截图同点取色完全相同，非白色卡片；交互回归通过：历史行点击→结果态、历史左滑删除（无右侧 X）、面板外点击不收起、左侧 X 清空并回首页、输入 `ASMR` 后联想面板（键盘态）+ 键盘弹出无遮挡、筛选/高级搜索面板正常打开、提交结果正常；冒烟：详情页/播放页/档案/设置正常（q12_11~14），无布局溢出。截图见 §5 |
+| Android 真机运行（第十三轮） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug/release 包（User 级 Key 注入，仅本地验收） | ✅ **第十三轮首页搜索重做 + 全屏预选框验收通过**：① 搜索卡片改为 **16dp 圆角白色高对比卡片**（细描边 + 轻阴影，替代原胶囊；筛选按钮常驻，提交按钮为 34–38dp 主色圆形、无查询时置灰）；② 聚焦后**全屏预选模式**生效：**底部导航与迷你播放器隐藏**，历史/联想列表从搜索卡片下方铺满整屏（左右到边、底部到屏幕底部，无浮层圆角/最大高度），面板顶部与卡片留 8dp 且带细分隔线；③ **系统返回键**关闭全屏预选并恢复底栏/迷你播放器（HomePage + AppShell 双层处理），左侧 X 清空并回首页；④ 已选标签从输入行移到**卡片底部独立标签行**（横向滚动、点胶囊删除），输入行保持单行、卡片高度约 95dp，不再出现旧版多行大胶囊；⑤ 历史行点击→结果态、历史左滑删除（无右侧 X）、筛选/高级搜索面板、空历史全屏空态、结果页与 token 并行显示均正常；⑥ 冒烟：信息流/详情/播放页/档案/设置正常，无布局溢出。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -115,6 +227,10 @@ All tests passed!   (562 / 562)
 > 真机截图（1080×2400 Android 模拟器）仅保存在本地 `docs/screenshots/`，**不随仓库分发**（可能含 R-18 封面，目录已加入 `.gitignore`，也不进入 git 历史）；截图可能对应上一轮界面，最终视觉以模拟器实机验收为准。第十轮 UI 验收截图（本地、gitignored，不提交）：`q10_01_search_focus.png`（面板无缝）、`q10_02_outside_tap.png`、`q10_03_history_swipe.png`（左滑删除）、`q10_04_history_select.png`（搜索态左侧 X）、`q10_05_clear_home.png`、`q10_10_detail_initial.png`（标签在标题与播放全部之间）、`q10_11_detail_collapsed.png`（上滑折叠头部）、`q10_13_image_cards.png`（图片卡片/树线）、`q10_15_album_default.png`（默认列表编号）、`q10_18/19_album_named*.png`（默认列表+命名列表）、`q10_22_folder_collapsed.png`、`q10_21_folder_play_result.png`（目录播放）、`q10_30_profile.png`/`q10_31_player.png`/`q10_32_lyrics.png`（冒烟）。
 
 第十一轮 Material Icons 验收截图（本地、gitignored，不提交）：`q11_00_home.png`（卡片 Material 星标评分行）、`q11_01_detail_original.png`/`q11_02_detail_tree.png`（模式切换/文件夹/音频/字幕/播放按钮/译文图标）、`q11_crop_mode.png`/`q11_crop_folders.png`/`q11_crop_tracks.png`/`q11_crop_translate.png`（图标放大校验）、`q11_03_image_and_text.png`（图片/文本类型图标与树线）、`q11_crop_card_rating.png`（星标+数字+销量）、`q11_04_album_mode.png`、`q11_05_library.png`（空态 Material 心形）、`q11_06_search_panel.png`、`q11_07_profile.png`、`q11_08_player.png`、`q11_09_lyrics.png`、`q11_10_settings.png`（冒烟）。
+
+第十二轮搜索展开样式验收截图（本地、gitignored，不提交）：`q12_00_home.png`、`q12_01_history_panel.png`（空查询历史态）、`q12_03_suggestions_keyboard.png`（输入联想态+键盘）、`q12_crop_join_left.png`/`q12_crop_join_right.png`（胶囊底边与面板顶角连接/上圆角）、`q12_crop_bottom.png`（下圆角）、`q12_02_typing.png`、`q12_04_suggestion_selected.png`（联想选中）、`q12_05_filter_panel.png`/`q12_06_advanced_panel.png`（筛选/高级搜索）、`q12_07_outside_tap.png`（点外不收起）、`q12_08_history_swipe.png`（左滑删历史）、`q12_09_results.png`（结果态）、`q12_10_cleared_home.png`（左侧 X 清空回首页）、`q12_11_detail.png`/`q12_12_player.png`/`q12_13_profile.png`/`q12_14_settings.png`（冒烟）。
+
+第十三轮首页搜索重做验收截图（本地、gitignored，不提交）：`q13_00_idle.png`（16dp 圆角白色搜索卡片 + 常驻筛选 + 完整提示语）、`q13_01_fullscreen_history.png`（聚焦后底栏/迷你播放器隐藏，历史铺满整屏，卡片与预选框间距 8dp + 分隔线）、`q13_02_back_home.png`（系统返回关闭预选、恢复底栏/迷你播放器与信息流）、`q13_03_results_token.png`（标签独立行 + 文本查询并行，结果页回到常规底栏布局）、`q13_04_empty.png`（无历史时的全屏空态）。联想态、左滑删除、筛选/高级搜索由 `home_search_test.dart` 覆盖。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -126,7 +242,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 登录输入框中文 IME 自动化测试限制 | widget 测试用 `enterText` 注入文本，不模拟真机中文输入法候选过程；真机可正常输入 |
 | 低 | 封面真实比例需要一次图片解码 | 首屏 4:3 占位，解码后按真实比例渲染并缓存（上限 800 条）；弱网首屏可能有轻微比例切换 |
 | 低 | 毛玻璃 AppBar 覆盖范围 | 第五轮已用于档案/设置/服务器页与底部导航；其余页面（首页/资料库/详情/播放）仍为不透明 AppBar，后续可按 `glassAppBar()` 逐步接入 |
-| 低 | 首页搜索 backspace 删标签 | 输入框聚焦时按退格删除最后一个内嵌标签为 best-effort（依赖焦点与键盘事件），点击 × 删除始终可靠 |
+| 低 | 首页搜索 backspace 删标签 | 输入框聚焦时按退格删除卡片底部标签行的最后一个标签为 best-effort（依赖焦点与键盘事件），点击胶囊删除始终可靠 |
 | 低 | 跑马灯动画不可 pumpAndSettle | 播放页顶栏与迷你播放器作品标题为循环跑马灯，自动化测试需手动 pump 帧（已按此编写，不阻塞用户） |
 | 中 | ASR 模型可用性 | `qwen3-asr-flash-filetrans` 需百炼业务空间专属域名，通用域名暂不可用（设置页不列出）；`paraformer-v2` 较旧、日语效果一般 |
 | 中 | ASR 手动翻译需翻译渠道 | 生成原文歌词后手动翻译需先在「设置 → 翻译」配置 DeepSeek Key 或 Bing 免费通道；未配置时原文歌词可用，无自动翻译/双语字幕 |
@@ -143,7 +259,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 562 / 562 全绿
+flutter test             # 565 / 565 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

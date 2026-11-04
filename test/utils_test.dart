@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/utils/format_utils.dart';
 import 'package:kikoe/core/utils/rj_utils.dart';
+import 'package:kikoe/services/download/download_utils.dart';
 
 void main() {
   group('FormatUtils.duration', () {
@@ -196,7 +197,34 @@ void main() {
       expect(ApiDefaults.pageSize, 24);
       expect(ApiDefaults.guestName, 'guest');
       expect(AppInfo.appName, 'Kikoe');
-      expect(AppInfo.version, '1.0.0');
+      expect(AppInfo.version, '0.1.0-alpha.10');
+    });
+  });
+
+  group('断点续传响应校验', () {
+    test('parseContentRange 解析起点/终点/总数', () {
+      final range = parseContentRange('bytes 100-199/2000');
+      expect(range?.start, 100);
+      expect(range?.end, 199);
+      expect(range?.total, 2000);
+      expect(range?.length, 100);
+      expect(parseContentRange('bytes */2000')?.total, 2000);
+      expect(parseContentRange('invalid'), isNull);
+      expect(parseContentRange(null), isNull);
+    });
+
+    test('isResumeRangeValid：起点必须等于已下载字节数', () {
+      expect(isResumeRangeValid(0, null), isTrue, reason: '全量下载无需校验');
+      expect(
+        isResumeRangeValid(100, parseContentRange('bytes 100-199/2000')),
+        isTrue,
+      );
+      expect(
+        isResumeRangeValid(100, parseContentRange('bytes 0-99/2000')),
+        isFalse,
+        reason: '服务端返回了不同偏移，必须重下',
+      );
+      expect(isResumeRangeValid(100, null), isFalse, reason: '缺少校验信息');
     });
   });
 }

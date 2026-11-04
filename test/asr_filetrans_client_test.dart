@@ -583,6 +583,72 @@ void main() {
         0.47,
       );
     });
+
+    test('轮询退避：指数增长并封顶 60 秒', () {
+      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 1),
+          const Duration(seconds: 2));
+      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 2),
+          const Duration(seconds: 4));
+      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 3),
+          const Duration(seconds: 8));
+      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 10),
+          const Duration(seconds: 60));
+      expect(AsrFiletransService.pollBackoff(Duration.zero, 1),
+          const Duration(seconds: 2));
+    });
+
+    test('轮询错误分类：网络/超时/5xx/限流可重试，鉴权与参数错误不重试', () {
+      expect(
+        AsrFiletransService.isRetryablePollError(
+          const AsrException('x', kind: AsrErrorKind.network),
+        ),
+        isTrue,
+      );
+      expect(
+        AsrFiletransService.isRetryablePollError(
+          const AsrException('x', kind: AsrErrorKind.timeout),
+        ),
+        isTrue,
+      );
+      expect(
+        AsrFiletransService.isRetryablePollError(
+          const AsrException('x', kind: AsrErrorKind.server),
+        ),
+        isTrue,
+      );
+      expect(
+        AsrFiletransService.isRetryablePollError(
+          const AsrException('x', kind: AsrErrorKind.rateLimited),
+        ),
+        isTrue,
+      );
+      for (final kind in [
+        AsrErrorKind.unauthorized,
+        AsrErrorKind.notFound,
+        AsrErrorKind.payloadTooLarge,
+        AsrErrorKind.badResponse,
+      ]) {
+        expect(
+          AsrFiletransService.isRetryablePollError(
+            AsrException('x', kind: kind),
+          ),
+          isFalse,
+          reason: '$kind 不应重试',
+        );
+      }
+    });
+
+    test('文件转写配置默认有轮询总超时与连续错误上限', () {
+      const config = AsrFiletransConfig(
+        baseUrl: 'https://dashscope.aliyuncs.com',
+        apiKey: 'k',
+        modelId: 'm',
+      );
+      expect(config.maxPollDuration, const Duration(hours: 6));
+      expect(config.maxConsecutivePollErrors, 5);
+      expect(config.autoSave, isTrue);
+      expect(config.isConfigured, isTrue);
+    });
   });
 
   group('请求链路（假 HttpClientAdapter，不联网）', () {

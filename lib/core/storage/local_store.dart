@@ -1,62 +1,52 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
-/// 本地 JSON 文件存储：轻量、无原生数据库依赖，桌面/移动端通用。
+import '../db/app_database.dart';
+
+/// 轻量 JSON 文档存储：以 SQLite `documents` 表保存不透明快照。
+///
+/// 该类是旧文件存储（`<support>/stores/<name>.json`）的替代实现：
+/// - 对外 API 保持不变，业务层无需感知底层是数据库；
+/// - 写入合并 300 ms，[flush] 可显式落库，[dispose] 会先 flush 再释放；
+/// - 文档按 [fileName]（scope）隔离，禁止两个 store 使用同一 scope。
+///
+/// 结构化数据（收藏 / 历史 / 歌单 / 标记 / 搜索历史）不要用本类，
+/// 请使用 `lib/core/db/` 下对应的 DAO。
 class LocalJsonStore {
   LocalJsonStore(this.fileName);
 
   final String fileName;
 
-  File? _file;
   Map<String, dynamic>? _cache;
   Timer? _writeTimer;
   Future<void>? _pendingWrite;
-  final Completer<File> _fileCompleter = Completer<File>();
+  bool _disposed = false;
 
-  Future<File> _resolveFile() async {
-    if (_file != null) return _file!;
-    final dir = await getApplicationSupportDirectory();
-    final storeDir = Directory('${dir.path}${Platform.pathSeparator}stores');
-    if (!await storeDir.exists()) {
-      await storeDir.create(recursive: true);
-    }
-    final file = File('${storeDir.path}${Platform.pathSeparator}$fileName.json');
-    _file = file;
-    if (!_fileCompleter.isCompleted) _fileCompleter.complete(file);
-    return file;
-  }
+  String get scope => fileName;
 
-  /// 读取全部数据（内存缓存，首次从磁盘加载）。
+  /// 读取全部数据（内存缓存，首次从数据库加载）。
   Future<Map<String, dynamic>> read() async {
     if (_cache != null) return _cache!;
     try {
-      final file = await _resolveFile();
-      if (await file.exists()) {
-        final raw = await file.readAsString();
-        if (raw.trim().isNotEmpty) {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map<String, dynamic>) {
-            _cache = decoded;
-            return _cache!;
-          }
-        }
-      }
-    } catch (_) {
-      // 文件损坏时降级为空数据
+      final stored = await AppDatabase.instance.readDocument(fileName);
+      _cache = stored ?? <String, dynamic>{};
+    } catch (error) {
+      debugPrint('[store:$fileName] 读取失败，按空数据处理: $error');
+      _cache = <String, dynamic>{};
     }
-    _cache = <String, dynamic>{};
     return _cache!;
   }
 
-  /// 异步写入（带 300ms 合并，避免频繁落盘）。
+  /// 异步写入（带 300ms 合并，避免频繁落库）。
   void write(Map<String, dynamic> data) {
+    if (_disposed) return;
     _cache = data;
     _writeTimer?.cancel();
     _writeTimer = Timer(const Duration(milliseconds: 300), () {
-      _flush();
+      unawaited(_flush());
     });
   }
 
@@ -78,29 +68,33 @@ class LocalJsonStore {
           await previous;
         } catch (_) {}
       }
-      final file = await _resolveFile();
-      final tmp = File('${file.path}.tmp');
-      await tmp.writeAsString(jsonEncode(data), flush: true);
-      if (await file.exists()) {
-        await file.delete();
-      }
-      await tmp.rename(file.path);
-    } catch (_) {
-      // 忽略写入失败（例如只读环境）
+      await AppDatabase.instance.writeDocument(fileName, data);
+    } catch (error) {
+      debugPrint('[store:$fileName] 写入失败: $error');
     } finally {
       completer.complete();
+      if (identical(_pendingWrite, completer.future)) {
+        _pendingWrite = null;
+      }
     }
   }
 
-  /// 清空。
+  /// 清空并删除持久化文档。
   Future<void> clear() async {
-    _cache = {};
-    await flush();
+    _cache = <String, dynamic>{};
+    _writeTimer?.cancel();
+    try {
+      await AppDatabase.instance.deleteDocument(fileName);
+    } catch (error) {
+      debugPrint('[store:$fileName] 清空失败: $error');
+    }
   }
 
+  /// 释放资源：先落库，再取消定时器。
   Future<void> dispose() async {
     _writeTimer?.cancel();
-    await _pendingWrite;
+    await flush();
+    _disposed = true;
   }
 }
 
@@ -114,6 +108,8 @@ class AppPaths {
   static Directory? _downloads;
   static Directory? _tmp;
 
+  static bool get isInitialized => _root != null;
+
   static Future<void> init() async {
     if (_root != null) return;
     final support = await getApplicationSupportDirectory();
@@ -121,7 +117,9 @@ class AppPaths {
     await root.create(recursive: true);
     _root = root;
     _lyrics = await _ensure('${root.path}${Platform.pathSeparator}lyrics');
-    _audioCache = await _ensure('${root.path}${Platform.pathSeparator}audio_cache');
+    _audioCache = await _ensure(
+      '${root.path}${Platform.pathSeparator}audio_cache',
+    );
     _downloads = await _ensure('${root.path}${Platform.pathSeparator}downloads');
     _tmp = await _ensure('${root.path}${Platform.pathSeparator}tmp');
   }

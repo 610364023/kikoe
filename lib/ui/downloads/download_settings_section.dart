@@ -15,6 +15,17 @@ import '../common/states.dart';
 class DownloadSettingsSection extends StatelessWidget {
   const DownloadSettingsSection({super.key});
 
+  static const List<int> _downloadLimitOptions = [
+    0,
+    512,
+    1024,
+    2048,
+    4096,
+    8192,
+    16384,
+    32768,
+  ];
+
   static const List<int> _cacheLimitOptions = [
     256,
     512,
@@ -44,6 +55,44 @@ class DownloadSettingsSection extends StatelessWidget {
           max: 6,
           divisions: 5,
           onChanged: (value) => settings.maxConcurrentDownloads = value.round(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.data_usage_rounded),
+          title: const Text('下载配额'),
+          subtitle: Text(
+            settings.downloadLimitMb == 0
+                ? '不限制；当前已用 ${FormatUtils.bytes(stats.downloadsBytes)}'
+                : '达到 ${settings.downloadLimitMb} MB 后停止新任务；'
+                      '当前已用 ${FormatUtils.bytes(stats.downloadsBytes)}',
+          ),
+          trailing: DropdownButtonHideUnderline(
+            child: DropdownButton<int>(
+              value: _downloadLimitOptions.contains(settings.downloadLimitMb)
+                  ? settings.downloadLimitMb
+                  : 0,
+              borderRadius: AppRadius.radiusMd,
+              items: [
+                for (final value in _downloadLimitOptions)
+                  DropdownMenuItem(
+                    value: value,
+                    child: Text(
+                      value == 0 ? '不限制' : _limitLabel(value),
+                    ),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value == null) return;
+                settings.downloadLimitMb = value;
+              },
+            ),
+          ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.wifi_rounded),
+          title: const Text('仅 Wi-Fi 下载'),
+          subtitle: const Text('移动网络下不开始新下载；连接 Wi-Fi 后重试即可继续'),
+          value: settings.wifiOnlyDownloads,
+          onChanged: (value) => settings.wifiOnlyDownloads = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.subtitles_outlined),

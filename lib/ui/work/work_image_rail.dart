@@ -128,6 +128,7 @@ class _WorkImageRailState extends State<WorkImageRail> {
               );
               Widget thumb = CachedNetworkImage(
                 imageUrl: url,
+                httpHeaders: services.api.authHeadersFor(url),
                 fit: BoxFit.cover,
                 width: 160,
                 height: 124,
@@ -220,6 +221,10 @@ class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
                   child: Center(
                     child: CachedNetworkImage(
                       imageUrl: widget.urls[index],
+                      httpHeaders: context
+                          .read<AppServices>()
+                          .api
+                          .authHeadersFor(widget.urls[index]),
                       fit: BoxFit.contain,
                       placeholder: (_, __) => const Center(
                         child: SizedBox(

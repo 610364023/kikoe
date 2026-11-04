@@ -612,14 +612,25 @@ class KikoPlaybackController extends PlaybackController
     if (_disposed || index < 0 || index >= _queue.length) return;
     final removingCurrent = index == _currentIndex;
     final wasPlaying = _playing;
+    final removedTrack = removingCurrent ? _queue[index] : null;
+    final removedPosition = _position;
     _queue.removeAt(index);
     if (_queue.isEmpty) {
       await clearQueue();
       return;
     }
     if (removingCurrent) {
+      // 队列里已经没有被删曲目，先按它真实的位置记一次历史，再切到下一首，
+      // 否则 _startTrack 会把“下一首”当成上一首记录。
+      if (removedTrack != null) {
+        _reportHistory(removedTrack, removedPosition);
+      }
       final nextIndex = index.clamp(0, _queue.length - 1);
-      await _startTrack(nextIndex, autoPlay: wasPlaying);
+      await _startTrack(
+        nextIndex,
+        autoPlay: wasPlaying,
+        reportPrevious: false,
+      );
     } else {
       if (index < _currentIndex) _currentIndex -= 1;
       _afterQueueMutation();
@@ -1107,6 +1118,7 @@ class KikoPlaybackController extends PlaybackController
     int index, {
     bool autoPlay = true,
     Duration? initialPosition,
+    bool reportPrevious = true,
   }) async {
     if (_disposed) return;
     if (index < 0 || index >= _queue.length) return;
@@ -1118,7 +1130,9 @@ class KikoPlaybackController extends PlaybackController
     }
 
     final previousTrack = current;
-    if (previousTrack != null) _reportHistory(previousTrack, _position);
+    if (reportPrevious && previousTrack != null) {
+      _reportHistory(previousTrack, _position);
+    }
 
     _currentIndex = index;
     final track = _queue[index];
@@ -1216,7 +1230,17 @@ class KikoPlaybackController extends PlaybackController
       }
       return;
     }
+    final total = duration;
+    final atEnd = total > Duration.zero && _position >= total;
+    if (atEnd) {
+      // 已播到结尾时再次播放：从头开始，避免 just_audio 立刻再次 completed。
+      _position = Duration.zero;
+    }
     if (!_audioAvailable) {
+      if (atEnd) {
+        _duration = total;
+        _bufferedPosition = Duration.zero;
+      }
       _simulatePlay();
       return;
     }
@@ -1231,10 +1255,7 @@ class KikoPlaybackController extends PlaybackController
     _playing = true;
     _hasError = false;
     _errorMessage = null;
-    final total = duration;
-    if (total > Duration.zero && _position >= total) {
-      // 已播到结尾时再次播放：从头开始，避免 just_audio 立刻再次 completed。
-      _position = Duration.zero;
+    if (atEnd) {
       try {
         await player.seek(Duration.zero);
       } catch (_) {}
@@ -1330,7 +1351,9 @@ class KikoPlaybackController extends PlaybackController
       _loading = false;
     }
     if (state.processingState == ProcessingState.completed) {
-      unawaited(_handleCompletion());
+      // 部分平台在 completed 事件里已把 playing 置为 false，这里用事件前的
+      // 播放意图决定是否继续，避免自动连播/单曲循环静默失效。
+      unawaited(_handleCompletion(continuePlaying: wasPlaying));
     }
     if (wasPlaying != _playing) {
       if (_playing) {
@@ -1455,12 +1478,11 @@ class KikoPlaybackController extends PlaybackController
   // 内部：完成 / 下一首
   // ---------------------------------------------------------------------------
 
-  Future<void> _handleCompletion() async {
+  Future<void> _handleCompletion({bool? continuePlaying}) async {
     if (_disposed || _handlingCompletion) return;
-    // completed 状态可能在暂停后重复广播，只在播放中处理一次。
-    if (!_playing) return;
     final track = current;
     if (track == null) return;
+    final shouldContinue = continuePlaying ?? (_playing || _simulated);
     _handlingCompletion = true;
     try {
       _simTicker?.cancel();
@@ -1491,8 +1513,7 @@ class KikoPlaybackController extends PlaybackController
       }
       final nextIndex = _nextIndexForAuto();
       if (nextIndex != null) {
-        final autoPlay = _playing || _simulated;
-        await _startTrack(nextIndex, autoPlay: autoPlay);
+        await _startTrack(nextIndex, autoPlay: shouldContinue);
       } else {
         await _pauseInternal(recordHistory: false);
         _notify(force: true);
@@ -1973,6 +1994,9 @@ class KikoPlaybackController extends PlaybackController
       album: track.groupPath.isEmpty ? track.workTitle : track.groupPath,
       duration: currentDuration ?? trackDuration,
       artUri: artUri,
+      artHeaders: artUri == null
+          ? null
+          : services.api.authHeadersFor(artUri.toString()),
       displaySubtitle: displaySubtitle.isEmpty ? null : displaySubtitle,
       extras: <String, dynamic>{
         'workId': track.workId,

@@ -4,7 +4,9 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   charset_converter
+  connectivity_plus
   flutter_secure_storage_windows
+  sqlite3_flutter_libs
   url_launcher_windows
 )
 

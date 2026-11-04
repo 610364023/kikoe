@@ -38,7 +38,7 @@ void main() {
 
   ValueKey<String> cardKey(int id) => ValueKey('work-card-$id');
 
-  testWidgets('首页：胶囊搜索框 / 底部三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
+  testWidgets('首页：搜索卡片 / 底部三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
     await pumpHome(tester);
     final work = TestData.work(0);
 

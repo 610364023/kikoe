@@ -1,0 +1,110 @@
+name: Release APK
+
+# 手动触发：在 Actions 页面选择版本号（必须与 pubspec.yaml / AppInfo.version 一致）。
+# 未配置签名 secrets 时产物使用 debug 签名，仅用于内部验证，不得对外分发。
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without build suffix, e.g. 0.1.0-alpha.7'
+        required: true
+        type: string
+      build_number:
+        description: 'Build number, e.g. 7'
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-release:
+    name: Build & verify release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Verify version single source
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          test "$(grep -E '^version:' pubspec.yaml | awk '{print $2}')" = "${VERSION}+${BUILD_NUMBER}" \
+            || { echo "pubspec version does not match ${VERSION}+${BUILD_NUMBER}"; exit 1; }
+          test "$(grep -E "static const String version = '" lib/core/constants.dart | sed -E "s/.*'(.*)'.*/\1/")" = "${VERSION}" \
+            || { echo "AppInfo.version does not match ${VERSION}"; exit 1; }
+          echo "Version ${VERSION}+${BUILD_NUMBER} verified"
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Unit & widget tests
+        run: flutter test --reporter expanded
+
+      - name: Configure signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; building with debug signing (internal verification only)."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+          cat > android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=${STORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          EOF
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Record artifact metadata
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ls -l "$APK"
+          sha256sum "$APK" | tee build/apk.sha256
+          {
+            echo "### Release ${{ inputs.version }}+${{ inputs.build_number }}"
+            echo '```'
+            cat build/apk.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kikoe-${{ inputs.version }}+${{ inputs.build_number }}
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/apk.sha256
+          retention-days: 14

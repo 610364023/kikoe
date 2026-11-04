@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 
 import '../../core/storage/local_store.dart';
 import '../../data/models/download.dart';
@@ -21,6 +24,29 @@ class DownloadManifestStore {
   static const String manifestFileName = 'manifest.json';
 
   final Map<int, DownloadedWork> _memory = <int, DownloadedWork>{};
+
+  /// 按 workId 串行化“读-改-写”，避免多任务并发完成时互相覆盖清单。
+  final Map<int, Future<void>> _queues = <int, Future<void>>{};
+
+  /// 在作品级互斥锁内执行操作；同一作品的写入严格串行。
+  Future<T> _serialized<T>(int workId, Future<T> Function() action) {
+    final previous = _queues[workId] ?? Future<void>.value();
+    final gate = Completer<void>();
+    _queues[workId] = gate.future;
+    return () async {
+      try {
+        await previous;
+      } catch (_) {}
+      try {
+        return await action();
+      } finally {
+        gate.complete();
+        if (identical(_queues[workId], gate.future)) {
+          _queues.remove(workId);
+        }
+      }
+    }();
+  }
 
   /// 在 [AppPaths] 未初始化（例如单元测试环境）时返回 null。
   static Directory? tryDownloadsRoot() {
@@ -63,18 +89,30 @@ class DownloadManifestStore {
       if (hit != null) return hit;
     }
     File? file;
+    var recovered = false;
     try {
       final root = tryDownloadsRoot();
       if (root == null) return null;
-      file = File(
-        '${root.path}${Platform.pathSeparator}$workId'
-        '${Platform.pathSeparator}$manifestFileName',
-      );
+      final base =
+          '${root.path}${Platform.pathSeparator}$workId'
+          '${Platform.pathSeparator}$manifestFileName';
+      file = File(base);
+      if (!await file.exists()) {
+        // 崩溃恢复：先看备份，再看未完成重命名的临时文件。
+        final backup = File('$base.bak');
+        final tmp = File('$base.tmp');
+        if (await backup.exists()) {
+          file = backup;
+          recovered = true;
+        } else if (await tmp.exists()) {
+          file = tmp;
+          recovered = true;
+        } else {
+          _memory.remove(workId);
+          return null;
+        }
+      }
     } catch (_) {
-      return null;
-    }
-    if (!await file.exists()) {
-      _memory.remove(workId);
       return null;
     }
     DownloadedWork? work;
@@ -84,11 +122,16 @@ class DownloadManifestStore {
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return null;
       work = DownloadedWork.fromJson(Map<String, dynamic>.from(decoded));
-    } catch (_) {
+    } catch (error) {
+      debugPrint('[manifest] 解析失败 work=$workId: $error');
       return null;
     }
     final validated = await _validate(work);
     _memory[workId] = validated;
+    if (recovered) {
+      // 把恢复出来的内容写回正式文件，避免每次启动都走恢复分支。
+      await write(validated);
+    }
     return validated;
   }
 
@@ -107,7 +150,18 @@ class DownloadManifestStore {
       try {
         final file = File(track.localPath);
         exists = await file.exists();
-        if (exists && size <= 0) size = await file.length();
+        if (exists) {
+          final actual = await file.length();
+          if (size > 0 && actual != size) {
+            // 文件被截断/替换：不纳入“已下载”，避免离线播放损坏文件。
+            debugPrint(
+              '[manifest] 跳过大小不一致的文件 ${track.localPath} '
+              '($actual != $size)',
+            );
+            continue;
+          }
+          size = actual;
+        }
       } catch (_) {
         exists = false;
       }
@@ -144,24 +198,70 @@ class DownloadManifestStore {
     );
   }
 
-  /// 写入清单（先写临时文件再原子替换）。
+  /// 写入清单（临时文件 + 备份替换，崩溃后可恢复）。
   Future<void> write(DownloadedWork work) async {
     _memory[work.work.id] = work;
     try {
       final file = await manifestFile(work.work.id);
       final tmp = File('${file.path}.tmp');
+      final backup = File('${file.path}.bak');
       await tmp.writeAsString(jsonEncode(work.toJson()), flush: true);
-      if (await file.exists()) {
-        await file.delete();
+      try {
+        if (await backup.exists()) await backup.delete();
+        if (await file.exists()) await file.rename(backup.path);
+      } catch (error) {
+        debugPrint('[manifest] 备份旧清单失败: $error');
       }
-      await tmp.rename(file.path);
-    } catch (_) {
-      // 磁盘不可写时静默降级（内存缓存仍可用）
+      try {
+        await tmp.rename(file.path);
+        try {
+          if (await backup.exists()) await backup.delete();
+        } catch (_) {}
+      } catch (error) {
+        // 替换失败时回滚备份，避免清单整体丢失。
+        try {
+          if (await backup.exists()) await backup.rename(file.path);
+        } catch (_) {}
+        rethrow;
+      }
+    } catch (error) {
+      // 磁盘不可写时静默降级（内存缓存仍可用）。
+      debugPrint('[manifest] 写入失败 work=${work.work.id}: $error');
     }
   }
 
-  /// 删除作品下载目录与缓存。
-  Future<void> deleteWork(int workId) async {
+  /// 串行化的“读-改-写”：并发完成同一作品的多个曲目时不会互相覆盖。
+  Future<DownloadedWork> update(
+    int workId,
+    Future<DownloadedWork> Function(DownloadedWork? current) mutate,
+  ) {
+    return _serialized(workId, () async {
+      final current = await read(workId, refresh: true);
+      final next = await mutate(current);
+      await write(next);
+      return next;
+    });
+  }
+
+  /// 串行化的“读-改-写”，mutate 返回 null 表示删除该作品清单。
+  Future<DownloadedWork?> updateOrDelete(
+    int workId,
+    Future<DownloadedWork?> Function(DownloadedWork? current) mutate,
+  ) {
+    return _serialized(workId, () async {
+      final current = await read(workId, refresh: true);
+      final next = await mutate(current);
+      if (next == null) {
+        await _deleteWorkFiles(workId);
+        return null;
+      }
+      await write(next);
+      return next;
+    });
+  }
+
+  /// 删除作品下载目录与缓存（不处理队列，调用方负责串行化）。
+  Future<void> _deleteWorkFiles(int workId) async {
     _memory.remove(workId);
     final root = tryDownloadsRoot();
     if (root == null) return;
@@ -170,7 +270,15 @@ class DownloadManifestStore {
       if (await dir.exists()) {
         await dir.delete(recursive: true);
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('[manifest] 删除目录失败 work=$workId: $error');
+    }
+  }
+
+  /// 删除作品下载目录与缓存。
+  Future<void> deleteWork(int workId) async {
+    await _serialized(workId, () => _deleteWorkFiles(workId));
+    _queues.remove(workId);
   }
 
   /// 扫描全部作品清单（启动恢复用），按下载时间倒序。

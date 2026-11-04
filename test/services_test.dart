@@ -121,7 +121,7 @@ void main() {
       final low = await resolver.resolve(_track());
       expect(low.url, contains('/api/media/stream/1/3'));
       expect(low.headers['Authorization'], 'Bearer tok');
-      expect(low.url, contains('token=tok'));
+      expect(low.url, isNot(contains('token=')), reason: 'token 不再进 URL');
 
       settings.preferLowQuality = false;
       final lossless = await resolver.resolve(_track());

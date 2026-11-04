@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../data/api/kikoeru_api.dart';
 import '../services/markers/marker_store.dart';
 import '../services/playback/persistent_playlist_store.dart';
@@ -40,6 +42,10 @@ class AppServices {
   /// 专门播放列表存储（命名的文件顺序表，可跨作品/单作品）。
   final DedicatedPlaylistStore dedicatedPlaylists;
 
+  /// 首页全屏搜索预选框是否展开：展开时 AppShell 隐藏底栏与迷你播放器，
+  /// 让预选框真正铺满整屏（键盘弹出时随可视区域收缩）。
+  final ValueNotifier<bool> homeSearchMode = ValueNotifier<bool>(false);
+
   static Future<AppServices> bootstrap() async {
     final settings = await AppSettings.load();
     final api = KikoeruApi(baseUrl: settings.serverUrl);
@@ -53,7 +59,8 @@ class AppServices {
     await persistentPlaylist.initialize();
     final dedicatedPlaylists = DedicatedPlaylistStore();
     await dedicatedPlaylists.initialize();
-    await auth.initialize();
+    // 只读本地会话，不发起网络请求；网络校验由 main() 在首帧后异步执行。
+    await auth.restoreLocal();
     return AppServices(
       settings: settings,
       auth: auth,

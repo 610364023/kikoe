@@ -338,28 +338,39 @@ void main() {
     });
   });
 
-  group('HomeFeedState', () {
-    test('创建 4 个列表并以不同排序初始化', () async {
-      final api = FakeKikoeruApi();
-      final feed = HomeFeedState(api: api, hideNsfw: true, pageSize: 3);
-      expect(feed.all.length, 4);
-      await feed.initialize();
-      await Future<void>.delayed(Duration.zero);
-      expect(feed.all.every((c) => c.initialized), isTrue);
-      expect(api.workCalls.length, 4);
-      expect(api.workCalls.map((c) => c.order), [
-        WorkOrder.release,
-        WorkOrder.dlCount,
-        WorkOrder.rate,
-        WorkOrder.release,
-      ]);
-      expect(api.workCalls.every((c) => c.pageSize == 3), isTrue);
-      expect(api.workCalls.last.subtitleOnly, isTrue);
-      expect(feed.latest.query.hideNsfw, isTrue);
-      expect(feed.subtitled.query.subtitleOnly, isTrue);
-      await feed.refreshAll();
-      expect(api.workCalls.length, 8);
-      feed.dispose();
+  group('并发与竞态', () {    test('加载中切换查询不会永久停在 loading', () async {
+      final gate = Completer<void>();
+      final api = _ListApi()
+        ..gate = gate
+        ..handler = (page) => _page(
+              [_work(page)],
+              currentPage: page,
+              pageSize: 1,
+              totalCount: 10,
+            );
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 1),
+      );
+      final first = controller.loadInitial();
+      expect(controller.isLoading, isTrue);
+
+      // 首个请求尚未返回时切换筛选条件。
+      final second = controller.updateQuery(
+        const WorkQuery(order: WorkOrder.dlCount, pageSize: 1),
+      );
+      expect(controller.isLoading, isTrue, reason: '新查询应立即进入加载');
+
+      api.gate = null;
+      gate.complete();
+      await first;
+      await second;
+
+      expect(controller.isLoading, isFalse);
+      expect(controller.initialized, isTrue);
+      expect(controller.works, isNotEmpty);
+      controller.dispose();
+      api.dispose();
     });
   });
 }

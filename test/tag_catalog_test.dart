@@ -1,8 +1,5 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kikoe/core/storage/local_store.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/data/api/api_exception.dart';
 import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
@@ -100,19 +97,15 @@ void main() {
     });
 
     test('缓存超过 7 天会重新拉取', () async {
-      // 先落一份“过期”缓存。
-      final file = File(
-          '${AppPaths.root.path}${Platform.pathSeparator}stores'
-          '${Platform.pathSeparator}tag_catalog.json');
-      await file.create(recursive: true);
-      await file.writeAsString(jsonEncode({
+      // 先落一份“过期”缓存（SQLite documents 表）。
+      await AppDatabase.instance.writeDocument('tag_catalog', {
         'savedAt': DateTime.now()
             .subtract(const Duration(days: 8))
             .toIso8601String(),
         'items': [
           {'n': '旧标签', 't': 'tag', 'c': 1},
         ],
-      }));
+      });
 
       await loadCatalog(catalog);
       expect(api.fetchTagsRawCalls, 1, reason: '过期缓存应重新拉取');

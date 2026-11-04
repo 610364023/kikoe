@@ -2,8 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../core/constants.dart';
-import '../core/storage/local_store.dart';
+import '../core/db/app_database.dart';
+import '../core/db/daos/collection_dao.dart';
+import '../core/db/daos/search_history_dao.dart';
 import '../core/utils/rj_utils.dart';
 import '../data/api/api_exception.dart';
 import '../data/api/kikoeru_api.dart';
@@ -18,13 +19,12 @@ class SearchState extends ChangeNotifier {
   SearchState({required KikoeruApi api, required int historyLimit})
       : _api = api,
         _historyLimit = historyLimit {
-    _store = LocalJsonStore(StorageKeys.searchHistory);
     _loadHistory();
   }
 
   final KikoeruApi _api;
   final int _historyLimit;
-  late final LocalJsonStore _store;
+  final SearchHistoryDao _historyDao = SearchHistoryDao();
 
   WorkListController? _controller;
   WorkQuery _query = const WorkQuery();
@@ -61,24 +61,32 @@ class SearchState extends ChangeNotifier {
   /// 我的历史记录。
   Future<void> _loadHistory() async {
     try {
-      final data = await _store.read();
-      final list = data['items'];
-      if (list is List) {
-        _history = list
-            .whereType<Map>()
-            .map((e) => SearchHistoryEntry.fromJson(Map<String, dynamic>.from(e)))
-            .toList();
+      final stored = await _historyDao.loadAll(limit: _historyLimit);
+      // 与加载期间新产生的记录合并：内存优先，数据库补充未出现的关键词。
+      final merged = <SearchHistoryEntry>[..._history];
+      for (final entry in stored) {
+        if (!merged.any((e) => e.keyword == entry.keyword)) {
+          merged.add(entry);
+        }
       }
-    } catch (_) {}
+      merged.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (merged.length > _historyLimit) {
+        merged.removeRange(_historyLimit, merged.length);
+      }
+      _history = merged;
+    } catch (error) {
+      debugPrint('[search] 搜索历史读取失败: $error');
+    }
     _historyLoading = false;
     notifyListeners();
   }
 
   Future<void> _persistHistory() async {
-    await _store.flush();
-    _store.write({
-      'items': _history.map((e) => e.toJson()).toList(),
-    });
+    try {
+      await _historyDao.replaceAll(_history);
+    } catch (error) {
+      debugPrint('[search] 搜索历史写入失败: $error');
+    }
   }
 
   Future<void> submit(String keyword) async {
@@ -189,21 +197,23 @@ class SearchState extends ChangeNotifier {
   @override
   void dispose() {
     _controller?.dispose();
-    _store.dispose();
     super.dispose();
   }
 }
 
 /// 本地收藏 / 歌单 / 播放历史。
+///
+/// 内存列表作为读缓存，所有写操作同步更新内存并异步落库（SQLite）。
+/// 落库失败不会回滚内存，但会打印日志；云端同步以内存为准整体收敛。
 class CollectionState extends ChangeNotifier {
-  CollectionState({KikoeruApi? api, AuthState? auth})
+  CollectionState({KikoeruApi? api, AuthState? auth, CollectionDao? dao})
       : _api = api,
-        _auth = auth {
-    _store = LocalJsonStore(StorageKeys.collection);
-    _load();
+        _auth = auth,
+        _dao = dao ?? CollectionDao() {
+    _loadFuture = _load();
   }
 
-  late final LocalJsonStore _store;
+  final CollectionDao _dao;
   final KikoeruApi? _api;
   final AuthState? _auth;
 
@@ -211,6 +221,7 @@ class CollectionState extends ChangeNotifier {
   final List<LocalPlaylist> _playlists = [];
   final List<HistoryEntry> _history = [];
   bool _loaded = false;
+  late final Future<void> _loadFuture;
 
   bool _syncingFavorites = false;
   DateTime? _lastFavoritesSyncedAt;
@@ -239,38 +250,131 @@ class CollectionState extends ChangeNotifier {
   bool get hasHistory => _history.isNotEmpty;
 
   Future<void> _load() async {
+    List<FavoriteEntry> favorites = const [];
+    List<LocalPlaylist> playlists = const [];
+    List<HistoryEntry> history = const [];
+    DateTime? syncedAt;
     try {
-      final data = await _store.read();
-      final favorites = data['favorites'];
-      if (favorites is List) {
-        _favorites.addAll(favorites.whereType<Map>().map(
-            (e) => FavoriteEntry.fromJson(Map<String, dynamic>.from(e))));
+      favorites = await _dao.loadFavorites();
+      playlists = await _dao.loadPlaylists();
+      history = await _dao.loadHistory();
+      final meta = await AppDatabase.instance.readDocument('collection_meta');
+      syncedAt = DateTime.tryParse('${meta?['favoritesSyncedAt'] ?? ''}');
+    } catch (error) {
+      debugPrint('[collection] 读取本地数据失败: $error');
+    }
+    if (_disposed) return;
+    // 加载完成前可能已有本地写入，按主键去重，避免出现重复条目。
+    for (final entry in favorites) {
+      if (!_favorites.any((e) => e.work.id == entry.work.id)) {
+        _favorites.add(entry);
       }
-      final playlists = data['playlists'];
-      if (playlists is List) {
-        _playlists.addAll(playlists.whereType<Map>().map(
-            (e) => LocalPlaylist.fromJson(Map<String, dynamic>.from(e))));
+    }
+    for (final playlist in playlists) {
+      if (!_playlists.any((e) => e.id == playlist.id)) {
+        _playlists.add(playlist);
       }
-      final history = data['history'];
-      if (history is List) {
-        _history.addAll(history.whereType<Map>().map(
-            (e) => HistoryEntry.fromJson(Map<String, dynamic>.from(e))));
+    }
+    for (final entry in history) {
+      if (!_history.any((e) => e.work.id == entry.work.id)) {
+        _history.add(entry);
       }
-      _lastFavoritesSyncedAt =
-          DateTime.tryParse('${data['favoritesSyncedAt'] ?? ''}');
-    } catch (_) {}
+    }
+    _favorites.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    _playlists.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    _history.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    _lastFavoritesSyncedAt ??= syncedAt;
     _loaded = true;
     notifyListeners();
   }
 
-  void _save() {
-    _store.write({
-      'favorites': _favorites.map((e) => e.toJson()).toList(),
-      'playlists': _playlists.map((e) => e.toJson()).toList(),
-      'history': _history.map((e) => e.toJson()).toList(),
-      if (_lastFavoritesSyncedAt != null)
-        'favoritesSyncedAt': _lastFavoritesSyncedAt!.toIso8601String(),
-    });
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  Future<void> _ensureLoaded() => _loadFuture;
+
+  /// 等待本地数据加载完成（备份导入等场景使用）。
+  Future<void> ensureLoaded() => _loadFuture;
+
+  /// 从备份合并收藏 / 歌单 / 历史：只新增缺失项，不触发云端推送。
+  Future<({int favorites, int playlists, int history})> importBackup({
+    required List<FavoriteEntry> favorites,
+    required List<LocalPlaylist> playlists,
+    required List<HistoryEntry> history,
+  }) async {
+    await _ensureLoaded();
+    var addedFavorites = 0;
+    var addedPlaylists = 0;
+    var addedHistory = 0;
+    for (final entry in favorites) {
+      if (entry.work.id <= 0) continue;
+      if (_favorites.any((item) => item.work.id == entry.work.id)) continue;
+      _favorites.add(entry);
+      await _dao.upsertFavorite(entry);
+      addedFavorites += 1;
+    }
+    for (final playlist in playlists) {
+      if (playlist.id.isEmpty) continue;
+      final index = _playlists.indexWhere((item) => item.id == playlist.id);
+      if (index < 0) {
+        _playlists.add(playlist);
+        await _dao.savePlaylist(playlist);
+        addedPlaylists += 1;
+      } else {
+        final existing = _playlists[index];
+        final missing = playlist.works
+            .where(
+              (work) => !existing.works.any((item) => item.id == work.id),
+            )
+            .toList();
+        if (missing.isEmpty) continue;
+        final merged = existing.copyWith(
+          works: [...existing.works, ...missing],
+          updatedAt: DateTime.now(),
+        );
+        _playlists[index] = merged;
+        await _dao.savePlaylist(merged);
+        addedPlaylists += 1;
+      }
+    }
+    for (final entry in history) {
+      if (entry.work.id <= 0) continue;
+      if (_history.any((item) => item.work.id == entry.work.id)) continue;
+      _history.add(entry);
+      await _dao.upsertHistory(entry);
+      addedHistory += 1;
+    }
+    _favorites.sort((a, b) => b.addedAt.compareTo(a.addedAt));
+    _playlists.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    _history.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    if (_history.length > 60) {
+      _history.removeRange(60, _history.length);
+    }
+    notifyListeners();
+    return (
+      favorites: addedFavorites,
+      playlists: addedPlaylists,
+      history: addedHistory,
+    );
+  }
+
+  Future<void> _persist(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (error) {
+      debugPrint('[collection] 落库失败: $error');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -284,7 +388,7 @@ class CollectionState extends ChangeNotifier {
     final index = _favorites.indexWhere((e) => e.work.id == work.id);
     if (index >= 0) {
       _favorites.removeAt(index);
-      _save();
+      unawaited(_persist(() => _dao.deleteFavorite(work.id)));
       notifyListeners();
       _deleteFavoriteFromCloud(work.id);
       return false;
@@ -293,7 +397,7 @@ class CollectionState extends ChangeNotifier {
       0,
       FavoriteEntry(work: work, addedAt: DateTime.now()),
     );
-    _save();
+    unawaited(_persist(() => _dao.upsertFavorite(_favorites.first)));
     notifyListeners();
     _pushFavoriteToCloud(work);
     return true;
@@ -301,7 +405,7 @@ class CollectionState extends ChangeNotifier {
 
   Future<void> removeFavorite(int workId) async {
     _favorites.removeWhere((e) => e.work.id == workId);
-    _save();
+    unawaited(_persist(() => _dao.deleteFavorite(workId)));
     notifyListeners();
     _deleteFavoriteFromCloud(workId);
   }
@@ -320,7 +424,7 @@ class CollectionState extends ChangeNotifier {
             cloudSynced: true,
             cloudUpdatedAt: DateTime.now(),
           );
-          _save();
+          unawaited(_persist(() => _dao.upsertFavorite(_favorites[index])));
           notifyListeners();
         }
       } catch (_) {}
@@ -361,10 +465,12 @@ class CollectionState extends ChangeNotifier {
     _favoritesSyncError = null;
     notifyListeners();
     try {
+      await _ensureLoaded();
       final remote = <int, RemoteReview>{};
       var page = 1;
       var hasMore = true;
-      while (hasMore && page <= 20) {
+      // 安全上限：10k 条（50/页 × 200）。闭门阶段足够，避免服务端分页异常时死循环。
+      while (hasMore && page <= 200) {
         final result = await api.fetchMyReviews(page: page, pageSize: 50);
         for (final review in result.reviews) {
           if (review.work.id > 0) remote[review.work.id] = review;
@@ -407,6 +513,7 @@ class CollectionState extends ChangeNotifier {
         try {
           await api.putReview(
             workId: entry.work.id,
+            rating: entry.cloudRating,
             progress: entry.cloudProgress ?? 'marked',
           );
           final index =
@@ -423,7 +530,10 @@ class CollectionState extends ChangeNotifier {
         }
       }
       _lastFavoritesSyncedAt = now;
-      _save();
+      await _dao.replaceFavorites(List<FavoriteEntry>.of(_favorites));
+      await AppDatabase.instance.writeDocument('collection_meta', {
+        'favoritesSyncedAt': now.toIso8601String(),
+      });
       notifyListeners();
     } on ApiException catch (error) {
       _favoritesSyncError = error.friendlyMessage;
@@ -449,7 +559,7 @@ class CollectionState extends ChangeNotifier {
       updatedAt: now,
     );
     _playlists.insert(0, playlist);
-    _save();
+    unawaited(_persist(() => _dao.savePlaylist(playlist)));
     notifyListeners();
     return playlist;
   }
@@ -459,13 +569,13 @@ class CollectionState extends ChangeNotifier {
     if (index < 0) return;
     _playlists[index] = _playlists[index]
         .copyWith(name: name, updatedAt: DateTime.now());
-    _save();
+    unawaited(_persist(() => _dao.savePlaylist(_playlists[index])));
     notifyListeners();
   }
 
   Future<void> deletePlaylist(String id) async {
     _playlists.removeWhere((e) => e.id == id);
-    _save();
+    unawaited(_persist(() => _dao.deletePlaylist(id)));
     notifyListeners();
   }
 
@@ -486,7 +596,7 @@ class CollectionState extends ChangeNotifier {
       works: [work, ...playlist.works],
       updatedAt: DateTime.now(),
     );
-    _save();
+    unawaited(_persist(() => _dao.savePlaylist(_playlists[index])));
     notifyListeners();
   }
 
@@ -498,7 +608,7 @@ class CollectionState extends ChangeNotifier {
       works: playlist.works.where((w) => w.id != workId).toList(),
       updatedAt: DateTime.now(),
     );
-    _save();
+    unawaited(_persist(() => _dao.savePlaylist(_playlists[index])));
     notifyListeners();
   }
 
@@ -519,26 +629,20 @@ class CollectionState extends ChangeNotifier {
     if (_history.length > 60) {
       _history.removeRange(60, _history.length);
     }
-    _save();
+    unawaited(_persist(() => _dao.upsertHistory(entry)));
     notifyListeners();
   }
 
   Future<void> removeHistory(int workId) async {
     _history.removeWhere((e) => e.work.id == workId);
-    _save();
+    unawaited(_persist(() => _dao.deleteHistory(workId)));
     notifyListeners();
   }
 
   Future<void> clearHistory() async {
     _history.clear();
-    _save();
+    unawaited(_persist(_dao.clearHistory));
     notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _store.dispose();
-    super.dispose();
   }
 }
 

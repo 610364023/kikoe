@@ -1,0 +1,68 @@
+# 编码规范（Kikoe）
+
+> 与 [AGENTS.md](../AGENTS.md) 的硬性规则配合使用；冲突时以 AGENTS.md 为准。
+
+## 1. Dart / 文件
+
+- 格式：提交前 `dart format lib test`（行宽 80，默认）。
+- 命名：文件 `snake_case.dart`；类 `UpperCamelCase`；变量/方法 `lowerCamelCase`；
+  常量 `lowerCamelCase`（Dart 风格）；私有成员前缀 `_`。
+- 一个文件一个主要公开类型；辅助类可同文件但需 `_` 私有。
+- import 顺序：`dart:` → `package:flutter` → 第三方 → 项目内相对路径；相对导入按层
+  （`../../data/...`），禁止 `..` 越出 `lib/`（历史遗留的 `../data` 写法不再扩散）。
+- 禁止 `print`；调试输出用 `debugPrint('[模块] ...')`，且不得包含 token/Key/URL 查询串。
+
+## 2. 状态与异步
+
+- 状态类继承 `ChangeNotifier`，字段私有 + 只读 getter（`List.unmodifiable`）。
+- 页面订阅：高频/局部状态用 `Selector` / `ValueListenableBuilder`；
+  整页低频状态才用 `context.watch`。禁止在 `build` 里做 I/O。
+- 异步后使用 `context` 前必须判断 `mounted`；跨 `await` 的回调同理。
+- 长任务（下载/ASR/翻译）必须支持取消或至少可离开页面；不得阻塞首帧。
+- 写操作遵循「内存先行 + 异步落库」；失败打日志并保留内存状态，下一次写入重试。
+- **禁止**在 `testWidgets` 内 `await` 真实数据库/网络 I/O；使用 `tester.runAsync`
+  或注入 fake。
+
+## 3. 错误处理
+
+- 网络错误统一 `ApiException`；UI 展示 `friendlyMessage`，日志记录原始 `type/uri/status`。
+- 领域错误（下载/ASR/翻译）使用各自异常类型；状态层转换为可读中文文案。
+- 允许的静默降级必须带注释与 `debugPrint`；禁止空 `catch`。
+- 用户可恢复的错误必须提供重试入口；不可恢复错误说明原因与下一步。
+
+## 4. UI 与设计系统
+
+- 颜色：`Theme.of(context).colorScheme`；语义色用 `AppColors`（逐步替代硬编码）；
+  分层背景用 `AppSurfaces`。
+- 圆角：`AppRadius.xs/sm/md/lg/xl/pill`；间距：`AppSpacing`。
+- 文本：优先 `Theme.of(context).textTheme.*`；新增硬编码 `fontSize` 需说明理由。
+- 动画：`AnimationController` 必须 `dispose`；避免整页每帧 `setState`。
+- 列表：> 50 项用 `ListView.builder` / `SliverList`；图片传 `memCacheWidth`。
+- 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
+  文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
+- 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。
+
+## 5. 数据访问
+
+- 结构化数据：新增 DAO 方法，禁止在 state 里拼 SQL。
+- 快照数据：`LocalJsonStore(scope)`，scope 全局唯一并在 `docs/DB_SCHEMA.md` 登记。
+- 文件缓存：只通过 `AppPaths` 获取目录；临时文件用 `.part` + rename。
+- 解析外部 JSON：边界处校验类型，禁止 `as Map` 直接强转（用 `is Map` + `from`）。
+
+## 6. 测试
+
+- 命名：`<模块>_test.dart`；用例描述用中文，说明「行为 + 条件」。
+- 单元测试不联网：Dio 用 adapter 桩；数据用 `test/fixtures` 或 `TestData`。
+- Widget 测试：`TestHarness` + fake 依赖；断言优先 `ValueKey`/语义，其次文案。
+- 存储测试使用临时目录/内存数据库；不得读写用户真实目录。
+- 每个修复 bug 的提交必须包含能在修复前失败的回归测试。
+
+## 7. 代码评审检查单
+
+- [ ] 依赖方向正确，无 UI → 数据库/文件系统直连
+- [ ] 无新硬编码 Key/token/密码/绝对路径
+- [ ] 新增状态有 `dispose`，监听器有 `removeListener`
+- [ ] 异步路径处理了错误、取消与 `mounted`
+- [ ] 新增表/文档 scope 已登记 schema 文档并考虑迁移
+- [ ] `flutter analyze` 0 issue，`flutter test` 全绿
+- [ ] CHANGELOG 已更新（用户可见变更）

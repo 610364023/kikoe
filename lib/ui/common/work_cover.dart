@@ -88,9 +88,13 @@ class _WorkCoverState extends State<WorkCover> {
     _listener = null;
   }
 
-  void _resolveAspect(String url) {
+  void _resolveAspect(String url, Map<String, String> headers) {
     _detach();
-    final provider = CachedNetworkImageProvider(url);
+    final provider = CachedNetworkImageProvider(
+      url,
+      headers: headers,
+      maxWidth: 512,
+    );
     final stream = provider.resolve(const ImageConfiguration());
     final listener = ImageStreamListener((info, _) {
       if (!mounted) return;
@@ -119,7 +123,7 @@ class _WorkCoverState extends State<WorkCover> {
       _detach();
       _url = url;
       _ratio = WorkCover._aspectCache[url];
-      if (_ratio == null) _resolveAspect(url);
+      if (_ratio == null) _resolveAspect(url, services.api.authHeadersFor(url));
     }
     final theme = Theme.of(context);
     final blur =
@@ -129,30 +133,38 @@ class _WorkCoverState extends State<WorkCover> {
     final ratio = _ratio ?? widget.fallbackAspectRatio;
     final radius = BorderRadius.circular(widget.borderRadius);
 
-    Widget image = CachedNetworkImage(
-      imageUrl: url,
-      fit: BoxFit.cover,
-      fadeInDuration: const Duration(milliseconds: 160),
-      placeholder: (_, __) =>
-          _CoverPlaceholder(color: theme.colorScheme.surfaceContainerHighest),
-      errorWidget: (_, __, ___) => _CoverPlaceholder(
-        color: theme.colorScheme.surfaceContainerHighest,
-        icon: Icons.image_not_supported_outlined,
-      ),
-    );
-    if (blur) {
-      image = ImageFiltered(
-        imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: image,
-      );
-    }
-
     Widget cover = ClipRRect(
       borderRadius: radius,
       child: AspectRatio(
         aspectRatio: ratio,
         child: LayoutBuilder(
           builder: (context, constraints) {
+            // 按实际显示宽度解码，避免网格卡片把 main 原图整张读进内存。
+            final dpr = MediaQuery.devicePixelRatioOf(context);
+            final targetWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : 360.0;
+            final memWidth = (targetWidth * dpr).round().clamp(160, 1440);
+            Widget image = CachedNetworkImage(
+              imageUrl: url,
+              httpHeaders: services.api.authHeadersFor(url),
+              memCacheWidth: memWidth,
+              fit: BoxFit.cover,
+              fadeInDuration: const Duration(milliseconds: 160),
+              placeholder: (_, __) => _CoverPlaceholder(
+                color: theme.colorScheme.surfaceContainerHighest,
+              ),
+              errorWidget: (_, __, ___) => _CoverPlaceholder(
+                color: theme.colorScheme.surfaceContainerHighest,
+                icon: Icons.image_not_supported_outlined,
+              ),
+            );
+            if (blur) {
+              image = ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: image,
+              );
+            }
             // 徽章文字必须完整显示、绝不省略；这里把可用宽度限制在封面内，
             // 文字过长时换行而不是溢出/截断。
             final double available = constraints.maxWidth.isFinite
@@ -221,7 +233,11 @@ class _WorkCoverState extends State<WorkCover> {
     if (widget.width != null) {
       cover = SizedBox(width: widget.width, child: cover);
     }
-    return cover;
+    return Semantics(
+      image: true,
+      label: '${widget.work.title} 封面',
+      child: cover,
+    );
   }
 }
 

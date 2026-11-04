@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../app_services.dart';
 import '../../core/utils/subtitle_parser.dart';
@@ -21,6 +22,9 @@ class AsrFiletransConfig {
     this.languageHint = AsrLanguageOptions.defaultCode,
     this.useSystemSensitiveWordFilter = false,
     this.pollInterval = DashScopeFileTranscriptionClient.pollInterval,
+    this.maxPollDuration = const Duration(hours: 6),
+    this.maxConsecutivePollErrors = 5,
+    this.autoSave = true,
   });
 
   final String baseUrl;
@@ -38,6 +42,15 @@ class AsrFiletransConfig {
   /// 轮询间隔（默认 2 秒）。
   final Duration pollInterval;
 
+  /// 轮询总超时；超时后任务失败，避免无限占用单任务队列。
+  final Duration maxPollDuration;
+
+  /// 连续网络/服务端错误的最大重试次数（超过才判定失败）。
+  final int maxConsecutivePollErrors;
+
+  /// 是否自动把识别结果写入歌词缓存（关闭时只返回文本，由调用方决定落盘）。
+  final bool autoSave;
+
   bool get isConfigured =>
       baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
 
@@ -48,6 +61,9 @@ class AsrFiletransConfig {
     String? languageHint,
     bool? useSystemSensitiveWordFilter,
     Duration? pollInterval,
+    Duration? maxPollDuration,
+    int? maxConsecutivePollErrors,
+    bool? autoSave,
   }) => AsrFiletransConfig(
     baseUrl: baseUrl ?? this.baseUrl,
     apiKey: apiKey ?? this.apiKey,
@@ -56,6 +72,10 @@ class AsrFiletransConfig {
     useSystemSensitiveWordFilter:
         useSystemSensitiveWordFilter ?? this.useSystemSensitiveWordFilter,
     pollInterval: pollInterval ?? this.pollInterval,
+    maxPollDuration: maxPollDuration ?? this.maxPollDuration,
+    maxConsecutivePollErrors:
+        maxConsecutivePollErrors ?? this.maxConsecutivePollErrors,
+    autoSave: autoSave ?? this.autoSave,
   );
 }
 
@@ -293,6 +313,7 @@ class AsrFiletransService implements AsrFiletransApi {
       trackTitle: track.title,
       taskId: submit.taskId,
       languageHint: config.languageHint,
+      autoSave: config.autoSave,
       token: token,
       onProgress: onProgress,
     );
@@ -359,6 +380,7 @@ class AsrFiletransService implements AsrFiletransApi {
       trackTitle: trackTitle,
       taskId: taskId,
       languageHint: config.languageHint,
+      autoSave: config.autoSave,
       token: token,
       onProgress: onProgress,
     );
@@ -409,27 +431,75 @@ class AsrFiletransService implements AsrFiletransApi {
         ? Duration(milliseconds: (durationMs / model.speedFactor).round())
         : const Duration(seconds: 60);
     final stopwatch = Stopwatch()..start();
+    var consecutiveErrors = 0;
     while (true) {
       token.throwIfCanceled();
+      if (stopwatch.elapsed > config.maxPollDuration) {
+        throw AsrException(
+          '识别超时（已等待 ${AsrJob.formatDuration(stopwatch.elapsed)}），'
+          '请稍后重试或改用更短的音频',
+          kind: AsrErrorKind.timeout,
+        );
+      }
       final dioCancel = _register(token);
-      AsrTaskSnapshot snapshot;
+      AsrTaskSnapshot? snapshot;
       try {
         snapshot = await client.queryTask(taskId, cancelToken: dioCancel);
+        consecutiveErrors = 0;
       } on DioException catch (error) {
         if (token.isCanceled) throw const AsrCanceledException();
-        throw DashScopeFileTranscriptionClient.mapDioError(error);
+        final mapped = DashScopeFileTranscriptionClient.mapDioError(error);
+        if (!isRetryablePollError(mapped) ||
+            consecutiveErrors >= config.maxConsecutivePollErrors) {
+          throw mapped;
+        }
+        consecutiveErrors += 1;
+        final delay = pollBackoff(config.pollInterval, consecutiveErrors);
+        onProgress?.call(
+          AsrProgressUpdate(
+            status: AsrJobStatus.recognizing,
+            progress: recognizeStart,
+            message:
+                '网络波动，${delay.inSeconds} 秒后重试'
+                '（$consecutiveErrors/${config.maxConsecutivePollErrors}）',
+            taskId: taskId,
+          ),
+        );
+        await _sleep(delay, token);
+        continue;
+      } on AsrException catch (error) {
+        if (token.isCanceled) throw const AsrCanceledException();
+        if (!isRetryablePollError(error) ||
+            consecutiveErrors >= config.maxConsecutivePollErrors) {
+          rethrow;
+        }
+        consecutiveErrors += 1;
+        final delay = pollBackoff(config.pollInterval, consecutiveErrors);
+        onProgress?.call(
+          AsrProgressUpdate(
+            status: AsrJobStatus.recognizing,
+            progress: recognizeStart,
+            message:
+                '服务暂时不可用，${delay.inSeconds} 秒后重试'
+                '（$consecutiveErrors/${config.maxConsecutivePollErrors}）',
+            taskId: taskId,
+          ),
+        );
+        await _sleep(delay, token);
+        continue;
       } finally {
         token.unregister(dioCancel);
       }
       token.throwIfCanceled();
-      if (snapshot.isFailed) {
-        throw AsrException(snapshot.failureMessage, kind: AsrErrorKind.server);
+      final current = snapshot;
+      if (current.isFailed) {
+        throw AsrException(current.failureMessage, kind: AsrErrorKind.server);
       }
-      if (snapshot.isCanceled) {
+      if (current.isCanceled) {
         throw const AsrCanceledException();
       }
-      if (snapshot.isSucceeded) {
-        final url = snapshot.transcriptionUrl;
+      if (current.isSucceeded) {
+        final url = current.transcriptionUrl;
         if (url == null || url.isEmpty) {
           throw const AsrException(
             '识别任务已完成，但没有返回结果下载地址',
@@ -441,7 +511,7 @@ class AsrFiletransService implements AsrFiletransApi {
       final elapsed = stopwatch.elapsed;
       final progress = recognizeProgress(elapsed, expected);
       String message;
-      if (snapshot.isPending) {
+      if (current.isPending) {
         message = '已提交，排队中…';
       } else {
         final remaining = expected - elapsed;
@@ -459,6 +529,37 @@ class AsrFiletransService implements AsrFiletransApi {
       );
       await _sleep(config.pollInterval, token);
     }
+  }
+
+  /// 轮询期间的错误是否值得重试（鉴权/参数错误不重试）。
+  @visibleForTesting
+  static bool isRetryablePollError(AsrException error) {
+    switch (error.kind) {
+      case AsrErrorKind.timeout:
+      case AsrErrorKind.network:
+      case AsrErrorKind.server:
+      case AsrErrorKind.rateLimited:
+        return true;
+      case AsrErrorKind.notConfigured:
+      case AsrErrorKind.unauthorized:
+      case AsrErrorKind.notFound:
+      case AsrErrorKind.payloadTooLarge:
+      case AsrErrorKind.badResponse:
+      case AsrErrorKind.canceled:
+        return false;
+    }
+  }
+
+  /// 指数退避：2s → 4s → 8s … 最多 60s。
+  @visibleForTesting
+  static Duration pollBackoff(Duration base, int attempt) {
+    final baseSeconds = base.inSeconds <= 0 ? 2 : base.inSeconds;
+    var seconds = baseSeconds;
+    for (var i = 1; i < attempt && seconds < 60; i++) {
+      seconds *= 2;
+    }
+    if (seconds > 60) seconds = 60;
+    return Duration(seconds: seconds);
   }
 
   /// 识别阶段进度：随已用时间线性推进，封顶 [recognizeMax]（0.90）。
@@ -495,6 +596,7 @@ class AsrFiletransService implements AsrFiletransApi {
     required String trackTitle,
     required String taskId,
     required String languageHint,
+    required bool autoSave,
     required AsrCancelToken token,
     void Function(AsrProgressUpdate update)? onProgress,
   }) async {
@@ -566,30 +668,38 @@ class AsrFiletransService implements AsrFiletransApi {
     final sourceLabel = AsrLanguageOptions.labelFor(sourceCode);
     String? lrcPath;
     String? srtPath;
-    try {
-      await services.lyricCache.write(
-        workId,
-        trackKey,
-        merged,
-        asr: true,
-        language: sourceCode,
-      );
-      final lrcFile = await services.lyricCache.fileFor(
-        workId,
-        trackKey,
-        asr: true,
-      );
-      if (await lrcFile.exists()) lrcPath = lrcFile.path;
-    } catch (_) {}
-    try {
-      final srtFile = await services.lyricCache.writeAsrSrt(
-        workId,
-        trackKey,
-        merged,
-        sourceCode,
-      );
-      if (srtFile != null) srtPath = srtFile.path;
-    } catch (_) {}
+    if (autoSave) {
+      try {
+        await services.lyricCache.write(
+          workId,
+          trackKey,
+          merged,
+          asr: true,
+          language: sourceCode,
+        );
+        final lrcFile = await services.lyricCache.fileFor(
+          workId,
+          trackKey,
+          asr: true,
+        );
+        if (await lrcFile.exists()) lrcPath = lrcFile.path;
+      } catch (error) {
+        debugPrint('[asr] 写入 LRC 失败: $error');
+      }
+      try {
+        final srtFile = await services.lyricCache.writeAsrSrt(
+          workId,
+          trackKey,
+          merged,
+          sourceCode,
+        );
+        if (srtFile != null && await srtFile.exists()) {
+          srtPath = srtFile.path;
+        }
+      } catch (error) {
+        debugPrint('[asr] 写入 SRT 失败: $error');
+      }
+    }
     onProgress?.call(
       AsrProgressUpdate(
         status: AsrJobStatus.finalizing,

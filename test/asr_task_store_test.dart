@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/core/storage/local_store.dart';
 import 'package:kikoe/services/asr/asr_job.dart';
 import 'package:kikoe/services/asr/asr_task_store.dart';
@@ -52,7 +53,6 @@ AsrJob _job(int index, {AsrJobStatus status = AsrJobStatus.done}) => AsrJob(
 
 void main() {
   late Directory root;
-  late String storePath;
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,16 +67,8 @@ void main() {
   });
 
   setUp(() async {
-    final storesDir = Directory(
-      '${root.path}${Platform.pathSeparator}support'
-      '${Platform.pathSeparator}stores',
-    );
-    if (!storesDir.existsSync()) storesDir.createSync(recursive: true);
-    storePath =
-        '${storesDir.path}${Platform.pathSeparator}'
-        '${AsrTaskStore.storeName}.json';
-    final file = File(storePath);
-    if (file.existsSync()) file.deleteSync();
+    // 每个用例拥有独立数据：清空文档表即可（JSON 文件已迁移到 SQLite）。
+    await AppDatabase.instance.deleteDocument(AsrTaskStore.storeName);
   });
 
   test('save/load round-trip：字段完整、document 不落盘', () async {
@@ -90,9 +82,11 @@ void main() {
     await store.save(jobs);
     await store.flush();
 
-    final raw = File(storePath).readAsStringSync();
-    final decoded = jsonDecode(raw) as Map<String, dynamic>;
-    expect(decoded['version'], 1);
+    final decoded =
+        await AppDatabase.instance.readDocument(AsrTaskStore.storeName);
+    expect(decoded, isNotNull);
+    final raw = jsonEncode(decoded);
+    expect(decoded!['version'], 1);
     expect((decoded['tasks'] as List<dynamic>).length, 3);
     expect(raw.contains('document'), isFalse);
 

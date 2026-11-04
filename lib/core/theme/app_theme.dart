@@ -105,9 +105,6 @@ class AppTheme {
 
   static ThemeData fromScheme(ColorScheme scheme) => _build(scheme);
 
-  /// 在已有 ColorScheme 基础上构建 Theme。
-  static ThemeData build(ColorScheme scheme) => _build(scheme);
-
   static ThemeData _build(ColorScheme scheme) {
     final isDark = scheme.brightness == Brightness.dark;
     final base = ThemeData(
@@ -318,9 +315,6 @@ class AppColors extends ThemeExtension<AppColors> {
   final Color warning;
   final Color lyricActive;
   final Color lyricInactive;
-
-  static AppColors of(BuildContext context) =>
-      Theme.of(context).extension<AppColors>()!;
 
   @override
   AppColors copyWith({

@@ -34,6 +34,28 @@ class AppSettings extends ChangeNotifier {
 
   Map<String, dynamic> get raw => Map.unmodifiable(_values);
 
+  /// 从备份恢复设置：跳过服务器地址与任何疑似凭据字段。
+  ///
+  /// 备份只在用户主动导出时生成；登录 token / 密码存放在安全存储，不进入备份。
+  void applyBackup(Map<String, dynamic> values) {
+    var changed = false;
+    for (final entry in values.entries) {
+      final key = entry.key;
+      final lower = key.toLowerCase();
+      if (lower == 'serverurl' ||
+          lower.contains('token') ||
+          lower.contains('password') ||
+          lower.contains('secret')) {
+        continue;
+      }
+      _values[key] = entry.value;
+      changed = true;
+    }
+    if (!changed) return;
+    _scheduleSave();
+    notifyListeners();
+  }
+
   /// 任意扩展键（string 存储，便于跨模块协作）。
   T extra<T>(String key, T fallback) {
     final value = _values[key];
@@ -328,6 +350,24 @@ class AppSettings extends ChangeNotifier {
 
   set audioCacheLimitMb(int value) {
     _values['audioCacheLimitMb'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 下载总配额（MB）；0 表示不限制。达到后新的下载任务直接失败并提示。
+  int get downloadLimitMb => extra<int>('downloadLimitMb', 0);
+
+  set downloadLimitMb(int value) {
+    _values['downloadLimitMb'] = value < 0 ? 0 : value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 仅在 Wi-Fi / 以太网下开始下载（移动网络时任务失败并提示）。
+  bool get wifiOnlyDownloads => _values['wifiOnlyDownloads'] == true;
+
+  set wifiOnlyDownloads(bool value) {
+    _values['wifiOnlyDownloads'] = value;
     _scheduleSave();
     notifyListeners();
   }

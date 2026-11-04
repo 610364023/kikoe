@@ -4,16 +4,15 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../core/constants.dart';
+import '../../core/db/daos/marker_dao.dart';
 import '../../core/storage/local_store.dart';
 import '../../data/models/playback_marker.dart';
 
-/// 播放标记存储：按「作品 + 曲目」纯本地持久化，可导出 JSON。
+/// 播放标记存储：按「作品 + 曲目」持久化到 SQLite，可导出 JSON。
 class MarkerStore extends ChangeNotifier {
-  MarkerStore() {
-    _store = LocalJsonStore(StorageKeys.markers);
-  }
+  MarkerStore({MarkerDao? dao}) : _dao = dao ?? MarkerDao();
 
-  late final LocalJsonStore _store;
+  final MarkerDao _dao;
   final List<PlaybackMarker> _markers = <PlaybackMarker>[];
   bool _loaded = false;
 
@@ -24,15 +23,12 @@ class MarkerStore extends ChangeNotifier {
   Future<void> initialize() async {
     if (_loaded) return;
     try {
-      final data = await _store.read();
-      final list = data['markers'];
-      if (list is List) {
-        _markers.addAll(list
-            .whereType<Map>()
-            .map((e) => PlaybackMarker.fromJson(Map<String, dynamic>.from(e)))
-            .where((e) => e.id.isNotEmpty));
-      }
-    } catch (_) {}
+      _markers
+        ..clear()
+        ..addAll(await _dao.loadAll());
+    } catch (error) {
+      debugPrint('[markers] 读取失败: $error');
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -67,7 +63,7 @@ class MarkerStore extends ChangeNotifier {
   Future<PlaybackMarker> add(PlaybackMarker marker) async {
     _markers.add(marker);
     notifyListeners();
-    await _save();
+    await _persist(() => _dao.upsert(marker));
     return marker;
   }
 
@@ -76,21 +72,23 @@ class MarkerStore extends ChangeNotifier {
     if (index < 0) return;
     _markers[index] = marker;
     notifyListeners();
-    await _save();
+    await _persist(() => _dao.upsert(marker));
   }
 
   Future<void> remove(String id) async {
     _markers.removeWhere((m) => m.id == id);
     notifyListeners();
-    await _save();
+    await _persist(() => _dao.delete(id));
   }
 
   Future<void> rename(String id, String name) async {
     final marker = byId(id);
     if (marker == null) return;
-    await update(marker.copyWith(
-      name: name.trim().isEmpty ? marker.name : name.trim(),
-    ));
+    await update(
+      marker.copyWith(
+        name: name.trim().isEmpty ? marker.name : name.trim(),
+      ),
+    );
   }
 
   Future<void> clear([int? workId]) async {
@@ -100,7 +98,30 @@ class MarkerStore extends ChangeNotifier {
       _markers.removeWhere((m) => m.workId == workId);
     }
     notifyListeners();
-    await _save();
+    await _persist(
+      () => workId == null ? _dao.clear() : _dao.deleteForWork(workId),
+    );
+  }
+
+  /// 从备份合并标记：按 id 去重，只新增缺失项。
+  Future<int> importBackup(List<PlaybackMarker> markers) async {
+    var added = 0;
+    for (final marker in markers) {
+      if (marker.id.isEmpty || byId(marker.id) != null) continue;
+      _markers.add(marker);
+      await _persist(() => _dao.upsert(marker));
+      added += 1;
+    }
+    if (added == 0) return 0;
+    _markers.sort((a, b) {
+      final byWork = a.workId.compareTo(b.workId);
+      if (byWork != 0) return byWork;
+      final byTrack = a.trackKey.compareTo(b.trackKey);
+      if (byTrack != 0) return byTrack;
+      return a.start.compareTo(b.start);
+    });
+    notifyListeners();
+    return added;
   }
 
   String exportJson({int? workId}) {
@@ -129,20 +150,11 @@ class MarkerStore extends ChangeNotifier {
     return file.path;
   }
 
-  Future<void> _save() async {
+  Future<void> _persist(Future<void> Function() action) async {
     try {
-      _store.write({
-        'markers': _markers.map((e) => e.toJson()).toList(),
-      });
-      await _store.flush();
+      await action();
     } catch (error) {
       debugPrint('[markers] 保存失败: $error');
     }
-  }
-
-  @override
-  void dispose() {
-    _store.dispose();
-    super.dispose();
   }
 }

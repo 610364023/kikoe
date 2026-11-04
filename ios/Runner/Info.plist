@@ -34,7 +34,12 @@
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 	</dict>
+	<!-- 自建 Kikoeru 常部署在局域网，iOS 14+ 需要本地网络用途说明。 -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Kikoe 需要访问本地网络以连接你自建的 Kikoeru 服务器。</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

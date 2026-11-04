@@ -4,10 +4,12 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 
 import '../../app_services.dart';
+import '../../core/storage/local_store.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
 import 'disk_space.dart';
 import 'download_utils.dart';
+import 'network_status.dart';
 
 /// 下载任务的附加信息。
 ///
@@ -334,6 +336,10 @@ class DownloadEngine {
         // 让仍在运行的传输循环不再回写任务（避免被移除后又“复活”）。
         runtime.abandoned = true;
         runtime.cancelToken?.cancel('remove');
+        // 失败任务被用户清除记录后，`.part` 不再有入口清理，这里顺手删掉。
+        if (runtime.task.status == DownloadStatus.failed) {
+          unawaited(_deletePart(runtime.task.localPath));
+        }
       }
     }
     _tasks.removeWhere((task) => set.contains(task.id));
@@ -416,9 +422,19 @@ class DownloadEngine {
         ),
       );
       // 开始前检查磁盘剩余空间（探测不到时跳过，写入阶段还有 ENOSPC 兜底）。
+      final networkError = await _checkNetwork();
+      if (networkError != null) {
+        _markFailed(runtime, networkError);
+        return;
+      }
       final spaceError = await _checkDiskSpace(runtime);
       if (spaceError != null) {
         _markFailed(runtime, spaceError);
+        return;
+      }
+      final quotaError = await _checkDownloadQuota(runtime);
+      if (quotaError != null) {
+        _markFailed(runtime, quotaError);
         return;
       }
       while (true) {
@@ -505,6 +521,41 @@ class DownloadEngine {
     );
   }
 
+  /// 「仅 Wi-Fi 下载」预检；未开启时直接通过。
+  Future<String?> _checkNetwork() async {
+    if (!services.settings.wifiOnlyDownloads) return null;
+    final wifi = await NetworkStatusProbe.isWifi();
+    if (wifi) return null;
+    return '仅 Wi-Fi 下载已开启：当前不是 Wi-Fi / 以太网，下载已停止。'
+        '连接 Wi-Fi 后点“重试”继续。';
+  }
+
+  /// 下载配额预检：0 表示不限制；超出配额时给用户可操作的中文提示。
+  Future<String?> _checkDownloadQuota(_DownloadRuntime runtime) async {
+    final limitMb = services.settings.downloadLimitMb;
+    if (limitMb <= 0) return null;
+    final total = runtime.task.totalBytes;
+    if (total <= 0) return null;
+    var received = runtime.task.receivedBytes;
+    try {
+      final part = File('${runtime.task.localPath}.part');
+      if (await part.exists()) received = await part.length();
+    } catch (_) {}
+    final remaining = total - received;
+    if (remaining <= 0) return null;
+    int used;
+    try {
+      used = await AppPaths.directorySize(AppPaths.downloads);
+    } catch (_) {
+      return null;
+    }
+    final limitBytes = limitMb * 1024 * 1024;
+    if (used + remaining <= limitBytes) return null;
+    return '已达到下载配额（$limitMb MB）：当前已用 '
+        '${FormatUtils.bytes(used)}，本次还需要 '
+        '${FormatUtils.bytes(remaining)}。可在下载设置中调整配额或清理旧下载。';
+  }
+
   /// 执行一次传输（支持断点续传）；成功时 .part 文件已完整落盘。
   Future<void> _transfer(_DownloadRuntime runtime) async {
     if (runtime.pauseRequested) throw const _PauseSignal();
@@ -571,7 +622,9 @@ class DownloadEngine {
     if (url.isEmpty) {
       throw const _TransferError('下载地址为空', retryable: false);
     }
-    final headers = <String, String>{...services.api.authHeaders};
+    final headers = <String, String>{
+      ...services.api.authHeadersFor(url),
+    };
     if (received > 0) {
       headers['Range'] = 'bytes=$received-';
     }
@@ -617,6 +670,29 @@ class DownloadEngine {
     if (body == null) {
       runtime.cancelToken = null;
       throw const _TransferError('下载响应为空', retryable: true);
+    }
+
+    // 续传一致性校验：206 必须返回我们从 `received` 开始的数据，否则
+    // 直接 append 会静默损坏文件。服务端不返回 Content-Range 时同样不可信。
+    if (status == 206 && received > 0) {
+      final contentRange = parseContentRange(
+        response.headers.value('content-range'),
+      );
+      if (!isResumeRangeValid(received, contentRange)) {
+        runtime.cancelToken = null;
+        if (contentRange?.start == 0) {
+          // 服务端忽略了 Range 但返回 206：丢弃本地偏移，按全量重新写入。
+          received = 0;
+        } else {
+          try {
+            if (await part.exists()) await part.delete();
+          } catch (_) {}
+          throw const _TransferError(
+            '断点位置不一致，已清理缓存并重新下载',
+            retryable: true,
+          );
+        }
+      }
     }
 
     final partial = status == 206 && received > 0;

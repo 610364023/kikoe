@@ -1101,6 +1101,7 @@ class _ImageCard extends StatelessWidget {
             )
           : CachedNetworkImage(
               imageUrl: url,
+              httpHeaders: services.api.authHeadersFor(url),
               fit: BoxFit.contain,
               placeholder: (_, __) => const SizedBox.shrink(),
               errorWidget: (_, __, ___) => Icon(

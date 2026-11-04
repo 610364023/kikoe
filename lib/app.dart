@@ -35,7 +35,7 @@ class KikoeApp extends StatefulWidget {
   State<KikoeApp> createState() => _KikoeAppState();
 }
 
-class _KikoeAppState extends State<KikoeApp> {
+class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
   late final AppServices _services;
   late final MediaResolver _mediaResolver;
   late final CollectionState _collection;
@@ -51,6 +51,7 @@ class _KikoeAppState extends State<KikoeApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _services = widget.services;
     _mediaResolver = MediaResolver(_services);
     _collection = CollectionState(api: _services.api, auth: _services.auth);
@@ -93,6 +94,17 @@ class _KikoeAppState extends State<KikoeApp> {
 
   bool _favoritesAutoSynced = false;
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 进入后台/退出前强制落库，避免防抖窗口内的设置与下载索引丢失。
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      unawaited(_services.settings.flush());
+      unawaited(_downloads.flush());
+    }
+  }
+
   void _handleAuthChanged() {
     final auth = _services.auth;
     if (auth.isLoggedIn && !_favoritesAutoSynced) {
@@ -105,6 +117,7 @@ class _KikoeAppState extends State<KikoeApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _playback.dispose();
     _downloads.dispose();
     _asr.dispose();

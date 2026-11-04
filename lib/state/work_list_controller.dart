@@ -113,10 +113,16 @@ class WorkListController extends ChangeNotifier {
   Future<void> updateQuery(WorkQuery next, {bool refresh = true}) async {
     if (_query == next) return;
     _query = next;
+    // 让在途请求失效：token 递增后其 finally 分支不会写回状态。
     _requestToken++;
     _works.clear();
     _pagination = Pagination.empty;
     _initialized = false;
+    // 主动放弃在途加载，否则 loadInitial 会因 _loading 为真而直接返回，
+    // 且旧请求的 finally 不会复位 _loading，导致列表永久停在加载态。
+    _loading = false;
+    _loadingMore = false;
+    _error = null;
     notifyListeners();
     if (refresh) await loadInitial();
   }
@@ -264,80 +270,6 @@ class WorkListController extends ChangeNotifier {
   @override
   void dispose() {
     _requestToken++;
-    super.dispose();
-  }
-}
-
-/// 首页的多个作品列表（最新 / 热门 / 高分 / 有字幕）。
-class HomeFeedState extends ChangeNotifier {
-  HomeFeedState({
-    required KikoeruApi api,
-    required bool hideNsfw,
-    required int pageSize,
-  }) {
-    latest = WorkListController(
-      api: api,
-      query: WorkQuery(
-        order: WorkOrder.release,
-        sort: SortDirection.desc,
-        hideNsfw: hideNsfw,
-        pageSize: pageSize,
-      ),
-    );
-    popular = WorkListController(
-      api: api,
-      query: WorkQuery(
-        order: WorkOrder.dlCount,
-        sort: SortDirection.desc,
-        hideNsfw: hideNsfw,
-        pageSize: pageSize,
-      ),
-    );
-    topRated = WorkListController(
-      api: api,
-      query: WorkQuery(
-        order: WorkOrder.rate,
-        sort: SortDirection.desc,
-        hideNsfw: hideNsfw,
-        pageSize: pageSize,
-      ),
-    );
-    subtitled = WorkListController(
-      api: api,
-      query: WorkQuery(
-        order: WorkOrder.release,
-        sort: SortDirection.desc,
-        subtitleOnly: true,
-        hideNsfw: hideNsfw,
-        pageSize: pageSize,
-      ),
-    );
-  }
-
-  late final WorkListController latest;
-  late final WorkListController popular;
-  late final WorkListController topRated;
-  late final WorkListController subtitled;
-
-  List<WorkListController> get all => [latest, popular, topRated, subtitled];
-
-  Future<void> initialize() async {
-    for (final controller in all) {
-      controller.loadInitial();
-    }
-  }
-
-  Future<void> refreshAll() async {
-    for (final controller in all) {
-      await controller.refresh();
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final controller in all) {
-      controller.dispose();
-    }
     super.dispose();
   }
 }

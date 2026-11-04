@@ -66,7 +66,7 @@ class MediaCache {
     try {
       if (await part.exists()) received = await part.length();
     } catch (_) {}
-    final headers = <String, String>{...services.api.authHeaders};
+    final headers = <String, String>{...services.api.authHeadersFor(resolved)};
     if (received > 0) headers['Range'] = 'bytes=$received-';
     final response = await services.api.dio.get<ResponseBody>(
       resolved,

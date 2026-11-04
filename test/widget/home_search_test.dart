@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart'
     show
+        AnimatedContainer,
         BorderRadius,
         BoxDecoration,
-        Container,
         Divider,
         FocusManager,
         ListTile,
-        Material,
-        Radius,
         TextField,
         TextInputAction,
         ValueKey;
@@ -62,12 +60,10 @@ void main() {
       .controller!
       .text;
 
-  Finder panelMaterial() => find.byWidgetPredicate(
-    (widget) => widget is Material && widget.elevation == 6,
-  );
+  Finder panelFinder() => find.byKey(const ValueKey('home-search-panel'));
 
   BorderRadius barRadius(WidgetTester tester) {
-    final container = tester.widget<Container>(
+    final container = tester.widget<AnimatedContainer>(
       find.byKey(const ValueKey('home-search-bar')),
     );
     return (container.decoration! as BoxDecoration).borderRadius!
@@ -114,7 +110,7 @@ void main() {
     );
 
     // 自定义紧凑行 + 行间细分割线；不再是 ListTile。
-    final panel = panelMaterial();
+    final panel = panelFinder();
     expect(panel, findsOneWidget);
     expect(
       find.descendant(of: panel, matching: find.byType(ListTile)),
@@ -122,10 +118,11 @@ void main() {
     );
     final dividerFinder = find.descendant(
       of: panel,
-      matching: find.byType(Divider),
+      matching: find.byWidgetPredicate(
+        (widget) => widget is Divider && widget.thickness == 0.6,
+      ),
     );
     expect(dividerFinder, findsOneWidget);
-    expect(tester.widget<Divider>(dividerFinder).thickness, 0.6);
 
     // 左侧图标变为清除 X，右侧提交箭头出现，筛选/高级搜索仍可见。
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
@@ -135,21 +132,23 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-advanced')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
 
-    // 面板与搜索框连接：搜索框底部圆角为直角，面板顶部紧贴。
-    expect(barRadius(tester).bottomLeft, Radius.zero);
+    // 搜索卡片为 16dp 圆角；预选框不再是小浮层，而是铺满整块信息流区域
+    // （左右到屏幕边缘、底部到页面底部，与卡片之间留 8 的间距）。
+    expect(barRadius(tester).bottomLeft, AppRadius.radiusLg.bottomLeft);
     final panelRect = tester.getRect(panel);
     final barRect = tester.getRect(
       find.byKey(const ValueKey('home-search-bar')),
     );
-    expect((panelRect.top - barRect.bottom).abs(), lessThanOrEqualTo(1.0));
-    expect((panelRect.left - barRect.left).abs(), lessThanOrEqualTo(1.0));
-    expect((panelRect.right - barRect.right).abs(), lessThanOrEqualTo(1.0));
+    expect((panelRect.top - barRect.bottom - 8).abs(), lessThanOrEqualTo(1.0));
+    expect(panelRect.left, 0);
+    expect(panelRect.right, 390);
+    expect(panelRect.bottom, 844);
 
-    // 关闭面板（左侧 X）后恢复完整胶囊。
+    // 关闭面板（左侧 X）后卡片保持不变。
     await tester.tap(find.byKey(const ValueKey('home-search-clear')));
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(barRadius(tester).bottomLeft, AppRadius.radiusPill.bottomLeft);
+    expect(barRadius(tester).bottomLeft, AppRadius.radiusLg.bottomLeft);
   });
 
   testWidgets('失焦不自动收起；失焦后点击历史/联想仍生效', (tester) async {
@@ -222,27 +221,41 @@ void main() {
     expect(find.byKey(const ValueKey('home-tab-latest')), findsOneWidget);
   });
 
-  testWidgets('点击面板外区域不会收起面板', (tester) async {
+  testWidgets('全屏预选框覆盖信息流：点击空白区域不收起', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
-    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+    expect(panelFinder(), findsOneWidget);
 
-    // 点击面板右侧留白（面板左右各留 12 外边距，x=388 在留白内）。
-    await tester.tapAt(const Offset(388, 300));
+    // 历史行下方的大片空白属于预选框本身，点击既不收起也不误触信息流。
+    await tester.tapAt(const Offset(195, 700));
     await tester.pump();
     await pumpFrames(tester, count: 4);
+    expect(panelFinder(), findsOneWidget);
     expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
   });
 
-  testWidgets('无搜索历史时聚焦：不出现空面板，胶囊保持完整', (tester) async {
+  testWidgets('系统返回：先收起全屏预选框，不退出页面', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    expect(panelFinder(), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(panelFinder(), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
+  });
+
+  testWidgets('无搜索历史时聚焦：全屏预选框显示空态', (tester) async {
     await search.clearHistory();
     await pumpHome(tester);
     await focusSearch(tester);
 
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
-    expect(panelMaterial(), findsNothing);
-    expect(barRadius(tester).bottomLeft, AppRadius.radiusPill.bottomLeft);
+    expect(panelFinder(), findsOneWidget);
+    expect(find.text('输入关键词开始搜索'), findsOneWidget);
+    expect(find.text('支持 RJ号 · 关键词 · 标签 · 声优'), findsOneWidget);
+    expect(barRadius(tester).bottomLeft, AppRadius.radiusLg.bottomLeft);
   });
 
   testWidgets('历史行左滑 Dismissible 删除', (tester) async {
@@ -338,6 +351,37 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+  });
+
+  testWidgets('选中标签后：输入行保持单行，标签收在卡片底部独立行', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    final barRect = tester.getRect(
+      find.byKey(const ValueKey('home-search-bar')),
+    );
+    final fieldRect = tester.getRect(
+      find.byKey(const ValueKey('home-search-field')),
+    );
+    final chipRect = tester.getRect(
+      find.byKey(const ValueKey('home-token-耳かき')),
+    );
+    // 卡片高度 = 输入行 50 + 细分隔线 + 标签行 44，不再被标签撑成多行。
+    expect(barRect.height, lessThan(105));
+    // 标签在输入框下方的独立行内，不再和输入框/提示语抢同一行。
+    expect(chipRect.top, greaterThanOrEqualTo(fieldRect.bottom));
+    expect(chipRect.left, greaterThan(barRect.left));
+    expect(chipRect.right, lessThan(barRect.right));
   });
 
   testWidgets('搜索筛选面板可打开并取消', (tester) async {

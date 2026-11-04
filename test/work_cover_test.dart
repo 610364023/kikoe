@@ -51,6 +51,15 @@ void main() {
       );
 
   group('WorkCover 比例与兜底', () {
+    testWidgets('封面提供图片语义标签', (tester) async {
+      final handle = tester.ensureSemantics();
+      final work = TestData.work(0);
+      await pumpCover(tester, WorkCover(work: work, width: 200));
+      final semantics = tester.getSemantics(find.byType(WorkCover));
+      expect(semantics.label, contains('${work.title} 封面'));
+      handle.dispose();
+    });
+
     testWidgets('无网络/加载失败时回退 4:3 且不抛异常', (tester) async {
       final work = TestData.work(0);
       await pumpCover(tester, WorkCover(work: work, width: 200));

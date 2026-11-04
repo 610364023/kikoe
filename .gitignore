@@ -63,3 +63,10 @@ docs/asmrone_index.html
 docs/screenshots/
 
 
+# 发布签名材料（永远不要提交）
+/android/key.properties
+/android/keystore/
+*.jks
+*.keystore
+
+

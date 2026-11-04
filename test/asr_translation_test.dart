@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/app_services.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/core/storage/local_store.dart';
 import 'package:kikoe/core/storage/secure_store.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
@@ -178,15 +179,8 @@ void main() {
     try {
       await SecureStore.instance.deleteAll();
     } catch (_) {}
-    final storesDir = Directory(
-      '${root.path}${Platform.pathSeparator}support'
-      '${Platform.pathSeparator}stores',
-    );
-    if (!storesDir.existsSync()) storesDir.createSync(recursive: true);
-    final storeFile = File(
-      '${storesDir.path}${Platform.pathSeparator}asr_tasks_lang_test.json',
-    );
-    if (storeFile.existsSync()) storeFile.deleteSync();
+    // 每个用例清空任务文档（JSON 文件已迁移到 SQLite）。
+    await AppDatabase.instance.deleteDocument('asr_tasks_lang_test');
     store = LocalJsonStore('asr_tasks_lang_test');
 
     final settings = await AppSettings.load();

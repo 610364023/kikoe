@@ -243,6 +243,7 @@ class AsrState extends ChangeNotifier {
     modelId: filetransModel,
     languageHint: languageHint,
     useSystemSensitiveWordFilter: useSystemSensitiveWordFilter,
+    autoSave: services.settings.asrAutoSave,
   );
 
   /// OpenAI 兼容旧分段路径配置。
@@ -503,6 +504,30 @@ class AsrState extends ChangeNotifier {
       return job;
     }
 
+    // 失败/取消但远端任务仍在：复用 taskId 继续轮询，而不是重新上传整段音频。
+    final resumable = _jobs[track.key];
+    final existingTaskId = resumable?.taskId;
+    if (resumable != null &&
+        existingTaskId != null &&
+        existingTaskId.trim().isNotEmpty &&
+        AsrFiletransModel.isKnown(resumable.model) &&
+        (resumable.status == AsrJobStatus.failed ||
+            resumable.status == AsrJobStatus.canceled)) {
+      resumable
+        ..status = AsrJobStatus.queued
+        ..progress = 0.01
+        ..message = '重新连接识别任务…'
+        ..error = null
+        ..updatedAt = DateTime.now();
+      _pendingInputs[track.key] = (work: work, track: track);
+      final completer = Completer<AsrJob>();
+      _completers[track.key] = completer;
+      _schedulePersist();
+      _notify(immediate: true);
+      _pumpQueue();
+      return completer.future;
+    }
+
     final job = AsrJob(
       workId: work.id,
       workTitle: work.title,
@@ -534,11 +559,15 @@ class AsrState extends ChangeNotifier {
     final token = _cancelTokens[trackKey];
     token?.cancel();
     final taskId = job.taskId;
-    if (isDashscope && taskId != null && taskId.trim().isNotEmpty) {
+    // 用任务自身模型判断服务端，而不是当前设置：中途切换 provider 后仍能取消旧任务。
+    if (AsrFiletransModel.isKnown(job.model) &&
+        taskId != null &&
+        taskId.trim().isNotEmpty) {
       unawaited(
         _filetransRunner
             .cancelRemoteTask(
-              baseUrl: baseUrl,
+              // DashScope 文件转写固定走官方域名；用户自定义 OpenAI 地址不适用于此。
+              baseUrl: AsrProviderDefaults.dashscopeBaseUrl,
               apiKey: _dashscopeApiKey ?? '',
               modelId: job.model,
               taskId: taskId,

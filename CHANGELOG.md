@@ -1,0 +1,199 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 结构，
+版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
+（见 `docs/PROJECT_MANAGEMENT.md`）。
+
+## [0.1.0-alpha.10] - 2026-11-04
+
+歌词预览拆分与可访问性收尾（build 10，展示名仍为 **Alpha 0.1.0**）。
+
+### Changed
+- 歌词预览（纵深滚动、渐变遮罩、当前句高亮）拆至
+  `lib/ui/player/player_lyrics_preview.dart`（`PlayerLyricsPreview`）。
+- `player_page.dart`：2,559 → 约 2,360 行；累计 3,129 → 2,360（-769）。
+- 播放封面增加图片语义标签「播放封面」（`Semantics(image: true)`）。
+
+### Tests
+- `player_page_test` 新增封面语义断言（38 → 39 用例）。
+
+## [0.1.0-alpha.9] - 2026-11-04
+
+播放页封面与译名组件拆分（build 9，展示名仍为 **Alpha 0.1.0**）。
+
+### Changed
+- 背景模糊层、封面区、封面图拆至 `lib/ui/player/player_cover_area.dart`
+  （`PlayerBackground` / `PlayerCoverArea`）。
+- 「译文优先」标题文本拆至 `lib/ui/player/player_translated_text.dart`
+  （`PlayerTranslatedText`），供播放页与后续队列组件复用。
+- `player_page.dart`：2,790 → 约 2,560 行。
+
+## [0.1.0-alpha.8] - 2026-11-04
+
+队列拆分收尾与装配测试（build 8，展示名仍为 **Alpha 0.1.0**）。
+
+### Changed
+- 队列列表（空态 / 标题 / 清空 / 曲目行）拆至 `lib/ui/player/player_queue_list.dart`
+  （`PlayerQueueList`）；`player_page.dart` 降至约 2,790 行。
+
+### Added
+- `test/app_services_test.dart`：真实装配 `AppServices.bootstrap()`（临时目录 + 内存模板），
+  验证默认匿名、API 与设置同步、服务器地址恢复、各 store 初始化，不触发网络。
+
+## [0.1.0-alpha.7] - 2026-11-04
+
+播放页继续拆分与发布自动化（build 7，展示名仍为 **Alpha 0.1.0**）。
+
+### Changed
+- 播放队列单行拆至 `lib/ui/player/player_queue_item.dart`（`PlayerQueueItem`），
+  `player_page.dart` 进一步降至约 2,860 行。
+- 新增手动发布流水线 `.github/workflows/release.yml`：版本一致性校验、analyze/test、
+  可选签名 secrets、Release APK 构建、SHA256 与 artifact 上传。
+- `docs/PROJECT_MANAGEMENT.md` 补充 CI 发布说明；明确备份边界：下载清单与 ASR 任务
+  引用设备本地路径，**有意不导出**。
+
+## [0.1.0-alpha.6] - 2026-11-04
+
+网络恢复与播放页拆分（build 6，展示名仍为 **Alpha 0.1.0**）。
+
+### Added
+- **Wi-Fi 恢复自动重试**：`DownloadsState` 监听网络变化，Wi-Fi/以太网恢复后仅自动重试
+  因「仅 Wi-Fi」失败的任务，不打扰用户手动暂停的下载。
+- ASR 结果落盘后校验 SRT 文件存在，`srtPath` 仅在文件真实存在时返回。
+
+### Changed
+- 播放页拆分：拖动进度覆盖层与刻度尺 painter 移至
+  `lib/ui/player/player_scrub_overlay.dart`（`PlayerScrubOverlay` / `PlayerScrubRulerPainter`），
+  `player_page.dart` 由 3,129 行降至 2,947 行。
+
+### Tests
+- `downloads_engine_test` 新增 Wi-Fi 恢复自动重试用例。
+
+## [0.1.0-alpha.5] - 2026-11-04
+
+网络策略与任务恢复迭代（build 5，展示名仍为 **Alpha 0.1.0**）。
+
+### Added
+- **仅 Wi-Fi 下载**：设置项 `wifiOnlyDownloads`；下载前通过 `connectivity_plus` 检测
+  Wi-Fi/以太网，移动网络下任务停止并提示，连接 Wi-Fi 后重试继续。
+- **ASR 失败续轮询**：失败/取消但已拿到远端 `taskId` 的任务，再次生成时复用
+  `resumeFiletrans` 继续查询，不再重新上传整段音频。
+- 封面图片语义标签（`${work.title} 封面`），辅助读屏。
+
+### Changed
+- 新增依赖 `connectivity_plus: ^6.1.4`；Windows/Linux/Android/iOS 插件注册自动更新。
+- 下载设置新增「仅 Wi-Fi 下载」开关。
+
+### Tests
+- `downloads_engine_test` 新增 Wi-Fi 限制用例；`asr_state_test` 新增失败续轮询用例；
+  `work_cover_test` 新增语义标签断言。
+
+## [0.1.0-alpha.4] - 2026-11-04
+
+数据与工程规范迭代（build 4，展示名仍为 **Alpha 0.1.0**）。
+
+### Added
+- **统一备份服务** `BackupService`（schema v2）：收藏 / 歌单 / 历史 / 标记 / 设置一次导出；
+  导入为合并语义，自动去重，跳过服务器地址与凭据字段；非法/过新版本给出可读错误。
+- **下载配额**：设置项 `downloadLimitMb`（0 = 不限制），下载前按 `downloads` 目录实际占用
+  预检，超限任务失败并提示可操作的清理/调整建议。
+- `test/backup_service_test.dart`（导出字段、合并去重、设置过滤、错误处理）。
+
+### Changed
+- 档案页导出/导入改用 `BackupService`，文案与文件命名同步（`kikoe-backup-*.json`）。
+- 删除死代码：`HomeFeedState`、`JsonFileStore`、`AppTheme.build`、`AppColors.of`、
+  已废弃的 `cover_image.dart`。
+- 下载设置新增「下载配额」下拉。
+
+## [0.1.0-alpha.3] - 2026-11-04
+
+安全与体验迭代（build 3，展示名仍为 **Alpha 0.1.0**）。
+
+### Security
+- **token 退出 URL**：`resolveMediaUrl` 不再拼接 `?token=`；封面、字幕、播放、下载、流缓存
+  全部改为 `Authorization` header。
+- **同源才带鉴权**：新增 `KikoeruApi.authHeadersFor(url)`，第三方 CDN（封面/媒体直链）绝不
+  携带 token，避免凭据泄漏。
+- 通知栏封面通过 `MediaItem.artHeaders` 同源附带授权。
+
+### Fixed
+- **系统返回键行为**：播放页内层（标记 / 队列 / 歌词）优先关闭，再退出播放页；
+  `lyrics-close` 仍直接退出播放页。对应测试同步更新。
+- 启动时清理无任务引用的陈旧 `.part` 与过期 manifest `.tmp`（保留近期文件）。
+
+### Changed
+- 封面解码按实际显示宽度传 `memCacheWidth`，比例探测限制 `maxWidth: 512`，降低网格
+  首屏内存与解码开销。
+- 删除未使用的 `cover_image.dart` 组件。
+
+## [Unreleased]
+
+### Planned
+- token 退出 URL、媒体鉴权改为 header（需同步改造封面/播放）
+- 备份覆盖设置/标记/ASR 任务
+- 下载配额与「仅 Wi-Fi」开关
+- 播放页按区域拆分，消除整页高频重建
+
+## [0.1.0-alpha.2] - 2026-11-04
+
+可靠性迭代（build 2，展示名仍为 **Alpha 0.1.0**）：集中修复下载/ASR/播放/收藏同步的
+数据安全与竞态问题，并补充回归测试。
+
+### Fixed
+- **下载 manifest 并发覆盖**：按 workId 串行化「读-改-写」，多曲目同时完成不再丢条目。
+- **manifest 写入非原子**：改为临时文件 + `.bak` 备份替换；主文件缺失时自动从 `.bak`/`.tmp`
+  恢复并写回。恢复时校验文件大小，截断文件不再被当作“已下载”。
+- **重启恢复误删文件**：长度不符的文件改为改名隔离（`.corrupt-<ts>`），不再直接删除；
+  `.part` 已满时收尾并补写 manifest，避免孤儿文件。
+- **失败任务残留 `.part`**：清除失败记录时同步清理临时文件。
+- **ASR 轮询无限等待**：增加 6 小时总超时、连续错误上限 5 次与指数退避（2s→60s）；
+  鉴权/参数错误不重试。
+- **ASR 取消用错 provider**：按任务模型判断 DashScope，并在中途切换 provider 后仍取消远端任务。
+- **ASR 自动保存被忽略**：文件转写路径现在遵守 `asrAutoSave`，关闭时不写字幕文件。
+- **播放完成判定依赖 `playing`**：以“完成事件前的播放意图”决定是否连播/循环，避免自动
+  连播静默失效。
+- **模拟模式播到结尾后无法重播**：再次播放会先归零，不再立即再次 completed。
+- **删除当前曲目时历史记错曲目**：先按被删曲目记录历史，再切到下一首。
+- **收藏同步分页上限过低**：从 20 页提升到 200 页（约 1 万条），并向云端回传评分。
+- **播放页每帧新建 ThemeData**：沉浸式暗色主题按基础 ColorScheme 缓存。
+
+### Added
+- `test/db_test.dart`、`test/player_controller_sim_test.dart`；
+  下载并发/备份恢复、ASR 退避/错误分类、播放连播/重播/删曲历史等回归用例。
+
+## [0.1.0-alpha.1] - 2026-11-04
+
+首个闭门 Alpha 构建（展示名 **Alpha 0.1.0**，build 1）。
+本轮以「可维护的地基」为目标，不新增用户功能。
+
+### Added
+- **SQLite 数据层**：`AppDatabase`（schema v1，WAL）与文档表；
+  `CollectionDao` / `MarkerDao` / `SearchHistoryDao`；全部原 JSON 文件存储迁移入库。
+- **Agent 规范文档**：`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/CONVENTIONS.md`、
+  `docs/DB_SCHEMA.md`、`docs/PROJECT_MANAGEMENT.md`、`docs/ROADMAP.md`。
+- **版本与发布管理**：版本单一来源 + `test/version_consistency_test.dart`；
+  `CHANGELOG.md`；Android 正式签名脚手架（`key.properties.example`、R8/proguard）。
+- **CI**：GitHub Actions 运行 `flutter analyze` 与 `flutter test`。
+
+### Changed
+- 启动流程：数据库/本地会话先就绪，网络校验移至首帧后（8s 超时，失败降级匿名）。
+- 搜索结果/资料库写操作改为「内存先行 + DAO 异步落库」。
+- 进入后台时强制 flush 设置与下载索引。
+- Release 构建开启 R8 与资源压缩；无签名材料时仍回退 debug 签名（仅限本地验证）。
+- 版本号从 `1.0.0+1` 调整为 `0.1.0-alpha.1+1`。
+
+### Fixed
+- 弱网冷启动白屏数十秒（首帧阻塞网络）。
+- 加载中切换排序/筛选导致列表永久停在 loading。
+- 搜索历史先 flush 后 write 导致不落盘。
+- 下载断点续传未校验 `Content-Range.start`，可能静默损坏文件。
+- 401 恢复流程可无限重试、并发请求重复登录。
+- `LocalJsonStore.dispose()` 取消定时器但不落盘导致退出丢数据。
+- 桌面/测试环境的 SQLite 初始化（FFI / 无 isolate 工厂）。
+
+### Known Issues
+- Windows/Linux 桌面无音频输出（模拟模式）。
+- iOS 未真机验证；ATS 仍允许明文以兼容自建服务器。
+- 播放页 3,078 行、播放控制器 2,101 行，重构计划见 ROADMAP 阶段 2。
+- 专门播放列表、下载/ASR 任务仍以文档快照存储。
+- 全量测试 575 用例通过；`flutter analyze` 0 issue；Release APK 在启用 R8 后构建通过（64.06 MB）。

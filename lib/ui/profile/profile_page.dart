@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,8 +9,9 @@ import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
-import '../../data/models/collection.dart';
-import '../../data/models/work.dart';
+import '../../services/backup/backup_service.dart';
+import '../../services/markers/marker_store.dart';
+import '../../state/app_settings.dart';
 import '../../state/asr_state.dart';
 import '../../state/auth_state.dart';
 import '../../state/downloads_state.dart';
@@ -165,19 +165,13 @@ class _ProfilePageState extends State<ProfilePage> {
     showSnack(context, '缓存已清理');
   }
 
-  Future<void> _exportData(CollectionState collection) async {
-    final payload = <String, dynamic>{
-      'app': AppInfo.appName,
-      'version': AppInfo.version,
-      'exportedAt': DateTime.now().toIso8601String(),
-      'favorites': [for (final entry in collection.favorites) entry.toJson()],
-      'playlists': [
-        for (final playlist in collection.playlists) playlist.toJson(),
-      ],
-      'history': [for (final entry in collection.history) entry.toJson()],
-    };
-    final json = const JsonEncoder.withIndent('  ').convert(payload);
+  BackupService _backupService(CollectionState collection) => BackupService(
+    collection: collection,
+    markers: context.read<MarkerStore>(),
+    settings: context.read<AppSettings>(),
+  );
 
+  Future<void> _exportData(CollectionState collection) async {
     final action = await showDialog<String>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
@@ -186,7 +180,7 @@ class _ProfilePageState extends State<ProfilePage> {
           ListTile(
             leading: const Icon(Icons.copy_all_outlined),
             title: const Text('复制到剪贴板'),
-            subtitle: const Text('收藏 / 收藏夹 / 播放历史 JSON'),
+            subtitle: const Text('收藏 / 收藏夹 / 播放历史 / 标记 / 设置 JSON'),
             onTap: () => Navigator.of(dialogContext).pop('clipboard'),
           ),
           ListTile(
@@ -199,6 +193,16 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
     if (action == null || !mounted) return;
+
+    String json;
+    try {
+      json = await _backupService(collection).exportJson();
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, '导出失败：$error', error: true);
+      return;
+    }
+    if (!mounted) return;
     if (action == 'clipboard') {
       try {
         await Clipboard.setData(ClipboardData(text: json));
@@ -217,7 +221,7 @@ class _ProfilePageState extends State<ProfilePage> {
           .toIso8601String()
           .replaceAll(RegExp(r'[:.]'), '-')
           .substring(0, 19);
-      final file = File('${dir.path}/kikoe-data-$stamp.json');
+      final file = File('${dir.path}/kikoe-backup-$stamp.json');
       await file.writeAsString(json, flush: true);
       if (!mounted) return;
       showSnack(context, '已导出到 ${file.path}');
@@ -238,8 +242,8 @@ class _ProfilePageState extends State<ProfilePage> {
           children: [
             const Text(
               '粘贴由「导出数据」生成的 JSON 内容。'
-              '导入只会新增缺失的收藏 / 收藏夹 / 播放历史，不会删除现有数据；'
-              '登录状态下收藏会同步到云端。',
+              '导入只会新增缺失的收藏 / 收藏夹 / 历史 / 标记，并恢复设置；'
+              '不会删除现有数据，也不会导入服务器地址或登录凭据。',
               style: TextStyle(fontSize: 12, height: 1.5),
             ),
             const SizedBox(height: 12),
@@ -250,8 +254,7 @@ class _ProfilePageState extends State<ProfilePage> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: const InputDecoration(
-                hintText:
-                    '{"favorites": [...], "playlists": [...], "history": [...]}',
+                hintText: '{"schema":2,"favorites":[...],"markers":[...]}',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -276,7 +279,7 @@ class _ProfilePageState extends State<ProfilePage> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('确认导入'),
-        content: const Text('将把备份中的收藏、收藏夹与播放历史合并到本机，是否继续？'),
+        content: const Text('将把备份中的收藏、收藏夹、历史、标记与设置合并到本机，是否继续？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -290,70 +293,23 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    final message = await _applyImport(collection, raw);
-    if (!mounted) return;
-    showSnack(context, message, error: message.startsWith('导入失败'));
-  }
-
-  Future<String> _applyImport(CollectionState collection, String raw) async {
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return '导入失败：数据格式不正确';
-      var favorites = 0;
-      var playlists = 0;
-      var history = 0;
-
-      final favoriteItems = decoded['favorites'];
-      if (favoriteItems is List) {
-        for (final item in favoriteItems.whereType<Map>()) {
-          final workJson = item['work'];
-          if (workJson is! Map) continue;
-          try {
-            final work = Work.fromJson(Map<String, dynamic>.from(workJson));
-            if (!collection.isFavorite(work.id)) {
-              await collection.toggleFavorite(work);
-              favorites++;
-            }
-          } catch (_) {}
-        }
-      }
-
-      final playlistItems = decoded['playlists'];
-      if (playlistItems is List) {
-        for (final item in playlistItems.whereType<Map>()) {
-          try {
-            final name = (item['name'] ?? '导入收藏夹').toString();
-            final created = await collection.createPlaylist(name);
-            final works = item['works'];
-            if (works is List) {
-              for (final workJson in works.whereType<Map>()) {
-                try {
-                  await collection.addToPlaylist(
-                    created.id,
-                    Work.fromJson(Map<String, dynamic>.from(workJson)),
-                  );
-                } catch (_) {}
-              }
-            }
-            playlists++;
-          } catch (_) {}
-        }
-      }
-
-      final historyItems = decoded['history'];
-      if (historyItems is List) {
-        for (final item in historyItems.whereType<Map>()) {
-          try {
-            await collection.recordHistory(
-              HistoryEntry.fromJson(Map<String, dynamic>.from(item)),
-            );
-            history++;
-          } catch (_) {}
-        }
-      }
-      return '导入完成：收藏 $favorites · 收藏夹 $playlists · 历史 $history';
+      final result = await _backupService(collection).importJson(raw);
+      if (!mounted) return;
+      final parts = <String>[
+        '收藏 ${result.favorites}',
+        '收藏夹 ${result.playlists}',
+        '历史 ${result.history}',
+        '标记 ${result.markers}',
+        if (result.settingsApplied) '设置已恢复',
+      ];
+      showSnack(context, '导入完成：${parts.join(' · ')}');
+    } on BackupException catch (error) {
+      if (!mounted) return;
+      showSnack(context, '导入失败：${error.message}', error: true);
     } catch (error) {
-      return '导入失败：$error';
+      if (!mounted) return;
+      showSnack(context, '导入失败：$error', error: true);
     }
   }
 
@@ -602,7 +558,7 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 24),
               Center(
                 child: Text(
-                  '${AppInfo.appName} v${AppInfo.version} · ${AppInfo.subtitle}',
+                  '${AppInfo.appName} ${AppInfo.displayVersion} · ${AppInfo.subtitle}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
                   ),

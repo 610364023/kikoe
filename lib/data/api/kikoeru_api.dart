@@ -36,7 +36,8 @@ class KikoeruApi {
   /// 401 时的全局回调（由 AuthState 注册，用于静默重新登录）。
   Future<void> Function()? onUnauthorized;
 
-  bool _handlingUnauthorized = false;
+  /// 进行中的重新登录流程（并发 401 共享同一次刷新，避免重复登录）。
+  Future<void>? _refreshFuture;
 
   String get baseUrl => _baseUrl;
   String get origin => _origin;
@@ -51,6 +52,20 @@ class KikoeruApi {
         if (_token != null && _token!.isNotEmpty)
           'Authorization': 'Bearer $_token',
       };
+
+  /// 仅对同源 URL 返回鉴权头；第三方 CDN（封面/媒体直链）绝不携带 token。
+  Map<String, String> authHeadersFor(String url) {
+    final token = _token;
+    if (token == null || token.isEmpty || url.isEmpty) return const {};
+    final uri = Uri.tryParse(url);
+    if (uri == null) return const {};
+    final origin = Uri.tryParse(_origin);
+    if (origin == null) return const {};
+    if (uri.scheme != origin.scheme || uri.host != origin.host) {
+      return const {};
+    }
+    return authHeaders;
+  }
 
   /// 归一化服务器地址：支持 "api.asmr.one"、"http://ip:8888/api" 等写法。
   static String normalizeBaseUrl(String input) {
@@ -117,25 +132,28 @@ class KikoeruApi {
         handler.next(options);
       },
       onError: (error, handler) async {
-        if (error.response?.statusCode == 401 && !_handlingUnauthorized) {
-          final handlerCallback = onUnauthorized;
-          if (handlerCallback != null) {
-            _handlingUnauthorized = true;
+        final options = error.requestOptions;
+        final alreadyRetried = options.extra['kikoe_auth_retried'] == true;
+        if (error.response?.statusCode == 401 && !alreadyRetried) {
+          // 并发 401 共享同一次刷新；刷新完成后每个请求各自重试一次。
+          final refresh = _refreshFuture ??= _runUnauthorizedCallback();
+          try {
+            await refresh;
+          } catch (_) {
+            // 刷新失败：保留原始 401，不继续重试。
+          } finally {
+            if (identical(_refreshFuture, refresh)) _refreshFuture = null;
+          }
+          if (_token != null && _token!.isNotEmpty) {
             try {
-              await handlerCallback();
-            } catch (_) {
-            } finally {
-              _handlingUnauthorized = false;
-            }
-            // 刷新 token 后重试一次
-            try {
-              final options = error.requestOptions;
-              if (_token != null && _token!.isNotEmpty) {
-                options.headers['Authorization'] = 'Bearer $_token';
-              }
+              options.extra['kikoe_auth_retried'] = true;
+              options.headers['Authorization'] = 'Bearer $_token';
               final retryResponse = await _dio.fetch<dynamic>(options);
-              return handler.resolve(retryResponse);
-            } catch (_) {}
+              handler.resolve(retryResponse);
+              return;
+            } catch (_) {
+              // 重试仍失败：交回原始错误。
+            }
           }
         }
         handler.next(error);
@@ -152,6 +170,17 @@ class KikoeruApi {
       ));
     }
     return dio;
+  }
+
+  /// 执行 401 恢复回调；异常在此吞掉，由调用方决定是否重试。
+  Future<void> _runUnauthorizedCallback() async {
+    final callback = onUnauthorized;
+    if (callback == null) return;
+    try {
+      await callback();
+    } catch (error) {
+      developer.log('401 恢复失败: $error', name: 'auth');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -562,21 +591,9 @@ class KikoeruApi {
     }
     final resolved = Uri.tryParse(value);
     if (resolved == null) return value;
-    final token = _token;
-    if (token != null &&
-        token.isNotEmpty &&
-        resolved.host == Uri.parse(_origin).host &&
-        !resolved.queryParameters.containsKey('token') &&
-        (resolved.path.startsWith('/api/media') ||
-            resolved.path.startsWith('/api/cover') ||
-            resolved.path.startsWith('/api/works'))) {
-      return resolved
-          .replace(queryParameters: {
-            ...resolved.queryParameters,
-            'token': token,
-          })
-          .toString();
-    }
+    // 鉴权统一走 Authorization header（见 [authHeaders]），不再把 token 拼进 URL：
+    // - URL 会进入图片/媒体缓存键与日志，token 轮换后缓存全部失效且存在泄漏风险；
+    // - 封面/字幕/播放等调用方必须显式携带 header。
     return value;
   }
 
@@ -588,7 +605,8 @@ class KikoeruApi {
         target,
         options: Options(
           responseType: ResponseType.plain,
-          headers: authHeaders,
+          // 只对同源地址发送鉴权头，避免把 token 泄露给第三方 CDN。
+          headers: authHeadersFor(target),
           validateStatus: (status) => status != null && status < 500,
         ),
       );

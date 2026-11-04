@@ -111,6 +111,21 @@ void main() {
       expect(api.token, isNull);
     });
 
+    test('authHeadersFor 只对同源 URL 发送鉴权（避免 CDN 泄漏 token）', () {
+      final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
+      api.setToken('t');
+      expect(
+        api.authHeadersFor('https://api.asmr.one/api/cover/1.jpg'),
+        {'Authorization': 'Bearer t'},
+      );
+      expect(
+        api.authHeadersFor('https://raw.kiko-play-niptan.one/a.mp3'),
+        isEmpty,
+      );
+      expect(api.authHeadersFor(''), isEmpty);
+      expect(api.authHeadersFor('not a uri'), isEmpty);
+    });
+
     test('configure 归一化并重建 Dio（保留 token）', () {
       final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
       api.setToken('t');
@@ -174,21 +189,20 @@ void main() {
       expect(api.resolveMediaUrl(absolute), absolute);
     });
 
-    test('同源路径注入 token', () {
+    test('同源路径不再把 token 拼进 URL（鉴权走 header）', () {
       final api = _apiWith(_StubHttpAdapter(
         (_) async => _jsonBody({}),
       ), token: 'tok');
       final media = Uri.parse(api.resolveMediaUrl('/api/media/stream/1/2'));
       expect(media.host, 'api.asmr.one');
       expect(media.path, '/api/media/stream/1/2');
-      expect(media.queryParameters['token'], 'tok');
+      expect(media.queryParameters, isEmpty);
+      expect(api.authHeaders['Authorization'], 'Bearer tok');
 
       final cover =
           Uri.parse(api.resolveMediaUrl('/api/cover/1.jpg?type=sam'));
-      expect(cover.queryParameters, {'type': 'sam', 'token': 'tok'});
-
-      final works = api.resolveMediaUrl('/api/works/1/cover');
-      expect(works, contains('token=tok'));
+      expect(cover.queryParameters, {'type': 'sam'});
+      expect(api.resolveMediaUrl('/api/works/1/cover'), isNot(contains('token=')));
     });
 
     test('CDN / 非媒体接口不注入 token', () {
@@ -203,7 +217,7 @@ void main() {
       expect(health, isNot(contains('token=')));
     });
 
-    test('已有 token 参数时不重复注入', () {
+    test('URL 自带 token 参数时保持原样（兼容旧服务端）', () {
       final api = _apiWith(_StubHttpAdapter(
         (_) async => _jsonBody({}),
       ), token: 'tok');
@@ -240,7 +254,7 @@ void main() {
         'subtitle': '1',
       });
       expect(request.headers['Accept'], 'application/json');
-      expect(request.headers['User-Agent'], contains('Kikoe/1.0.0'));
+      expect(request.headers['User-Agent'], contains('Kikoe/${AppInfo.version}'));
       expect(page.works.length, 1);
       expect(page.works.single.id, 1707990);
       expect(page.pagination.totalCount, 62976);
@@ -418,9 +432,9 @@ void main() {
       expect(circles.first.id, 37739);
     });
 
-    test('fetchText：返回纯文本并在同源路径注入 token', () async {
+    test('fetchText：返回纯文本，鉴权走 header 而不是 URL token', () async {
       final adapter = _StubHttpAdapter((options) async {
-        expect(options.uri.queryParameters['token'], 'tok');
+        expect(options.uri.queryParameters.containsKey('token'), isFalse);
         return _textBody('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n');
       });
       final api = _apiWith(adapter, token: 'tok');
@@ -573,6 +587,24 @@ void main() {
     expect(page.works.length, 1);
     expect(adapter.requests.length, 2);
     expect(adapter.requests.last.headers['Authorization'], 'Bearer new-token');
+  });
+
+  test('401 刷新后仍 401：最多重试一次，不无限递归', () async {
+    final adapter = _StubHttpAdapter((options) async {
+      return _jsonBody({'message': 'still expired'}, status: 401);
+    });
+    final api = _apiWith(adapter, token: 'old-token');
+    var callbackCount = 0;
+    api.onUnauthorized = () async {
+      callbackCount++;
+      api.setToken('new-token');
+    };
+    await expectLater(
+      api.fetchWorks(),
+      throwsA(isA<ApiException>()),
+    );
+    expect(callbackCount, 1);
+    expect(adapter.requests.length, 2, reason: '初始请求 + 一次重试');
   });
 
   group('ApiException', () {

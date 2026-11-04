@@ -35,9 +35,9 @@ void main() {
   }
 
   Finder navLabel(String label) => find.descendant(
-        of: find.byType(NavigationBar),
-        matching: find.text(label),
-      );
+    of: find.byType(NavigationBar),
+    matching: find.text(label),
+  );
 
   testWidgets('底部导航三个标签；搜索框仅在首页 AppBar；无顶部常驻搜索栏', (tester) async {
     await pumpShell(tester);
@@ -80,6 +80,29 @@ void main() {
     expect(find.text('本地内容'), findsOneWidget);
     expect(find.text('Track1 第1轨'), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-field')), findsNothing);
+  });
+
+  testWidgets('首页全屏搜索：隐藏底栏与迷你播放器，返回后恢复', (tester) async {
+    await pumpShell(tester);
+    harness.playback.seedPlayingTrack();
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Track1 第1轨'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-search-field')));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(find.byKey(const ValueKey('home-search-panel')), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(MiniPlayer), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(find.byKey(const ValueKey('home-search-panel')), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(MiniPlayer), findsOneWidget);
   });
 
   testWidgets('再次点击当前标签会回到该标签根页面', (tester) async {

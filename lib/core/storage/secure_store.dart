@@ -1,8 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// 敏感信息存证（登录 token / 密码 / 服务器地址）。
@@ -61,58 +56,6 @@ class SecureStore {
     } catch (_) {
       _useFallback = true;
     }
-  }
-}
-
-/// 持久化到文件的 JSON 读写小工具（用于收藏、字幕缓存等）。
-class JsonFileStore {
-  JsonFileStore(this.file);
-
-  final File file;
-  Map<String, dynamic>? _cache;
-  Timer? _writeTimer;
-
-  Future<Map<String, dynamic>> read() async {
-    if (_cache != null) return _cache!;
-    try {
-      if (await file.exists()) {
-        final raw = await file.readAsString();
-        if (raw.trim().isNotEmpty) {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map<String, dynamic>) {
-            _cache = decoded;
-            return _cache!;
-          }
-        }
-      }
-    } catch (e) {
-      if (kDebugMode) debugPrint('JsonFileStore.read failed: $e');
-    }
-    _cache = <String, dynamic>{};
-    return _cache!;
-  }
-
-  void write(Map<String, dynamic> data) {
-    _cache = data;
-    _writeTimer?.cancel();
-    _writeTimer = Timer(const Duration(milliseconds: 250), flush);
-  }
-
-  Future<void> flush() async {
-    _writeTimer?.cancel();
-    final data = _cache;
-    if (data == null) return;
-    try {
-      await file.parent.create(recursive: true);
-      await file.writeAsString(jsonEncode(data), flush: true);
-    } catch (e) {
-      if (kDebugMode) debugPrint('JsonFileStore.flush failed: $e');
-    }
-  }
-
-  Future<void> dispose() async {
-    _writeTimer?.cancel();
-    await flush();
   }
 }
 

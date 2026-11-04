@@ -124,12 +124,13 @@ class DedicatedPlaylistCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final services = context.read<AppServices>();
     final raw = playlist.entries.isEmpty
         ? null
         : playlist.entries.first.coverUrl;
     final resolved = (raw == null || raw.trim().isEmpty)
         ? ''
-        : context.read<AppServices>().api.resolveMediaUrl(raw.trim());
+        : services.api.resolveMediaUrl(raw.trim());
 
     Widget child;
     if (resolved.isEmpty) {
@@ -137,6 +138,7 @@ class DedicatedPlaylistCover extends StatelessWidget {
     } else {
       child = CachedNetworkImage(
         imageUrl: resolved,
+        httpHeaders: services.api.authHeadersFor(resolved),
         fit: BoxFit.cover,
         width: size,
         height: size,

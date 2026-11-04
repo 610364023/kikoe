@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/app_services.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/core/storage/local_store.dart';
 import 'package:kikoe/core/storage/secure_store.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
@@ -231,15 +232,8 @@ void main() {
     try {
       await SecureStore.instance.deleteAll();
     } catch (_) {}
-    final storesDir = Directory(
-      '${root.path}${Platform.pathSeparator}support'
-      '${Platform.pathSeparator}stores',
-    );
-    if (!storesDir.existsSync()) storesDir.createSync(recursive: true);
-    final storeFile = File(
-      '${storesDir.path}${Platform.pathSeparator}asr_tasks_test.json',
-    );
-    if (storeFile.existsSync()) storeFile.deleteSync();
+    // 每个用例清空任务文档（JSON 文件已迁移到 SQLite）。
+    await AppDatabase.instance.deleteDocument('asr_tasks_test');
     store = LocalJsonStore('asr_tasks_test');
 
     final settings = await AppSettings.load();
@@ -395,6 +389,30 @@ void main() {
     final jobB = await futureB;
     expect(jobB.status, AsrJobStatus.failed);
     expect(jobB.error, contains('boom'));
+  });
+
+  test('失败但已拿到 taskId：再次 generate 复用远端任务而不重新上传', () async {
+    final work = _work(9);
+    final future = state.generate(work: work, track: _track(work, '9/1'));
+    await _waitUntil(() => fake.started.contains('9/1'), reason: '首次提交');
+    fake.fail('9/1', const AsrException('网络中断', kind: AsrErrorKind.network));
+    final failed = await future;
+    expect(failed.status, AsrJobStatus.failed);
+    expect(failed.taskId, 'task-9/1');
+
+    fake.started.clear();
+    final resumedFuture = state.generate(
+      work: work,
+      track: _track(work, '9/1'),
+    );
+    await _waitUntil(
+      () => fake.started.contains('resume:9/1'),
+      reason: '应走 resumeFiletrans',
+    );
+    expect(fake.started, isNot(contains('9/1')), reason: '不应重新上传');
+    fake.complete('9/1');
+    final done = await resumedFuture;
+    expect(done.status, AsrJobStatus.done);
   });
 
   test('完成结果持久化；重启恢复：done/有 taskId/无 taskId 三种', () async {

@@ -15,12 +15,14 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/app_services.dart';
 import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/core/storage/local_store.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
 import 'package:kikoe/data/models/download.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/download/disk_space.dart';
+import 'package:kikoe/services/download/network_status.dart';
 import 'package:kikoe/services/playback/persistent_playlist_store.dart';
 import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
@@ -197,6 +199,9 @@ void main() {
 
   setUp(() async {
     DiskSpaceProbe.override = (_) async => 10 * 1024 * 1024 * 1024;
+    settings.downloadLimitMb = 0;
+    settings.wifiOnlyDownloads = false;
+    NetworkStatusProbe.isWifiOverride = () async => true;
     adapter.failFirst = 0;
     adapter.fixedStatus = null;
     adapter.chunkDelay = Duration.zero;
@@ -210,14 +215,8 @@ void main() {
       await AppPaths.clearDirectory(AppPaths.lyrics);
     } catch (_) {}
     try {
-      // LocalJsonStore 落在 getApplicationSupportDirectory()/stores/ 下
-      // （注意不是 AppPaths.root，后者是 support/kikoe）。
-      final indexFile = File(
-        '${root.path}${Platform.pathSeparator}support'
-        '${Platform.pathSeparator}stores'
-        '${Platform.pathSeparator}${StorageKeys.downloadsIndex}.json',
-      );
-      if (await indexFile.exists()) await indexFile.delete();
+      // 下载索引现在存于 SQLite documents 表，按 scope 清理即可。
+      await AppDatabase.instance.deleteDocument(StorageKeys.downloadsIndex);
     } catch (_) {}
     DownloadManifestStore.instance.invalidate();
     // 让上一用例 dispose 后残留的微任务/落盘回调收尾，避免跨用例串扰。
@@ -323,6 +322,149 @@ void main() {
       'dedupe download complete',
     );
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('并发完成同一作品：manifest 不丢条目、文件全部落盘', () async {
+    final downloads = DownloadsState(services);
+    addTearDown(downloads.dispose);
+    await downloads.initialize();
+    final work = makeWork(14006);
+    adapter.chunkDelay = const Duration(milliseconds: 20);
+    for (var index = 1; index <= 3; index++) {
+      await downloads.downloadTrack(
+        work,
+        makeTrack(work, '14006/$index'),
+        includeSubtitle: false,
+      );
+    }
+    await _waitFor(
+      () => downloads.downloadedWork(work.id)?.tracks.length == 3,
+      'concurrent manifest merge',
+      timeout: const Duration(seconds: 20),
+    );
+    final manifest = await DownloadManifestStore.instance.read(
+      work.id,
+      refresh: true,
+    );
+    expect(manifest, isNotNull);
+    expect(
+      manifest!.tracks.map((track) => track.key).toSet(),
+      {'14006/1', '14006/2', '14006/3'},
+    );
+    for (final track in manifest.tracks) {
+      expect(File(track.localPath).existsSync(), isTrue);
+    }
+  }, timeout: const Timeout(Duration(seconds: 45)));
+
+  test('manifest 主文件缺失时从 .bak 恢复并写回', () async {
+    final store = DownloadManifestStore.instance;
+    final work = makeWork(14007);
+    final manifest = DownloadedWork(
+      work: work,
+      tracks: const <DownloadedTrack>[],
+      downloadedAt: DateTime(2026, 11, 4),
+    );
+    await store.write(manifest);
+    final file = await store.manifestFile(work.id);
+    expect(await file.exists(), isTrue);
+    // 模拟“已备份但尚未重命名”的崩溃现场。
+    await file.rename('${file.path}.bak');
+    final restored = await store.read(work.id, refresh: true);
+    expect(restored?.work.id, work.id);
+    expect(await file.exists(), isTrue, reason: '恢复后应写回正式 manifest');
+  });
+
+  test('启动清理孤立的 .part，保留近期文件', () async {
+    final dir = await AppPaths.workDownloadDir(14008);
+    final orphan = File('${dir.path}${Platform.pathSeparator}orphan.mp3.part');
+    await orphan.writeAsBytes(<int>[1, 2, 3]);
+    await orphan.setLastModified(
+      DateTime.now().subtract(const Duration(hours: 2)),
+    );
+    final fresh = File('${dir.path}${Platform.pathSeparator}fresh.mp3.part');
+    await fresh.writeAsBytes(<int>[4, 5]);
+
+    final downloads = DownloadsState(services);
+    addTearDown(downloads.dispose);
+    await downloads.initialize();
+
+    expect(await orphan.exists(), isFalse, reason: '陈旧孤立断点应被清理');
+    expect(await fresh.exists(), isTrue, reason: '近期断点可能仍在写入，应保留');
+  });
+
+  test('下载配额：已用空间 + 本次需求超过配额时任务失败并提示', () async {
+    settings.downloadLimitMb = 1; // 1 MB
+    final dir = await AppPaths.workDownloadDir(14009);
+    final filler = File('${dir.path}${Platform.pathSeparator}filler.bin');
+    await filler.writeAsBytes(List<int>.filled(950 * 1024, 0));
+    final downloads = DownloadsState(services);
+    addTearDown(downloads.dispose);
+    await downloads.initialize();
+    final work = makeWork(14009);
+    await downloads.downloadTrack(
+      work,
+      makeTrack(work, '14009/1'),
+      includeSubtitle: false,
+    );
+    await _waitFor(
+      () => downloads.tasks.any(
+        (task) =>
+            task.status == DownloadStatus.failed &&
+            (task.error?.contains('下载配额') ?? false),
+      ),
+      'quota failed',
+    );
+    final task = downloads.taskFor('14009/1');
+    expect(task?.error, contains('下载配额'));
+  });
+
+  test('仅 Wi-Fi 下载：移动网络下任务失败并给出提示', () async {
+    settings.wifiOnlyDownloads = true;
+    NetworkStatusProbe.isWifiOverride = () async => false;
+    final downloads = DownloadsState(services);
+    addTearDown(downloads.dispose);
+    await downloads.initialize();
+    final work = makeWork(14010);
+    await downloads.downloadTrack(
+      work,
+      makeTrack(work, '14010/1'),
+      includeSubtitle: false,
+    );
+    await _waitFor(
+      () => downloads.tasks.any(
+        (task) =>
+            task.status == DownloadStatus.failed &&
+            (task.error?.contains('仅 Wi-Fi') ?? false),
+      ),
+      'wifi-only failed',
+    );
+    expect(downloads.taskFor('14010/1')?.error, contains('仅 Wi-Fi'));
+  });
+
+  test('Wi-Fi 恢复后自动重试被网络限制的任务', () async {
+    settings.wifiOnlyDownloads = true;
+    NetworkStatusProbe.isWifiOverride = () async => false;
+    final downloads = DownloadsState(services);
+    addTearDown(downloads.dispose);
+    await downloads.initialize();
+    final work = makeWork(14011);
+    await downloads.downloadTrack(
+      work,
+      makeTrack(work, '14011/1'),
+      includeSubtitle: false,
+    );
+    await _waitFor(
+      () => downloads.taskFor('14011/1')?.status == DownloadStatus.failed,
+      'wifi blocked',
+    );
+
+    NetworkStatusProbe.isWifiOverride = () async => true;
+    await downloads.retryWifiBlocked();
+    await _waitFor(
+      () => downloads.taskFor('14011/1')?.status == DownloadStatus.completed,
+      'wifi resumed',
+    );
+    expect(downloads.taskFor('14011/1')?.error ?? '', isEmpty);
+  });
 
   test('磁盘空间不足：任务失败并给出明确错误、不发请求', () async {
     DiskSpaceProbe.override = (_) async => 1024; // 1KB

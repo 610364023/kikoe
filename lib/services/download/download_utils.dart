@@ -107,6 +107,16 @@ ContentRange? parseContentRange(String? header) {
   return ContentRange(start: start, end: end, total: total);
 }
 
+/// 断点续传一致性校验：服务端 206 响应的起点必须等于本地已写入的字节数。
+///
+/// - [receivedBytes] 为 0 表示本来就是全量下载，无需校验；
+/// - 缺少 `Content-Range` 或起点不一致时返回 false，调用方必须丢弃 `.part` 重下，
+///   否则直接 append 会得到损坏文件。
+bool isResumeRangeValid(int receivedBytes, ContentRange? range) {
+  if (receivedBytes <= 0) return true;
+  return range?.start != null && range!.start == receivedBytes;
+}
+
 /// 下载进度（0.0 ~ 1.0）。
 double downloadProgress(int receivedBytes, int totalBytes) {
   if (totalBytes <= 0) return 0;

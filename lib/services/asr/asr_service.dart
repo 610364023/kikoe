@@ -212,7 +212,9 @@ class AsrService {
     final dioCancel = CancelToken();
     cancelToken?.register(dioCancel);
     try {
-      final headers = <String, String>{...services.api.authHeaders};
+      final headers = <String, String>{
+        ...services.api.authHeadersFor(url),
+      };
       if (received > 0) headers['Range'] = 'bytes=$received-';
       Response<ResponseBody> response;
       try {

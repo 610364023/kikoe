@@ -607,7 +607,7 @@ void main() {
     expect(find.byKey(const Key('open-player')), findsOneWidget);
   });
 
-  testWidgets('系统返回键在歌词模式直接退出播放页', (tester) async {
+  testWidgets('系统返回键先退出歌词模式，再退出播放页', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpLauncher(tester);
     await openPlayerFromLauncher(tester);
@@ -617,10 +617,29 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 6);
+    expect(find.byType(PlayerPage), findsOneWidget, reason: '第一次返回只关闭歌词');
+    expect(find.byKey(const Key('lyrics-close')), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
     await drainImageCacheTimers(tester);
 
     expect(find.byType(PlayerPage), findsNothing);
     expect(find.byKey(const Key('open-player')), findsOneWidget);
+  });
+
+  testWidgets('封面提供图片语义标签', (tester) async {
+    final handle = tester.ensureSemantics();
+    harness.playback.seedPlayingTrack();
+    await pumpLauncher(tester);
+    await openPlayerFromLauncher(tester);
+    final semantics = tester.getSemantics(
+      find.byKey(const Key('player-cover')),
+    );
+    expect(semantics.label, contains('播放封面'));
+    handle.dispose();
   });
 
   testWidgets('封面模式下滑手势退出播放页', (tester) async {

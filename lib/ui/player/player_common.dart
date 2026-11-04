@@ -111,6 +111,10 @@ class PlayerCoverImage extends StatelessWidget {
         ? placeholder
         : CachedNetworkImage(
             imageUrl: imageUrl,
+            httpHeaders: context
+                .read<AppServices>()
+                .api
+                .authHeadersFor(imageUrl),
             fit: fit,
             width: width,
             height: height,
@@ -244,7 +248,10 @@ class _PlayerAspectCoverState extends State<PlayerAspectCover> {
 
   void _resolve(String url) {
     try {
-      final provider = CachedNetworkImageProvider(url);
+      final provider = CachedNetworkImageProvider(
+        url,
+        headers: context.read<AppServices>().api.authHeadersFor(url),
+      );
       final stream = provider.resolve(const ImageConfiguration());
       final listener = ImageStreamListener((info, _) {
         if (!mounted || _url != url) return;
@@ -315,6 +322,10 @@ class PlayerCoverThumb extends StatelessWidget {
                   ? placeholder
                   : CachedNetworkImage(
                       imageUrl: imageUrl,
+                      httpHeaders: context
+                          .read<AppServices>()
+                          .api
+                          .authHeadersFor(imageUrl),
                       fit: BoxFit.cover,
                       fadeInDuration: const Duration(milliseconds: 160),
                       placeholder: (_, __) => placeholder,
@@ -384,6 +395,10 @@ class PlayerCoverStrip extends StatelessWidget {
             ? placeholder
             : CachedNetworkImage(
                 imageUrl: imageUrl,
+                httpHeaders: context
+                    .read<AppServices>()
+                    .api
+                    .authHeadersFor(imageUrl),
                 fit: BoxFit.cover,
                 fadeInDuration: const Duration(milliseconds: 160),
                 placeholder: (_, __) => placeholder,

@@ -92,7 +92,7 @@ class MediaResolver {
         return ResolvedMedia(
           url: networkUrl,
           localPath: cached.path,
-          headers: services.api.authHeaders,
+          headers: services.api.authHeadersFor(networkUrl),
           fromCache: true,
         );
       }
@@ -101,7 +101,9 @@ class MediaResolver {
     // 4) 网络流。
     return ResolvedMedia(
       url: networkUrl,
-      headers: networkUrl.isEmpty ? const {} : services.api.authHeaders,
+      headers: networkUrl.isEmpty
+          ? const {}
+          : services.api.authHeadersFor(networkUrl),
     );
   }
 
