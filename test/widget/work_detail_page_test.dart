@@ -1,14 +1,9 @@
 import 'package:flutter/material.dart'
-    show
-        BackdropFilter,
-        CustomScrollView,
-        Icons,
-        Scrollable,
-        ScrollableState,
-        ValueKey;
+    show BackdropFilter, CustomScrollView, Icons, Scrollable, Text, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
+import 'package:kikoe/ui/work/detail_header.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
 import '../helpers/settle.dart';
@@ -67,7 +62,7 @@ void main() {
     await scrollDown(tester);
     expect(find.textContaining('Track1 第1轨'), findsWidgets);
     expect(find.textContaining('.vtt'), findsWidgets);
-    // 标签位于固定头部：文件列表滚动后 widget 仍常驻（折叠不销毁）。
+    // 标签位于固定头部：文件列表滚动后仍常驻可见。
     expect(find.text('无糖可乐'), findsOneWidget);
   });
 
@@ -83,6 +78,9 @@ void main() {
     expect(harness.playback.lastTracks.length, 3);
     expect(harness.playback.lastWork?.id, work.id);
     expect(harness.playback.current, isNotNull);
+    // 开始播放不再弹提示遮挡操作。
+    expect(find.textContaining('开始播放'), findsNothing);
+    expect(find.textContaining('随机播放'), findsNothing);
     // 从作品直接播放 → 清空播放来源。
     expect(harness.playbackSource.playlistName, isNull);
   });
@@ -129,43 +127,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('固定头部折叠：滚动后评分/标签/操作行高度收起，回滚展开', (tester) async {
+  testWidgets('固定头部不折叠：滚动后头部高度不变，标签与播放全部仍可见可点', (tester) async {
     await pumpDetail(tester);
     final work = TestData.work(0);
-    final collapsible = find.byKey(const ValueKey('detail-header-collapsible'));
-    expect(collapsible, findsOneWidget);
-    final expandedHeight = tester.getSize(collapsible).height;
-    expect(expandedHeight, greaterThan(80));
-    // 初始：标签与播放按钮在固定头部可见可点。
-    expect(find.text('无糖可乐'), findsOneWidget);
-    expect(find.text('播放全部').hitTestable(), findsOneWidget);
+    final header = find.byType(WorkDetailFixedHeader);
+    expect(header, findsOneWidget);
+    final headerHeight = tester.getSize(header).height;
+    final playButton = find.text('播放全部');
+    final playTop = tester.getTopLeft(playButton).dy;
 
-    // 向上滚动：先半程验证连续折叠（高度介于 0 与原高度之间），再完全折叠。
-    final position = tester.state<ScrollableState>(listScrollable).position;
-    position.jumpTo(30);
-    await tester.pump();
-    await pumpFrames(tester, count: 2);
-    final midHeight = tester.getSize(collapsible).height;
-    expect(midHeight, greaterThan(0));
-    expect(midHeight, lessThan(expandedHeight));
-    position.jumpTo(300);
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-    final collapsedHeight = tester.getSize(collapsible).height;
-    expect(collapsedHeight, lessThan(expandedHeight * 0.2));
-    // 标签仍在固定头部常驻（折叠时隐藏但不销毁）。
-    expect(find.text('无糖可乐'), findsOneWidget);
-    // 折叠后播放全部不可点击（IgnorePointer + 高度 0）。
-    expect(find.text('播放全部').hitTestable(), findsNothing);
-    // 封面与标题常驻。
+    // 顺序：播放全部 → 评分销量 → 标签。
+    expect(find.text('播放全部').hitTestable(), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.textContaining('评分').first).dy,
+      greaterThan(playTop),
+    );
+    expect(tester.getTopLeft(find.text('无糖可乐')).dy, greaterThan(playTop));
+    // 标题字号 14。
+    final titleText = tester.widget<Text>(find.text(work.title).first);
+    expect(titleText.style?.fontSize, 14);
+
+    // 向上滚动文件列表后：头部高度不变、标签/播放按钮仍可见可点。
+    await scrollDown(tester);
+    expect(tester.getSize(header).height, closeTo(headerHeight, 1));
+    expect(tester.getTopLeft(playButton).dy, closeTo(playTop, 1));
+    expect(playButton.hitTestable(), findsOneWidget);
+    expect(find.text('无糖可乐').hitTestable(), findsOneWidget);
     expect(find.text(work.title), findsWidgets);
-
-    // 回滚到顶部 → 平滑展开恢复。
-    position.jumpTo(0);
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    expect(tester.getSize(collapsible).height, closeTo(expandedHeight, 2));
-    expect(find.text('播放全部').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -1387,12 +1387,7 @@ class _FeedSkeleton extends StatelessWidget {
       context,
     ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-        AppSpacing.lg,
-      ),
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

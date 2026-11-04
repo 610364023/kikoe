@@ -1,6 +1,8 @@
-import 'package:flutter/material.dart' show ValueKey;
+import 'package:flutter/material.dart'
+    show BoxDecoration, BorderRadius, Container, Offset, Theme, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
@@ -60,6 +62,28 @@ void main() {
     final card = find.byKey(cardKey(work.id));
     // 第五轮：荣誉/标签/社团/声优合并为同一尺寸彩色 pill（WorkMetaPills）。
     expect(find.byType(WorkMetaPills), findsWidgets);
+    // 第十四轮：作品卡片增加轻阴影，保持无描边圆角。
+    final scheme = Theme.of(tester.element(card)).colorScheme;
+    final cardDecoration = tester
+        .widgetList<Container>(
+          find.descendant(of: card, matching: find.byType(Container)),
+        )
+        .map((container) => container.decoration)
+        .whereType<BoxDecoration>()
+        .firstWhere((decoration) => decoration.boxShadow?.isNotEmpty ?? false);
+    expect(cardDecoration.boxShadow, isNotEmpty);
+    expect(cardDecoration.boxShadow!.first.blurRadius, 12);
+    expect(cardDecoration.boxShadow!.first.offset, const Offset(0, 4));
+    expect(cardDecoration.borderRadius, BorderRadius.circular(AppRadius.md));
+    // 第十四轮：「全年龄」与普通标签一致的填充样式（无描边）。
+    final agePillText = find.descendant(of: card, matching: find.text('全年龄'));
+    expect(agePillText, findsOneWidget);
+    final agePillBox = tester.widget<Container>(
+      find.ancestor(of: agePillText, matching: find.byType(Container)).first,
+    );
+    final agePillDecoration = agePillBox.decoration! as BoxDecoration;
+    expect(agePillDecoration.border, isNull);
+    expect(agePillDecoration.color, scheme.surfaceContainerHighest);
     expect(
       find.descendant(of: card, matching: find.textContaining('#')),
       findsNothing,

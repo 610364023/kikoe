@@ -48,7 +48,7 @@ class WorkDetailPage extends StatefulWidget {
 class _WorkDetailPageState extends State<WorkDetailPage> {
   final WorkTrackCache _cache = WorkTrackCache();
 
-  /// 文件列表滚动控制器：固定头部据此平滑折叠信息/操作区。
+  /// 文件列表滚动控制器（滚动区专用；固定头部不随滚动折叠）。
   final ScrollController _scrollController = ScrollController();
 
   /// 先用传入的 Work 渲染（列表页已加载过，避免白屏）。
@@ -338,11 +338,10 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
         bottom: false,
         child: Column(
           children: [
-            // 固定常驻头部：返回行 + 封面标题常驻；评分/标签/操作行随滚动折叠。
+            // 固定常驻头部：返回行 + 封面标题 + 播放操作行 + 评分/标签，不折叠。
             WorkDetailFixedHeader(
               work: work,
               tracks: playAllTracks,
-              scrollController: _scrollController,
               showLanguageEditions: showEditions,
               onEditionTap: _openEdition,
               onReload: () => _load(forceRefresh: true),

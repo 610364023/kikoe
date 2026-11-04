@@ -9,6 +9,7 @@ import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_page.dart';
+import 'package:kikoe/ui/shell/app_shell.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
 import '../helpers/settle.dart';
@@ -291,18 +292,41 @@ void main() {
     expect(find.byIcon(Icons.repeat_rounded), findsOneWidget);
   });
 
-  testWidgets('「作品详情」按钮打开当前作品详情页', (tester) async {
+  testWidgets('「作品详情」按钮关闭播放页，并在主框架内打开详情（保留底栏与迷你播放器）', (
+    tester,
+  ) async {
     harness.playback.seedPlayingTrack();
-    await pumpPlayer(tester);
+    await setPhoneSurface(tester);
+    await drainImageCacheTimers(tester);
+    await tester.pumpWidget(harness.app(const AppShell()));
+    await pumpFrames(tester, count: 10);
+    await settleRealAsync(tester, ms: 80);
+    await pumpFrames(tester, count: 4);
 
-    await tester.tap(find.byKey(const Key('player-work-detail')));
+    // 点迷你播放器进入播放页（压在根 Navigator 上，全屏无底栏）。
+    await tester.tap(find.byKey(const Key('mini-player')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    expect(find.byType(PlayerPage), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('player-work-detail')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await pumpFrames(tester, count: 10);
     await settleRealAsync(tester, ms: 80);
     await drainImageCacheTimers(tester);
+
+    // 回归：详情页必须回到 AppShell 内部 Navigator，而不是压在根 Navigator 上。
     expect(find.byType(PlayerPage), findsNothing);
     expect(find.byType(WorkDetailPage), findsOneWidget);
+    expect(find.byType(NavigationBar), findsOneWidget, reason: '详情页应保留底部导航栏');
+    expect(
+      find.byKey(const Key('mini-player')),
+      findsOneWidget,
+      reason: '详情页应保留迷你播放器',
+    );
   });
 
   testWidgets('次级行「字幕」按钮：选择字幕面板（含生成 ASR 入口）', (tester) async {

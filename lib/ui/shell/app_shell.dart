@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/glass.dart';
 import '../home/home_page.dart';
 import '../library/collection_page.dart';
+import '../navigation/app_routes.dart';
 import '../player/mini_player.dart';
 import '../profile/profile_page.dart';
 
@@ -24,7 +25,6 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   final ValueNotifier<int> _index = ValueNotifier<int>(0);
 
   static const List<Widget> _pages = [
@@ -40,7 +40,7 @@ class _AppShellState extends State<AppShell> {
   }
 
   void _popToRoot() {
-    final navigator = _navigatorKey.currentState;
+    final navigator = AppRoutes.shellNavigatorKey.currentState;
     if (navigator == null) return;
     if (navigator.canPop()) {
       navigator.popUntil((route) => route.isFirst);
@@ -83,7 +83,7 @@ class _AppShellState extends State<AppShell> {
               services.homeSearchMode.value = false;
               return;
             }
-            final navigator = _navigatorKey.currentState;
+            final navigator = AppRoutes.shellNavigatorKey.currentState;
             if (navigator != null && navigator.canPop()) {
               navigator.maybePop();
               return;
@@ -99,7 +99,7 @@ class _AppShellState extends State<AppShell> {
               children: [
                 Expanded(
                   child: Navigator(
-                    key: _navigatorKey,
+                    key: AppRoutes.shellNavigatorKey,
                     onGenerateRoute: _onGenerateRoute,
                   ),
                 ),

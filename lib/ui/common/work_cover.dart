@@ -12,7 +12,7 @@ import '../../data/models/work.dart';
 /// 作品封面（自适应任意比例，完整显示、不裁切、小圆角）。
 ///
 /// 通过 [ImageStream] 读取图片真实宽高比后按比例布局；加载失败/无网络时
-/// 回退到 4:3。可选叠加 RJ 编号、发售日期与字幕徽章（参考常见 Kikoeru 客户端）。
+/// 回退到 4:3。可选叠加 RJ 编号、发售日期徽章（参考常见 Kikoeru 客户端）。
 ///
 /// 卡片、列表行、详情页大图都应使用该组件，避免封面被裁切。
 class WorkCover extends StatefulWidget {
@@ -23,7 +23,6 @@ class WorkCover extends StatefulWidget {
     this.borderRadius = 6,
     this.showRjBadge = true,
     this.showDateBadge = true,
-    this.showSubtitleBadge = true,
     this.width,
     this.blurWhenNsFW = true,
     this.fallbackAspectRatio = 4 / 3,
@@ -38,9 +37,6 @@ class WorkCover extends StatefulWidget {
 
   /// 右下角发售日期徽章。
   final bool showDateBadge;
-
-  /// 左下角「字幕」徽章。
-  final bool showSubtitleBadge;
 
   /// 指定宽度（高度按图片比例自动计算）。
   final double? width;
@@ -209,20 +205,6 @@ class _WorkCoverState extends State<WorkCover> {
                       ),
                     ),
                   ),
-                if (widget.showSubtitleBadge && widget.work.hasSubtitle)
-                  Positioned(
-                    left: 6,
-                    bottom: 6,
-                    child: badge(
-                      _CoverBadge(
-                        text: '字幕',
-                        color: theme.colorScheme.primary.withValues(
-                          alpha: 0.92,
-                        ),
-                        textColor: theme.colorScheme.onPrimary,
-                      ),
-                    ),
-                  ),
               ],
             );
           },
@@ -242,15 +224,10 @@ class _WorkCoverState extends State<WorkCover> {
 }
 
 class _CoverBadge extends StatelessWidget {
-  const _CoverBadge({
-    required this.text,
-    this.color,
-    this.textColor = Colors.white,
-  });
+  const _CoverBadge({required this.text, this.color});
 
   final String text;
   final Color? color;
-  final Color textColor;
 
   @override
   Widget build(BuildContext context) {
@@ -265,8 +242,8 @@ class _CoverBadge extends StatelessWidget {
         softWrap: true,
         maxLines: null,
         overflow: TextOverflow.visible,
-        style: TextStyle(
-          color: textColor,
+        style: const TextStyle(
+          color: Colors.white,
           fontSize: 10,
           fontWeight: FontWeight.w600,
           height: 1.1,

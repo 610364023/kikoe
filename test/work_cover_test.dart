@@ -117,7 +117,7 @@ void main() {
   });
 
   group('WorkCover 徽章', () {
-    testWidgets('默认显示 RJ 编号 / 发售日期 / 字幕徽章', (tester) async {
+    testWidgets('默认显示 RJ 编号 / 发售日期徽章，封面不显示字幕徽章', (tester) async {
       final work = TestData.work(
         0,
         hasSubtitle: true,
@@ -127,11 +127,12 @@ void main() {
 
       expect(find.text(work.workNo), findsOneWidget);
       expect(find.text('2026-10-01'), findsWidgets);
-      expect(find.text('字幕'), findsOneWidget);
+      // 「字幕」只在卡片标签行展示，不再压在封面上。
+      expect(find.text('字幕'), findsNothing);
     });
 
-    testWidgets('可分别关闭三类徽章', (tester) async {
-      final work = TestData.work(0, hasSubtitle: true);
+    testWidgets('可分别关闭 RJ 编号 / 发售日期徽章', (tester) async {
+      final work = TestData.work(0);
       await pumpCover(
         tester,
         WorkCover(
@@ -139,12 +140,10 @@ void main() {
           width: 200,
           showRjBadge: false,
           showDateBadge: false,
-          showSubtitleBadge: false,
         ),
       );
 
       expect(find.text(work.workNo), findsNothing);
-      expect(find.text('字幕'), findsNothing);
       expect(find.text('2026-10-01'), findsNothing);
     });
 
@@ -155,7 +154,8 @@ void main() {
         hasSubtitle: true,
       );
       await pumpCover(tester, WorkCover(work: work, width: 200));
-      expect(find.text('字幕'), findsOneWidget);
+      expect(find.text('2026-10-01'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 

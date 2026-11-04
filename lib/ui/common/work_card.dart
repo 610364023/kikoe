@@ -13,8 +13,8 @@ import 'work_cover.dart';
 
 /// 作品卡片（唯一布局：信息流卡片）。
 ///
-/// 视觉约定（第六轮）：
-/// - 无描边、无阴影，圆角容器；
+/// 视觉约定（第十四轮）：
+/// - 无描边、轻阴影，圆角容器；
 /// - 封面**顶/左/右三边直接贴满**卡片（无 padding）；
 /// - 封面下方信息区使用与页面底色略有差异的表面色（浅色模式为白色）；
 /// - 标题完整显示、绝不截断（不设 maxLines、不使用省略号）。
@@ -45,12 +45,21 @@ class WorkCard extends StatelessWidget {
       );
     }
     final progress = history?.progressRatio ?? 0;
+    final isDark = theme.brightness == Brightness.dark;
     return KeyedSubtree(
       key: ValueKey('work-card-${work.id}'),
       child: Container(
         decoration: BoxDecoration(
           color: AppSurfaces.cardElevated(scheme),
           borderRadius: BorderRadius.circular(AppRadius.md),
+          // 轻阴影：让卡片从信息流底色中浮起；深色模式加重以保持层次。
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -191,7 +200,6 @@ class WorkListRow extends StatelessWidget {
                     borderRadius: 6,
                     showRjBadge: false,
                     showDateBadge: false,
-                    showSubtitleBadge: false,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -313,7 +321,6 @@ class WorkMetaPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
     final badges = <Widget>[
       // 社团标签放在最前（年龄分级之前）。
       if (work.displayCircle.isNotEmpty)
@@ -329,13 +336,11 @@ class WorkMetaPills extends StatelessWidget {
           foreground: theme.colorScheme.onErrorContainer,
         )
       else
+        // 全年龄与普通标签使用同一填充样式（无描边）。
         _Pill(
           text: '全年龄',
-          background: Colors.transparent,
-          foreground:
-              isDark ? const Color(0xFF7FD8A8) : const Color(0xFF2E7D5B),
-          borderColor:
-              isDark ? const Color(0xFF3E7A5E) : const Color(0xFF8BCBA9),
+          background: theme.colorScheme.surfaceContainerHighest,
+          foreground: theme.colorScheme.onSurfaceVariant,
         ),
       if (work.hasSubtitle)
         _Pill(
@@ -387,7 +392,6 @@ class _Pill extends StatelessWidget {
     required this.text,
     required this.background,
     required this.foreground,
-    this.borderColor,
     this.icon,
     this.onTap,
   });
@@ -395,7 +399,6 @@ class _Pill extends StatelessWidget {
   final String text;
   final Color background;
   final Color foreground;
-  final Color? borderColor;
   final IconData? icon;
   final VoidCallback? onTap;
 
@@ -406,7 +409,6 @@ class _Pill extends StatelessWidget {
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(999),
-        border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

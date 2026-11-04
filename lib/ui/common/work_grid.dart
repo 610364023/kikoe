@@ -68,7 +68,7 @@ class WorkSliverGrid extends StatelessWidget {
     this.loadingMore = false,
     this.hasMore = false,
     this.onLoadMore,
-    this.padding = const EdgeInsets.fromLTRB(12, 0, 12, 16),
+    this.padding = const EdgeInsets.fromLTRB(12, 12, 12, 12),
     this.onLongPressWork,
     this.columns,
     // 兼容旧调用方；已忽略。

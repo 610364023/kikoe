@@ -9,6 +9,14 @@ import '../work/work_detail_page.dart';
 class AppRoutes {
   AppRoutes._();
 
+  /// AppShell 内部 Navigator 的全局 key。
+  ///
+  /// 播放页等压在全屏根 Navigator 上的页面需要打开详情页时，不能直接用
+  /// 自己的 context（会压到根 Navigator 上、脱离 AppShell，导致底栏与迷你
+  /// 播放器消失）；先关闭自身，再通过本 key 把页面压回内部 Navigator。
+  static final GlobalKey<NavigatorState> shellNavigatorKey =
+      GlobalKey<NavigatorState>();
+
   static Route<void> workDetail(Work work) => MaterialPageRoute(
         builder: (_) => WorkDetailPage(work: work),
       );
@@ -40,6 +48,15 @@ class AppRoutes {
 
   static Future<void> openWork(BuildContext context, Work work) =>
       Navigator.of(context).push(workDetail(work));
+
+  /// 在 AppShell 的内部 Navigator 上打开作品详情页。
+  ///
+  /// 调用前应先关闭当前全屏页面（如播放页），否则详情页会被它盖住。
+  static Future<void> openWorkOnShell(Work work) async {
+    final navigator = shellNavigatorKey.currentState;
+    if (navigator == null) return;
+    await navigator.push(workDetail(work));
+  }
 
   static Future<void> openPlayer(BuildContext context) =>
       Navigator.of(context, rootNavigator: true).push(player());

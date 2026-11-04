@@ -218,8 +218,6 @@ class _DownloadsPageState extends State<DownloadsPage>
       return;
     }
     await playback.playWork(downloaded.work, tracks);
-    if (!mounted) return;
-    showSnack(context, '开始播放：${downloaded.work.title}');
   }
 
   Future<void> _deleteWork(Work work) async {
@@ -782,7 +780,6 @@ class _Cover extends StatelessWidget {
       borderRadius: 8,
       showRjBadge: false,
       showDateBadge: false,
-      showSubtitleBadge: false,
     );
   }
 }

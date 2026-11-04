@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart' show Key, NavigationBar, ValueKey;
+import 'package:flutter/material.dart'
+    show Key, NavigationBar, Theme, ValueKey, WidgetState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/player/mini_player.dart';
 import 'package:kikoe/ui/shell/app_shell.dart';
@@ -38,6 +39,21 @@ void main() {
     of: find.byType(NavigationBar),
     matching: find.text(label),
   );
+
+  testWidgets('底部导航标签字号缩小到 10', (tester) async {
+    await pumpShell(tester);
+    final context = tester.element(find.byType(NavigationBar));
+    final labelStyle = Theme.of(
+      context,
+    ).navigationBarTheme.labelTextStyle!.resolve(const <WidgetState>{})!;
+    expect(labelStyle.fontSize, 10);
+    expect(
+      Theme.of(context).navigationBarTheme.labelTextStyle!.resolve(
+        const <WidgetState>{WidgetState.selected},
+      )!.fontSize,
+      10,
+    );
+  });
 
   testWidgets('底部导航三个标签；搜索框仅在首页 AppBar；无顶部常驻搜索栏', (tester) async {
     await pumpShell(tester);

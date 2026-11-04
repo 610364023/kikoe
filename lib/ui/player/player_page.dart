@@ -1691,12 +1691,16 @@ class _SecondaryActionsRow extends StatelessWidget {
             onTap: () {
               if (track == null) return;
               final work = workForTrack(track, controller.currentWork);
-              unawaited(
-                Navigator.of(
-                  context,
-                  rootNavigator: true,
-                ).push(AppRoutes.workDetail(work)),
-              );
+              // 播放页压在根 Navigator（全屏无底栏）上：直接 push 详情会让详情页
+              // 脱离 AppShell、没有底部控制栏。先关闭播放页，再把详情压回内部
+              // Navigator，保持底栏与迷你播放器常驻。
+              final rootNavigator = Navigator.of(context, rootNavigator: true);
+              unawaited(() async {
+                final popped = await rootNavigator.maybePop();
+                // 未真正关闭（例如内层浮层拦截）时不把详情压在播放页下面。
+                if (!popped) return;
+                await AppRoutes.openWorkOnShell(work);
+              }());
             },
           ),
         ],

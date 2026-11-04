@@ -38,13 +38,7 @@ Future<void> playWork(
     );
   } catch (e) {
     if (context.mounted) showSnack(context, '播放失败：$e', error: true);
-    return;
   }
-  if (!context.mounted) return;
-  showSnack(
-    context,
-    shuffle ? '随机播放：${tracks[startIndex].title}' : '开始播放《${work.title}》',
-  );
 }
 
 /// 从指定曲目开始播放。
@@ -64,10 +58,7 @@ Future<void> playTrackAt(
     await playback.playWork(work, tracks, startIndex: startIndex);
   } catch (e) {
     if (context.mounted) showSnack(context, '播放失败：$e', error: true);
-    return;
   }
-  if (!context.mounted) return;
-  showSnack(context, '开始播放：${tracks[startIndex].title}');
 }
 
 /// 从播放历史继续播放（尽量定位到上次的曲目与进度）。
@@ -96,10 +87,7 @@ Future<void> continueFromHistory(
     }
   } catch (e) {
     if (context.mounted) showSnack(context, '播放失败：$e', error: true);
-    return;
   }
-  if (!context.mounted) return;
-  showSnack(context, '继续播放：${entry.trackTitle}');
 }
 
 /// 下载整个作品。
