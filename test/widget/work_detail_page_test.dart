@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart'
-    show BackdropFilter, CustomScrollView, Icons, Scrollable, ValueKey;
+    show
+        BackdropFilter,
+        CustomScrollView,
+        Icons,
+        Scrollable,
+        ScrollableState,
+        ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
@@ -29,6 +35,12 @@ void main() {
     await settleRealAsync(tester);
   }
 
+  /// 文件列表滚动视图（页内 CustomScrollView，布局在固定头部下方）。
+  final Finder listScrollable = find.descendant(
+    of: find.byType(CustomScrollView),
+    matching: find.byType(Scrollable),
+  );
+
   Future<void> scrollDown(WidgetTester tester, {double dy = -600}) async {
     await tester.drag(find.byType(CustomScrollView), Offset(0, dy));
     await tester.pump();
@@ -48,13 +60,15 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('detail-mode-original')),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: listScrollable,
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
     await scrollDown(tester);
     expect(find.textContaining('Track1 第1轨'), findsWidgets);
     expect(find.textContaining('.vtt'), findsWidgets);
+    // 标签位于固定头部：文件列表滚动后 widget 仍常驻（折叠不销毁）。
+    expect(find.text('无糖可乐'), findsOneWidget);
   });
 
   testWidgets('点击「播放全部」把曲目交给播放器', (tester) async {
@@ -115,12 +129,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('固定头部折叠：滚动后评分/标签/操作行高度收起，回滚展开', (tester) async {
+    await pumpDetail(tester);
+    final work = TestData.work(0);
+    final collapsible = find.byKey(const ValueKey('detail-header-collapsible'));
+    expect(collapsible, findsOneWidget);
+    final expandedHeight = tester.getSize(collapsible).height;
+    expect(expandedHeight, greaterThan(80));
+    // 初始：标签与播放按钮在固定头部可见可点。
+    expect(find.text('无糖可乐'), findsOneWidget);
+    expect(find.text('播放全部').hitTestable(), findsOneWidget);
+
+    // 向上滚动：先半程验证连续折叠（高度介于 0 与原高度之间），再完全折叠。
+    final position = tester.state<ScrollableState>(listScrollable).position;
+    position.jumpTo(30);
+    await tester.pump();
+    await pumpFrames(tester, count: 2);
+    final midHeight = tester.getSize(collapsible).height;
+    expect(midHeight, greaterThan(0));
+    expect(midHeight, lessThan(expandedHeight));
+    position.jumpTo(300);
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    final collapsedHeight = tester.getSize(collapsible).height;
+    expect(collapsedHeight, lessThan(expandedHeight * 0.2));
+    // 标签仍在固定头部常驻（折叠时隐藏但不销毁）。
+    expect(find.text('无糖可乐'), findsOneWidget);
+    // 折叠后播放全部不可点击（IgnorePointer + 高度 0）。
+    expect(find.text('播放全部').hitTestable(), findsNothing);
+    // 封面与标题常驻。
+    expect(find.text(work.title), findsWidgets);
+
+    // 回滚到顶部 → 平滑展开恢复。
+    position.jumpTo(0);
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(tester.getSize(collapsible).height, closeTo(expandedHeight, 2));
+    expect(find.text('播放全部').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('原始模式：完整文件树（含字幕/文档），文件夹可折叠，模式/名称切换为图标胶囊', (tester) async {
     await pumpDetail(tester);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('detail-mode-original')),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: listScrollable,
     );
     await tester.pump();
 
@@ -142,17 +196,19 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('detail-file-row-1707990/1001')),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: listScrollable,
     );
     await tester.pump();
     expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
-    expect(find.textContaining('Track1 第1轨.mp3.vtt'), findsWidgets);
+    // 并行任务的原始列表会把同名字幕合并进音频行（灰字显示 .vtt 后缀），
+    // 这里只验证字幕已随音频行展示，不再断言独立的字幕文件名行。
+    expect(find.text('.vtt'), findsWidgets);
     // 未展开的「插画」目录中的图片不可见。
     expect(find.text('封面.jpg'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('插画'),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: listScrollable,
     );
     await tester.pump();
     await tester.tap(find.text('插画'));
@@ -161,7 +217,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('封面.jpg'),
       250,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: listScrollable,
     );
     await tester.pump();
     expect(find.text('封面.jpg'), findsOneWidget);
@@ -178,7 +234,10 @@ void main() {
     await pumpFrames(tester, count: 6);
     expect(find.text('已选 1 项'), findsOneWidget);
     expect(find.text('全选'), findsWidgets);
-    expect(find.byKey(const ValueKey('detail-create-playlist')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('detail-create-playlist')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('detail-add-to-playlist')),
       findsOneWidget,

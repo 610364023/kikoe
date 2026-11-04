@@ -1,6 +1,19 @@
-import 'package:flutter/material.dart' show TextField, TextInputAction, ValueKey;
+import 'package:flutter/material.dart'
+    show
+        BorderRadius,
+        BoxDecoration,
+        Container,
+        Divider,
+        FocusManager,
+        ListTile,
+        Material,
+        Radius,
+        TextField,
+        TextInputAction,
+        ValueKey;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 
 import '../helpers/fake_search_state.dart';
@@ -49,11 +62,45 @@ void main() {
       .controller!
       .text;
 
-  testWidgets('聚焦搜索框显示预选词：历史 / 热门标签 / 筛选 / 高级搜索', (tester) async {
+  Finder panelMaterial() => find.byWidgetPredicate(
+    (widget) => widget is Material && widget.elevation == 6,
+  );
+
+  BorderRadius barRadius(WidgetTester tester) {
+    final container = tester.widget<Container>(
+      find.byKey(const ValueKey('home-search-bar')),
+    );
+    return (container.decoration! as BoxDecoration).borderRadius!
+        as BorderRadius;
+  }
+
+  Future<void> unfocus(WidgetTester tester) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await pumpFrames(tester, count: 2);
+  }
+
+  Future<void> dismissHistory(WidgetTester tester, String keyword) async {
+    await tester.drag(
+      find.byKey(ValueKey('home-history-$keyword')),
+      const Offset(-400, 0),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  testWidgets('聚焦展开预选词面板：紧凑行/分割线/左侧清除 X/筛选与高级搜索', (tester) async {
     await pumpHome(tester);
+
+    // 未进入搜索态：左侧是搜索图标，没有提交按钮/清除按钮。
+    expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
+
     await focusSearch(tester);
 
-    // 第六轮：建议面板查询为空时只显示搜索历史（无标题、无热门标签）。
+    // 面板内容：历史行（无标题、无删除 X），点按 key 保留。
     expect(find.text('搜索历史'), findsNothing);
     expect(find.text('热门标签'), findsNothing);
     expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
@@ -63,13 +110,157 @@ void main() {
     );
     expect(
       find.byKey(const ValueKey('home-history-delete-旧关键词')),
-      findsOneWidget,
+      findsNothing,
     );
+
+    // 自定义紧凑行 + 行间细分割线；不再是 ListTile。
+    final panel = panelMaterial();
+    expect(panel, findsOneWidget);
+    expect(
+      find.descendant(of: panel, matching: find.byType(ListTile)),
+      findsNothing,
+    );
+    final dividerFinder = find.descendant(
+      of: panel,
+      matching: find.byType(Divider),
+    );
+    expect(dividerFinder, findsOneWidget);
+    expect(tester.widget<Divider>(dividerFinder).thickness, 0.6);
+
+    // 左侧图标变为清除 X，右侧提交箭头出现，筛选/高级搜索仍可见。
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-leading')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-submit')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-filter')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-advanced')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
+
+    // 面板与搜索框连接：搜索框底部圆角为直角，面板顶部紧贴。
+    expect(barRadius(tester).bottomLeft, Radius.zero);
+    final panelRect = tester.getRect(panel);
+    final barRect = tester.getRect(
+      find.byKey(const ValueKey('home-search-bar')),
+    );
+    expect((panelRect.top - barRect.bottom).abs(), lessThanOrEqualTo(1.0));
+    expect((panelRect.left - barRect.left).abs(), lessThanOrEqualTo(1.0));
+    expect((panelRect.right - barRect.right).abs(), lessThanOrEqualTo(1.0));
+
+    // 关闭面板（左侧 X）后恢复完整胶囊。
+    await tester.tap(find.byKey(const ValueKey('home-search-clear')));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(barRadius(tester).bottomLeft, AppRadius.radiusPill.bottomLeft);
   });
 
-  testWidgets('输入联想 → 选中标签 token；提交为 DSL；取消回到信息流', (tester) async {
+  testWidgets('失焦不自动收起；失焦后点击历史/联想仍生效', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+
+    // 失焦后面板仍然保留。
+    await unfocus(tester);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+
+    // 失焦状态下点击历史行：仍然转 token 并提交搜索。
+    await tester.tap(find.byKey(const ValueKey('home-history-旧关键词')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(search.lastQuery?.keyword, '旧关键词');
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+
+    // 清空回首页后再次失焦，点击联想也仍然生效。
+    await tester.tap(find.byKey(const ValueKey('home-search-clear')));
+    await pumpFrames(tester, count: 6);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    await unfocus(tester);
+    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+  });
+
+  testWidgets('左侧 X：面板展开/搜索结果时出现，点击清空并回到首页信息流', (tester) async {
+    final work = TestData.work(0);
+    await pumpHome(tester);
+
+    await focusSearch(tester);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      work.title,
+    );
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(search.lastQuery?.keyword, work.title);
+    expect(find.byKey(ValueKey('work-card-${work.id}')), findsWidgets);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-submit')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-search-clear')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(search.hasResults, isFalse);
+    expect(inputText(tester), isEmpty);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
+    // 回到首页信息流（作品卡片 + 底部悬浮分段恢复）。
+    expect(find.byKey(ValueKey('work-card-${work.id}')), findsWidgets);
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsOneWidget);
+  });
+
+  testWidgets('点击面板外区域不会收起面板', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+
+    // 点击面板右侧留白（面板左右各留 12 外边距，x=388 在留白内）。
+    await tester.tapAt(const Offset(388, 300));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
+  });
+
+  testWidgets('无搜索历史时聚焦：不出现空面板，胶囊保持完整', (tester) async {
+    await search.clearHistory();
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
+    expect(panelMaterial(), findsNothing);
+    expect(barRadius(tester).bottomLeft, AppRadius.radiusPill.bottomLeft);
+  });
+
+  testWidgets('历史行左滑 Dismissible 删除', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+
+    await dismissHistory(tester, '旧关键词');
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsNothing);
+    expect(search.history.any((e) => e.keyword == '旧关键词'), isFalse);
+    // 其余历史行仍在。
+    expect(
+      find.byKey(const ValueKey(r'home-history-$tag:耳かき$')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('输入联想 → 选中标签 token；提交为 DSL；左侧 X 回首页', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
 
@@ -85,49 +276,24 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
 
-    // token chip 使用友好名，输入框清空。
+    // token chip 使用友好名，输入框清空；选中联想后显式收起面板。
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
     expect(inputText(tester), isEmpty);
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
 
-    // 选中预选词会触发 onTapOutside 失焦；重新聚焦输入框后走键盘搜索动作（右上角变为取消按钮）。
-    await tester.tap(find.byKey(const ValueKey('home-search-field')));
-    await tester.pump();
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump();
     await pumpFrames(tester, count: 8);
     expect(search.lastQuery?.keyword, r'$tag:耳かき$');
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsOneWidget);
 
-    // 取消搜索回到首页信息流。
-    await tester.tap(find.byKey(const ValueKey('home-search-cancel')));
+    // 左侧 X 清空并回到信息流。
+    await tester.tap(find.byKey(const ValueKey('home-search-clear')));
     await pumpFrames(tester, count: 8);
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
-    expect(find.text('最新'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
+    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
     expect(inputText(tester), isEmpty);
-  });
-
-  testWidgets('文本搜索显示结果卡片，取消后恢复信息流', (tester) async {
-    final work = TestData.work(0);
-    await pumpHome(tester);
-    await focusSearch(tester);
-
-    await tester.enterText(
-      find.byKey(const ValueKey('home-search-field')),
-      work.title,
-    );
-    await tester.pump();
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pump();
-    await pumpFrames(tester, count: 8);
-
-    expect(search.lastQuery?.keyword, work.title);
-    expect(find.byKey(ValueKey('work-card-${work.id}')), findsWidgets);
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('home-search-cancel')));
-    await pumpFrames(tester, count: 8);
     expect(find.text('最新'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
   });
 
   testWidgets('内嵌标签可点击删除，历史 DSL 点击转标签并搜索', (tester) async {
@@ -140,14 +306,15 @@ void main() {
     await pumpFrames(tester, count: 8);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
     expect(search.lastQuery?.keyword, r'$tag:耳かき$');
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
 
     // 点击标签上的 × 删除 token，回到未搜索状态。
     await tester.tap(find.byTooltip('删除标签'));
     await tester.pump();
     await pumpFrames(tester, count: 6);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
-    expect(find.byKey(const ValueKey('home-search-cancel')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
   });
 
   testWidgets('输入联想 → 添加内嵌标签 → backspace 删除最后一个标签', (tester) async {
@@ -166,13 +333,13 @@ void main() {
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
 
     // 输入框获得焦点时，backspace 删除最后一个内嵌标签（best-effort）。
-    await tester.tap(find.byKey(const ValueKey('home-search-field')));
-    await tester.pump();
+    await focusSearch(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
   });
+
   testWidgets('搜索筛选面板可打开并取消', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);

@@ -54,6 +54,46 @@ class AppSvg {
       'stroke-width="1.8"/></svg>';
 
   // ---------------------------------------------------------------------------
+  // 目录树（详情页原始模式）
+  // ---------------------------------------------------------------------------
+
+  /// 收起的文件夹。
+  static const String folderClosed =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M3.5 7.6a2.1 2.1 0 0 1 2.1-2.1h3.8l2 2.2h7a2.1 2.1 0 0 1 '
+      '2.1 2.1v7.6a2.1 2.1 0 0 1-2.1 2.1H5.6a2.1 2.1 0 0 1-2.1-2.1V7.6Z" '
+      'stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>'
+      '</svg>';
+
+  /// 展开的文件夹（开口）。
+  static const String folderOpen =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<path d="M3.5 8.2V7.1A2.1 2.1 0 0 1 5.6 5h3.8l2 2.2h6.9a2.1 2.1 0 0 1 '
+      '2.1 2.1v1.1" stroke="currentColor" stroke-width="1.75" '
+      'stroke-linejoin="round" stroke-linecap="round"/>'
+      '<path d="M3.5 9.1h17.2l-2.3 7.6a2.1 2.1 0 0 1-2 1.5H5.7a2.1 2.1 0 0 1-2-2.7'
+      'l2-6.4Z" stroke="currentColor" stroke-width="1.75" '
+      'stroke-linejoin="round"/></svg>';
+
+  /// 纯音符（音频文件行）。
+  static const String note =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<circle cx="8.7" cy="17.2" r="2.6" stroke="currentColor" '
+      'stroke-width="1.75"/>'
+      '<path d="M11.3 17.2V6.1l7.2-1.7v11.2" stroke="currentColor" '
+      'stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>'
+      '<circle cx="16" cy="15.6" r="2.6" stroke="currentColor" '
+      'stroke-width="1.75"/></svg>';
+
+  /// 播放（圆形 + 三角）。
+  static const String play =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none">'
+      '<circle cx="12" cy="12" r="8.4" stroke="currentColor" '
+      'stroke-width="1.75"/>'
+      '<path d="M10.1 8.9v6.2l5-3.1-5-3.1Z" stroke="currentColor" '
+      'stroke-width="1.6" stroke-linejoin="round"/></svg>';
+
+  // ---------------------------------------------------------------------------
   // 文件类型图标（详情页原始文件列表的灰字元信息行）
   // ---------------------------------------------------------------------------
 

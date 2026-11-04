@@ -21,15 +21,20 @@ import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'work_actions.dart';
 
-/// 固定常驻头部：返回/更多 + 封面与完整标题 + 操作按钮行。
+/// 固定常驻头部：返回/更多 + 封面与完整标题 + 可折叠信息/操作区。
 ///
-/// 位于滚动区之外（页面 Column 顶部），上下滑动文件列表时常驻显示；
-/// 内容极高时（极长标题 + 小屏）头部内部可滚动，避免 overflow。
+/// - 位于滚动区之外（页面 Column 顶部），上下滑动文件列表时常驻显示；
+/// - 除「返回行 + 封面标题」外，评分销量 / 标签 / 播放操作行随滚动偏移
+///   连续平滑折叠（高度→0 + 淡出），回滚到顶部再平滑展开；
+/// - 内容极高时（极长标题 + 小屏）头部内部可滚动，避免 overflow。
 class WorkDetailFixedHeader extends StatelessWidget {
   const WorkDetailFixedHeader({
     super.key,
     required this.work,
     required this.tracks,
+    required this.scrollController,
+    required this.onEditionTap,
+    this.showLanguageEditions = true,
     this.onReload,
   });
 
@@ -37,11 +42,27 @@ class WorkDetailFixedHeader extends StatelessWidget {
 
   /// 播放全部 / 下载全部使用的曲目（偏好版本主列表）。
   final List<PlayableTrack> tracks;
+
+  /// 文件列表滚动控制器：用于计算折叠进度。
+  final ScrollController scrollController;
+
+  /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
+  final void Function(String workno, String label) onEditionTap;
+
+  /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
+  final bool showLanguageEditions;
+
   final VoidCallback? onReload;
+
+  /// 折叠完成所需滚动距离（px）。
+  static const double collapseDistance = 72;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final editions = showLanguageEditions
+        ? _collectEditions(work)
+        : const <_EditionEntry>[];
     final maxHeight = (MediaQuery.sizeOf(context).height * 0.52).clamp(
       200.0,
       440.0,
@@ -72,9 +93,39 @@ class WorkDetailFixedHeader extends StatelessWidget {
                     ],
                   ),
                   WorkDetailHeader(work: work),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: WorkDetailActions(work: work, tracks: tracks),
+                  // 评分销量 / 标签 / 操作行：随文件列表滚动连续折叠。
+                  AnimatedBuilder(
+                    key: const ValueKey<String>('detail-header-collapsible'),
+                    animation: scrollController,
+                    builder: (context, child) {
+                      final offset = scrollController.hasClients
+                          ? scrollController.offset
+                          : 0.0;
+                      final progress = (offset / collapseDistance).clamp(
+                        0.0,
+                        1.0,
+                      );
+                      final t = Curves.easeOut.transform(progress);
+                      return ClipRect(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          heightFactor: (1 - t).clamp(0.0, 1.0),
+                          child: Opacity(
+                            opacity: (1 - t).clamp(0.0, 1.0),
+                            child: IgnorePointer(
+                              ignoring: t > 0.95,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                    child: _DetailCollapsibleContent(
+                      work: work,
+                      tracks: tracks,
+                      editions: editions,
+                      onEditionTap: onEditionTap,
+                    ),
                   ),
                 ],
               ),
@@ -85,6 +136,45 @@ class WorkDetailFixedHeader extends StatelessWidget {
             thickness: 0.6,
             color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 可折叠内容：评分销量行 → 标签列表 → 播放全部/下载/收藏操作行。
+class _DetailCollapsibleContent extends StatelessWidget {
+  const _DetailCollapsibleContent({
+    required this.work,
+    required this.tracks,
+    required this.editions,
+    required this.onEditionTap,
+  });
+
+  final Work work;
+  final List<PlayableTrack> tracks;
+  final List<_EditionEntry> editions;
+  final void Function(String workno, String label) onEditionTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _RatingSalesRow(work: work),
+          const SizedBox(height: 10),
+          WorkMetaPills(
+            work: work,
+            multilingualLabel: editions.isEmpty ? null : '多语言',
+            onMultilingualTap: editions.isEmpty
+                ? null
+                : () => _showMultilingualSheet(context, editions, onEditionTap),
+          ),
+          const SizedBox(height: 14),
+          WorkDetailActions(work: work, tracks: tracks),
         ],
       ),
     );
@@ -256,8 +346,8 @@ class _DetailTitleState extends State<_DetailTitle> {
     }
     final style = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
       color: theme.colorScheme.onSurface,
-      fontWeight: FontWeight.w700,
-      fontSize: 17,
+      fontWeight: FontWeight.w600,
+      fontSize: 15.5,
       height: 1.35,
     );
     return GestureDetector(
@@ -308,53 +398,8 @@ class _HeroCover extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 信息区：评级/销量、徽章/标签、操作按钮
+// 操作按钮
 // ---------------------------------------------------------------------------
-
-/// 可滚动信息区（评分到标签列表）：下滑时随滚动收起。
-///
-/// - 评级 / 销量 / 时长 / 评价数；
-/// - 徽章与全部标签（WorkMetaPills，含多语言 pill）。
-class WorkDetailInfoSection extends StatelessWidget {
-  const WorkDetailInfoSection({
-    super.key,
-    required this.work,
-    required this.onEditionTap,
-    this.showLanguageEditions = true,
-  });
-
-  final Work work;
-
-  /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
-  final void Function(String workno, String label) onEditionTap;
-
-  /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
-  final bool showLanguageEditions;
-
-  @override
-  Widget build(BuildContext context) {
-    final editions = showLanguageEditions
-        ? _collectEditions(work)
-        : const <_EditionEntry>[];
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _RatingSalesRow(work: work),
-          const SizedBox(height: 10),
-          WorkMetaPills(
-            work: work,
-            multilingualLabel: editions.isEmpty ? null : '多语言',
-            onMultilingualTap: editions.isEmpty
-                ? null
-                : () => _showMultilingualSheet(context, editions, onEditionTap),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 操作区：播放全部（胶囊主按钮）+ 下载 / 收藏（同尺寸圆图标按钮）。
 class WorkDetailActions extends StatelessWidget {

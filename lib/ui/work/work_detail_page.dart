@@ -23,7 +23,7 @@ import 'detail_header.dart';
 import 'script_document_sheet.dart';
 import 'track_list.dart';
 import 'work_actions.dart';
-import 'work_image_rail.dart';
+import 'work_image_rail.dart' show showWorkImageGallery;
 
 /// 作品详情页（第六轮）。
 ///
@@ -47,6 +47,9 @@ class WorkDetailPage extends StatefulWidget {
 
 class _WorkDetailPageState extends State<WorkDetailPage> {
   final WorkTrackCache _cache = WorkTrackCache();
+
+  /// 文件列表滚动控制器：固定头部据此平滑折叠信息/操作区。
+  final ScrollController _scrollController = ScrollController();
 
   /// 先用传入的 Work 渲染（列表页已加载过，避免白屏）。
   late Work _work;
@@ -79,6 +82,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
 
   @override
   void dispose() {
+    _scrollController.dispose();
     _cache.dispose();
     super.dispose();
   }
@@ -313,7 +317,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     final playlistState = context.watch<PlaylistState>();
     final hasPlaylists = playlistState.workHasPlaylists(work.id);
     final workPlaylists = playlistState.playlistsForWork(work.id);
-    final albumMode = hasPlaylists && (_albumModeOverride ?? true);
+    final albumMode = _albumModeOverride ?? hasPlaylists;
     final plan = WorkFilePlan.build(
       nodes: _nodes,
       tracks: _tracks,
@@ -334,26 +338,22 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
         bottom: false,
         child: Column(
           children: [
-            // 固定常驻头部：封面 + 完整标题 + 操作按钮行（不随文件列表滚动）。
+            // 固定常驻头部：返回行 + 封面标题常驻；评分/标签/操作行随滚动折叠。
             WorkDetailFixedHeader(
               work: work,
               tracks: playAllTracks,
+              scrollController: _scrollController,
+              showLanguageEditions: showEditions,
+              onEditionTap: _openEdition,
               onReload: () => _load(forceRefresh: true),
             ),
             Expanded(
               child: RefreshIndicator(
                 onRefresh: () => _load(forceRefresh: true),
                 child: CustomScrollView(
+                  controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
-                    // 可滚动信息区（评分到标签列表）：下滑时收起。
-                    SliverToBoxAdapter(
-                      child: WorkDetailInfoSection(
-                        work: work,
-                        showLanguageEditions: showEditions,
-                        onEditionTap: _openEdition,
-                      ),
-                    ),
                     if (_loadingList)
                       const TrackListSkeleton()
                     else if (_listError != null && _nodes.isEmpty)
@@ -389,13 +389,6 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                         onOpenDocument: _openDocument,
                         onOpenImage: _openImage,
                       ),
-                    SliverToBoxAdapter(
-                      child: WorkImageRail(
-                        key: ValueKey<String>('${work.id}-${_images.length}'),
-                        work: work,
-                        images: _images,
-                      ),
-                    ),
                     const SliverToBoxAdapter(child: SizedBox(height: 32)),
                   ],
                 ),

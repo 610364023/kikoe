@@ -1,38 +1,46 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/utils/format_utils.dart';
 import '../../data/models/dedicated_playlist.dart';
+import '../../data/models/playback_track.dart';
+import '../../data/models/track.dart';
+import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/playback/playback_controller.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/playlist_state.dart';
 import '../common/states.dart';
-import '../../data/models/playback_track.dart';
 import '../library/playlist_picker_sheet.dart';
 import '../translation/translated_text.dart';
+import 'work_actions.dart';
 
-/// 专辑模式：纵向排列当前作品的专门播放列表。
+/// 专辑模式：默认曲目列表（置顶）+ 当前作品的专门播放列表卡片。
 ///
-/// 每个列表：名称 + 整列表播放 + 更多菜单（重命名/删除）；条目有序号、
-/// 译文名（playlistTrack 场景，可切原文）、右侧小灰字时长，点击从该条开始播放。
+/// - [defaultTracks]（= 播放全部按钮使用的主曲目列表）始终先在顶部以编号
+///   条目展示，无标题行/数量/播放全部/更多菜单；点击从该条播放默认列表。
+/// - [playlists] 每个列表：名称 + 整列表播放 + 更多菜单（重命名/删除）；
+///   条目有序号、译文名（playlistTrack 场景，可切原文）、右侧小灰字时长，
+///   点击从该条开始播放。
 class AlbumPlaylistList extends StatelessWidget {
   const AlbumPlaylistList({
     super.key,
-    required this.workId,
-    required this.workTitle,
+    required this.work,
+    required this.defaultTracks,
     required this.playlists,
     required this.showOriginalNames,
   });
 
-  final int workId;
-  final String workTitle;
+  final Work work;
+  final List<PlayableTrack> defaultTracks;
   final List<DedicatedPlaylist> playlists;
   final bool showOriginalNames;
 
   @override
   Widget build(BuildContext context) {
-    if (playlists.isEmpty) {
+    if (defaultTracks.isEmpty && playlists.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 24),
         child: EmptyState(
@@ -46,16 +54,71 @@ class AlbumPlaylistList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (defaultTracks.isNotEmpty)
+          _DefaultTrackList(
+            work: work,
+            tracks: defaultTracks,
+            showOriginalNames: showOriginalNames,
+          ),
         for (final playlist in playlists)
           _PlaylistCard(
             key: ValueKey<String>('album-playlist-${playlist.id}'),
-            workId: workId,
-            workTitle: workTitle,
+            workId: work.id,
+            workTitle: work.title,
             playlist: playlist,
             showOriginalNames: showOriginalNames,
           ),
       ],
     );
+  }
+}
+
+/// 置顶的默认曲目列表：只有编号条目，没有标题/操作行。
+class _DefaultTrackList extends StatelessWidget {
+  const _DefaultTrackList({
+    required this.work,
+    required this.tracks,
+    required this.showOriginalNames,
+  });
+
+  final Work work;
+  final List<PlayableTrack> tracks;
+  final bool showOriginalNames;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < tracks.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 0.6,
+                thickness: 0.6,
+                color: theme.colorScheme.outlineVariant.withValues(alpha: 0.35),
+              ),
+            _NumberedTrackRow(
+              key: ValueKey<String>('album-default-track-$i'),
+              title: tracks[i].title,
+              duration: tracks[i].duration,
+              index: i,
+              showOriginalNames: showOriginalNames,
+              onTap: () => _playDefault(context, i),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  void _playDefault(BuildContext context, int index) {
+    // 默认列表不是命名播放列表：清除播放来源列表名，
+    // 再按「播放全部」相同的方式播放主曲目列表。
+    context.read<PlaybackSourceState>().setPlaylistName(null);
+    unawaited(playTrackAt(context, work, tracks, index));
   }
 }
 
@@ -172,9 +235,10 @@ class _PlaylistCard extends StatelessWidget {
                     alpha: 0.35,
                   ),
                 ),
-              _TrackRow(
+              _NumberedTrackRow(
                 key: ValueKey<String>('album-track-${playlist.id}-$i'),
-                entry: playlist.entries[i],
+                title: playlist.entries[i].trackTitle,
+                duration: playlist.entries[i].duration,
                 index: i,
                 showOriginalNames: showOriginalNames,
                 onTap: () => _playFrom(context, i),
@@ -239,16 +303,22 @@ class _PlaylistCard extends StatelessWidget {
   }
 }
 
-class _TrackRow extends StatelessWidget {
-  const _TrackRow({
+/// 编号 + 曲目名 + 时长行（默认列表与命名列表共用）。
+///
+/// 编号字号 15、灰色 onSurfaceVariant、固定宽 34 右对齐；编号/名称/时长
+/// 均以基线对齐，避免编号相对标题偏高。
+class _NumberedTrackRow extends StatelessWidget {
+  const _NumberedTrackRow({
     super.key,
-    required this.entry,
+    required this.title,
+    required this.duration,
     required this.index,
     required this.showOriginalNames,
     required this.onTap,
   });
 
-  final PlaylistEntry entry;
+  final String title;
+  final Duration duration;
   final int index;
   final bool showOriginalNames;
   final VoidCallback onTap;
@@ -256,9 +326,12 @@ class _TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final nameStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.35);
-    final metaStyle = theme.textTheme.bodyMedium?.copyWith(
-      height: 1.35,
+    final baseStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.35);
+    final numberStyle = baseStyle?.copyWith(
+      fontSize: 15,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final durationStyle = baseStyle?.copyWith(
       fontSize: 12.5,
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -267,34 +340,34 @@ class _TrackRow extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
-            // 编号列固定宽、右对齐，与名称首行对齐（名称换行时编号仍在首行）。
             SizedBox(
-              width: 30,
+              width: 34,
               child: Text(
                 '${index + 1}.',
                 textAlign: TextAlign.right,
                 softWrap: false,
-                style: metaStyle,
+                style: numberStyle,
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
               child: showOriginalNames
-                  ? Text(entry.trackTitle, softWrap: true, style: nameStyle)
+                  ? Text(title, softWrap: true, style: baseStyle)
                   : AutoTranslatedText(
-                      text: entry.trackTitle,
+                      text: title,
                       scene: TranslationScene.playlistTrack,
-                      style: nameStyle,
+                      style: baseStyle,
                       showOriginal: false,
                     ),
             ),
             const SizedBox(width: 12),
             Text(
-              FormatUtils.duration(entry.duration),
+              FormatUtils.duration(duration),
               softWrap: false,
-              style: metaStyle,
+              style: durationStyle,
             ),
           ],
         ),

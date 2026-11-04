@@ -38,15 +38,20 @@ void main() {
 
   ValueKey<String> cardKey(int id) => ValueKey('work-card-$id');
 
-  testWidgets('首页：搜索框 AppBar / 三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
+  testWidgets('首页：胶囊搜索框 / 底部三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
     await pumpHome(tester);
     final work = TestData.work(0);
 
     expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
+    expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
     expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
+    // 信息流切换已改为底部悬浮胶囊（最新/热门/推荐）。
     expect(find.text('最新'), findsOneWidget);
     expect(find.text('热门'), findsOneWidget);
     expect(find.text('推荐'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsOneWidget);
     // 首页不再有布局切换/列表分支。
     expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(find.byKey(ValueKey('work-row-${work.id}')), findsNothing);
@@ -70,7 +75,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('切换排序 Tab：最新/热门 走 fetchWorks，推荐 走 fetchRecommendations', (tester) async {
+  testWidgets('切换排序 Tab：最新/热门 走 fetchWorks，推荐 走 fetchRecommendations', (
+    tester,
+  ) async {
     await pumpHome(tester);
     expect(harness.api.workCalls.first.order, WorkOrder.release);
 

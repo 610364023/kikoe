@@ -204,11 +204,13 @@ class _HomePageState extends State<HomePage> {
 
   bool get _searchActive => _search.hasResults || _submitted || _hasQuery;
 
+  /// 获得焦点时展开预选词面板；失焦**不**自动收起（由显式关闭点控制），
+  /// 避免点击预选词时因失焦导致整块面板消失。
   void _onSearchFocusChanged() {
     if (!mounted) return;
-    setState(() {
-      _showSuggestions = _searchFocus.hasFocus;
-    });
+    if (_searchFocus.hasFocus && !_showSuggestions) {
+      setState(() => _showSuggestions = true);
+    }
   }
 
   void _onSearchScroll() {
@@ -315,10 +317,11 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() {});
   }
 
-  void _cancelSearch() {
+  /// 左侧 X：清除搜索状态并回到首页信息流（保持 PageView 当前位置）。
+  void _clearSearchAndReturnHome() {
     _searchText.clear();
-    _searchFocus.unfocus();
     _search.clearResults();
+    _searchFocus.unfocus();
     setState(() {
       _tokens.clear();
       _submitted = false;
@@ -390,67 +393,71 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final search = context.watch<SearchState>();
-    final showPanel = _showSuggestions && _searchFocus.hasFocus;
+    // 面板显隐只由 _showSuggestions 控制：失焦不自动收起（显式关闭点负责）。
+    final showPanel = _showSuggestions;
+    // 实际有内容可展示时才把搜索框底部改为直角，避免空面板时出现“平底胶囊”。
+    final query = _searchText.text.trim();
+    final panelHasContent = query.isEmpty
+        ? search.history.isNotEmpty
+        : _tagCatalog.suggest(query, limit: 8).isNotEmpty;
+    final panelShown = showPanel && panelHasContent;
     return Scaffold(
       body: Column(
         children: [
-          _buildHeader(context),
+          _buildHeader(context, panelShown),
           Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _dismissSuggestions,
-              child: Stack(
-                children: [
-                  // IndexedStack 保持 PageView 常驻：搜索结果打开/关闭时各信息流的
-                  // 滚动位置仍然保留。
-                  Positioned.fill(
-                    child: IndexedStack(
-                      index: search.hasResults ? 1 : 0,
-                      children: [
-                        PageView(
-                          controller: _pageController,
-                          onPageChanged: _onPageChanged,
-                          children: [
-                            for (var i = 0; i < _controllers.length; i++)
-                              _HomeFeed(
-                                controller: _controllers[i],
-                                scrollController: _scrollControllers[i],
-                                onTapWork: (work) {
-                                  _dismissSuggestions();
-                                  AppRoutes.openWork(context, work);
-                                },
-                              ),
-                          ],
-                        ),
-                        search.hasResults
-                            ? _buildSearchResults(context, search)
-                            : const SizedBox.shrink(),
-                      ],
+            child: Stack(
+              children: [
+                // IndexedStack 保持 PageView 常驻：搜索结果打开/关闭时各信息流的
+                // 滚动位置仍然保留。
+                Positioned.fill(
+                  child: IndexedStack(
+                    index: search.hasResults ? 1 : 0,
+                    children: [
+                      PageView(
+                        controller: _pageController,
+                        onPageChanged: _onPageChanged,
+                        children: [
+                          for (var i = 0; i < _controllers.length; i++)
+                            _HomeFeed(
+                              controller: _controllers[i],
+                              scrollController: _scrollControllers[i],
+                              onTapWork: (work) {
+                                // 打开作品页时显式收起面板。
+                                _dismissSuggestions();
+                                AppRoutes.openWork(context, work);
+                              },
+                            ),
+                        ],
+                      ),
+                      search.hasResults
+                          ? _buildSearchResults(context, search)
+                          : const SizedBox.shrink(),
+                    ],
+                  ),
+                ),
+                if (showPanel)
+                  Positioned(
+                    top: 0,
+                    left: 12,
+                    right: 12,
+                    child: _SuggestionPanel(
+                      query: _searchText.text.trim(),
+                      history: search.history,
+                      onPickToken: _addToken,
+                      onPickHistory: _applyHistory,
+                      onDeleteHistory: _deleteHistory,
                     ),
                   ),
-                  if (showPanel)
-                    Positioned(
-                      top: 0,
-                      left: 12,
-                      right: 12,
-                      child: _SuggestionPanel(
-                        query: _searchText.text.trim(),
-                        history: search.history,
-                        onPickToken: _addToken,
-                        onPickHistory: _applyHistory,
-                        onDeleteHistory: _deleteHistory,
-                      ),
-                    ),
-                  // 顶部分段移到页面底部悬浮；搜索激活/聚焦时隐藏，避免遮挡。
-                  if (!_searchActive && !_searchFocus.hasFocus)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 12,
-                      child: Center(child: _buildTabPill(context)),
-                    ),
-                ],
-              ),
+                // 顶部分段移到页面底部悬浮；搜索激活/面板展开时隐藏，避免遮挡。
+                if (!_searchActive && !showPanel)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 12,
+                    child: Center(child: _buildTabPill(context)),
+                  ),
+              ],
             ),
           ),
         ],
@@ -458,17 +465,16 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(BuildContext context, bool panelShown) {
     final scheme = Theme.of(context).colorScheme;
-    final focused = _searchFocus.hasFocus;
     return ColoredBox(
       color: scheme.surface,
       child: SafeArea(
         bottom: false,
-        // 聚焦时去掉底部内边距，让建议面板从搜索框正下方开始。
+        // 面板展开时去掉底部内边距，让面板紧贴搜索框。
         child: Padding(
-          padding: EdgeInsets.fromLTRB(12, 8, 12, focused ? 0 : 4),
-          child: _buildSearchBar(context),
+          padding: EdgeInsets.fromLTRB(12, 8, 12, panelShown ? 0 : 4),
+          child: _buildSearchBar(context, panelShown),
         ),
       ),
     );
@@ -492,29 +498,45 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  /// 胶囊搜索框：内部左侧为已选标签胶囊，右侧为筛选 / 高级搜索 / 提交（或取消）。
-  Widget _buildSearchBar(BuildContext context) {
+  /// 胶囊搜索框：内部左侧为已选标签胶囊，右侧为筛选 / 高级搜索 / 提交。
+  /// 左侧图标在搜索态变为「清除并返回主页」的 X，否则为可聚焦的搜索图标。
+  Widget _buildSearchBar(BuildContext context, bool panelShown) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final showSearchActions = _searchActive || _searchFocus.hasFocus;
+    final isSearching = _showSuggestions || _searchActive;
     return Container(
       key: const ValueKey('home-search-bar'),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHigh,
-        borderRadius: AppRadius.radiusPill,
+        // 面板展开时底部改为直角，与同色面板无缝连接；否则保持完整胶囊。
+        borderRadius: panelShown
+            ? const BorderRadius.vertical(top: Radius.circular(999))
+            : AppRadius.radiusPill,
       ),
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 10, right: 2),
-            child: Icon(
-              Icons.search_rounded,
-              size: 20,
-              color: scheme.onSurfaceVariant,
+          if (isSearching)
+            IconButton(
+              key: const ValueKey('home-search-clear'),
+              tooltip: '清除并返回主页',
+              visualDensity: VisualDensity.compact,
+              onPressed: _clearSearchAndReturnHome,
+              icon: const Icon(Icons.close_rounded, size: 20),
+            )
+          else
+            IconButton(
+              key: const ValueKey('home-search-leading'),
+              tooltip: '搜索',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _searchFocus.requestFocus(),
+              icon: Icon(
+                Icons.search_rounded,
+                size: 20,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
-          ),
           Expanded(
             child: Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -536,13 +558,9 @@ class _HomePageState extends State<HomePage> {
                       controller: _searchText,
                       focusNode: _searchFocus,
                       textInputAction: TextInputAction.search,
-                      onChanged: (_) => setState(
-                        () => _showSuggestions = _searchFocus.hasFocus,
-                      ),
+                      onChanged: (_) => setState(() => _showSuggestions = true),
                       onSubmitted: (_) => _submitSearch(),
                       onTap: () => setState(() => _showSuggestions = true),
-                      // 点击输入框以外的任何位置都失焦并收起预选框。
-                      onTapOutside: (_) => _searchFocus.unfocus(),
                       style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
                       decoration: InputDecoration(
                         hintText: _tokens.isEmpty
@@ -564,8 +582,8 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-          // 筛选 / 高级搜索移入搜索框内部（提交/取消按钮之前）。
-          if (showSearchActions) ...[
+          // 筛选 / 高级搜索移入搜索框内部（提交按钮之前）。
+          if (isSearching) ...[
             IconButton(
               key: const ValueKey('home-search-filter'),
               tooltip: '筛选',
@@ -585,15 +603,7 @@ class _HomePageState extends State<HomePage> {
               icon: const Icon(Icons.manage_search_rounded, size: 20),
             ),
           ],
-          if (_searchActive)
-            IconButton(
-              key: const ValueKey('home-search-cancel'),
-              tooltip: '取消搜索',
-              visualDensity: VisualDensity.compact,
-              onPressed: _cancelSearch,
-              icon: const Icon(Icons.close_rounded, size: 18),
-            )
-          else
+          if (isSearching)
             IconButton(
               key: const ValueKey('home-search-submit'),
               tooltip: '搜索',
@@ -873,8 +883,8 @@ class _HomeFeedState extends State<_HomeFeed>
   }
 }
 
-/// 聚焦搜索框时的预选词面板：
-/// - 查询为空：只显示搜索历史（无标题、无热门标签）；
+/// 搜索预选词面板（展开时与上方胶囊搜索框无缝连接）：
+/// - 查询为空：只显示搜索历史（无标题、无热门标签；左滑删除单条）；
 /// - 查询非空：显示标签/社团/声优联想（中文标题 + 作品数）。
 class _SuggestionPanel extends StatelessWidget {
   const _SuggestionPanel({
@@ -898,36 +908,42 @@ class _SuggestionPanel extends StatelessWidget {
     final catalog = context.watch<TagCatalog>();
     final trimmed = query.trim();
 
-    final List<Widget> tiles;
+    final List<Widget> rows;
     if (trimmed.isEmpty) {
       if (history.isEmpty) return const SizedBox.shrink();
-      tiles = [
+      rows = [
         for (final entry in history)
-          ListTile(
-            key: ValueKey<String>('home-history-${entry.keyword}'),
-            dense: true,
-            leading: const Icon(Icons.history_rounded, size: 20),
-            title: Text(keywordLabel(entry.keyword)),
-            trailing: IconButton(
-              key: ValueKey<String>('home-history-delete-${entry.keyword}'),
-              tooltip: '删除该记录',
-              visualDensity: VisualDensity.compact,
-              onPressed: () => onDeleteHistory(entry.keyword),
-              icon: const Icon(Icons.close_rounded, size: 18),
+          Dismissible(
+            key: ValueKey<String>('home-history-dismiss-${entry.keyword}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              color: scheme.errorContainer,
+              alignment: Alignment.centerRight,
+              padding: const EdgeInsets.only(right: 20),
+              child: Icon(
+                Icons.delete_outline_rounded,
+                size: 20,
+                color: scheme.onErrorContainer,
+              ),
             ),
-            onTap: () => onPickHistory(entry.keyword),
+            onDismissed: (_) => onDeleteHistory(entry.keyword),
+            child: _SuggestionRow(
+              key: ValueKey<String>('home-history-${entry.keyword}'),
+              icon: Icons.history_rounded,
+              title: keywordLabel(entry.keyword),
+              onTap: () => onPickHistory(entry.keyword),
+            ),
           ),
       ];
     } else {
       final suggestions = catalog.suggest(trimmed, limit: 8);
       if (suggestions.isEmpty) return const SizedBox.shrink();
-      tiles = [
+      rows = [
         for (final suggestion in suggestions)
-          ListTile(
+          _SuggestionRow(
             key: ValueKey<String>('home-suggest-${suggestion.name}'),
-            dense: true,
-            leading: Icon(_suggestionIcon(suggestion.type), size: 20),
-            title: Text(suggestion.title),
+            icon: _suggestionIcon(suggestion.type),
+            title: suggestion.title,
             trailing: suggestion.count > 0
                 ? Text(
                     '${suggestion.count}',
@@ -941,6 +957,23 @@ class _SuggestionPanel extends StatelessWidget {
       ];
     }
 
+    // 行间细分割线（从图标右侧开始），行本身用紧凑自定义样式。
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) {
+        children.add(
+          Divider(
+            height: 0.6,
+            thickness: 0.6,
+            indent: 56,
+            endIndent: 16,
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        );
+      }
+      children.add(rows[i]);
+    }
+
     return Material(
       elevation: 6,
       color: scheme.surfaceContainerHigh,
@@ -951,8 +984,44 @@ class _SuggestionPanel extends StatelessWidget {
         constraints: const BoxConstraints(maxHeight: 420),
         child: ListView(
           shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          children: tiles,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          children: children,
+        ),
+      ),
+    );
+  }
+}
+
+/// 面板中的紧凑单行：类型图标 + 可读标题 + 可选 trailing（作品数）。
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final IconData icon;
+  final String title;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+        child: Row(
+          children: [
+            Icon(icon, size: 19, color: scheme.onSurfaceVariant),
+            const SizedBox(width: 12),
+            Expanded(child: Text(title, style: theme.textTheme.bodyMedium)),
+            if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+          ],
         ),
       ),
     );

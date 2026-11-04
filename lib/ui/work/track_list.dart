@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/work/work_file_plan.dart';
+import '../../state/playback_source_state.dart';
 import '../common/app_icons.dart';
 import '../common/pill_widgets.dart';
 import 'detail_album_list.dart';
 import 'detail_original_list.dart';
+import 'work_actions.dart';
 
 /// 详情页文件列表：模式切换（原始 / 专辑）+ 译文切名 + 内容。
 ///
@@ -77,8 +80,7 @@ class TrackListSection extends StatelessWidget {
                     PillSegment<String>(
                       value: 'album',
                       leading: const AppSvgIcon(data: AppSvg.albums, size: 18),
-                      enabled: hasPlaylists,
-                      tooltip: hasPlaylists ? '播放列表' : '该作品暂无播放列表',
+                      tooltip: hasPlaylists ? '播放列表' : '默认列表',
                     ),
                   ],
                   selected: albumMode ? 'album' : 'original',
@@ -95,23 +97,29 @@ class TrackListSection extends StatelessWidget {
             ),
           ),
         ),
-        if (albumMode && hasPlaylists)
+        if (albumMode)
           SliverToBoxAdapter(
             child: AlbumPlaylistList(
-              workId: work.id,
-              workTitle: work.title,
+              work: work,
+              defaultTracks: plan.mainTracks,
               playlists: playlists,
               showOriginalNames: showOriginalNames,
             ),
           )
         else
           OriginalFileList(
+            work: work,
             plan: plan,
             showOriginalNames: showOriginalNames,
             selectionMode: selectionMode,
             selectedKeys: selectedKeys,
             onToggleSelection: onToggleSelection,
             onPlayTrack: onPlayTrack,
+            onPlayFolder: (tracks) {
+              if (tracks.isEmpty) return;
+              context.read<PlaybackSourceState>().setPlaylistName(null);
+              playTrackAt(context, work, tracks, 0);
+            },
             onOpenDocument: onOpenDocument,
             onOpenImage: onOpenImage,
           ),
