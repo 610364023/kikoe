@@ -6,7 +6,6 @@ class PillSegment<T> {
     required this.value,
     this.label,
     this.icon,
-    this.leading,
     this.enabled = true,
     this.tooltip,
   });
@@ -16,11 +15,8 @@ class PillSegment<T> {
   /// 文字标签；为 null 时只显示图标（图标模式）。
   final String? label;
 
-  /// Material 图标（与 [leading] 二选一）。
+  /// Google Material Icons 图标（纯图标模式必填）。
   final IconData? icon;
-
-  /// 自定义图标（如内联 SVG），优先于 [icon]。
-  final Widget? leading;
 
   final bool enabled;
 
@@ -115,16 +111,10 @@ class _PillSegmentButton<T> extends StatelessWidget {
     final content = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (segment.leading != null)
-          IconTheme(
-            data: IconThemeData(size: iconSize, color: foreground),
-            child: segment.leading!,
-          )
-        else if (segment.icon != null)
+        if (segment.icon != null)
           Icon(segment.icon, size: iconSize, color: foreground),
         if (segment.label != null) ...[
-          if (segment.leading != null || segment.icon != null)
-            const SizedBox(width: 5),
+          if (segment.icon != null) const SizedBox(width: 5),
           Text(
             segment.label!,
             style: TextStyle(

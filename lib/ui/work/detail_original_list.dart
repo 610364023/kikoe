@@ -13,7 +13,6 @@ import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/work/work_file_plan.dart';
 import '../../state/downloads_state.dart';
-import '../common/app_icons.dart';
 import '../translation/translated_text.dart';
 
 /// 原始模式文件列表：完整文件树、统一行样式。
@@ -626,9 +625,9 @@ class _FolderRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              AppSvgIcon(
+              Icon(
                 key: ValueKey<String>('detail-folder-icon-$rowKey'),
-                data: expanded ? AppSvg.folderOpen : AppSvg.folderClosed,
+                expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
                 size: 22,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -659,8 +658,8 @@ class _FolderRow extends StatelessWidget {
                     minHeight: 32,
                   ),
                   onPressed: () => onPlayFolder(directAudioTracks),
-                  icon: AppSvgIcon(
-                    data: AppSvg.play,
+                  icon: Icon(
+                    Icons.play_circle_outline_rounded,
                     size: 20,
                     color: theme.colorScheme.primary,
                   ),
@@ -715,13 +714,17 @@ class _FolderOverview extends StatelessWidget {
     }
     final entries = <_OverviewEntry>[
       if (folders > 0)
-        _OverviewEntry(icon: AppSvg.folderClosed, count: folders),
-      if (audios > 0) _OverviewEntry(icon: AppSvg.note, count: audios),
+        _OverviewEntry(icon: Icons.folder_rounded, count: folders),
+      if (audios > 0)
+        _OverviewEntry(icon: Icons.music_note_rounded, count: audios),
       if (subtitles > 0)
-        _OverviewEntry(icon: AppSvg.subtitle, count: subtitles),
-      if (videos > 0) _OverviewEntry(icon: AppSvg.video, count: videos),
-      if (images > 0) _OverviewEntry(icon: AppSvg.image, count: images),
-      if (texts > 0) _OverviewEntry(icon: AppSvg.text, count: texts),
+        _OverviewEntry(icon: Icons.subtitles_rounded, count: subtitles),
+      if (videos > 0)
+        _OverviewEntry(icon: Icons.movie_rounded, count: videos),
+      if (images > 0)
+        _OverviewEntry(icon: Icons.image_rounded, count: images),
+      if (texts > 0)
+        _OverviewEntry(icon: Icons.description_rounded, count: texts),
     ];
     // 可读文案按「音频 · 字幕 · 视频 · 图片 · 文本 · 文件夹」顺序，便于语义化。
     final semanticsParts = <String>[
@@ -745,8 +748,8 @@ class _FolderOverview extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AppSvgIcon(
-                  data: entry.icon,
+                Icon(
+                  entry.icon,
                   size: 12,
                   color: color.withValues(alpha: 0.85),
                 ),
@@ -770,7 +773,7 @@ class _FolderOverview extends StatelessWidget {
 class _OverviewEntry {
   const _OverviewEntry({required this.icon, required this.count});
 
-  final String icon;
+  final IconData icon;
   final int count;
 }
 
@@ -861,8 +864,10 @@ class _FileRow extends StatelessWidget {
                   ),
                 Padding(
                   padding: const EdgeInsets.only(top: 1),
-                  child: AppSvgIcon(
-                    data: node.isAudio ? AppSvg.note : _fileTypeIcon(node),
+                  child: Icon(
+                    node.isAudio
+                        ? Icons.music_note_rounded
+                        : _fileTypeIcon(node),
                     size: 22,
                     color: node.isAudio
                         ? theme.colorScheme.primary
@@ -898,7 +903,7 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-/// 文件灰字元信息行：类型 SVG 图标 + 大小 + 时长（音频）+ 合并字幕后缀 + 下载状态。
+/// 文件灰字元信息行：类型图标 + 大小 + 时长（音频）+ 合并字幕后缀 + 下载状态。
 class _FileMetaLine extends StatelessWidget {
   const _FileMetaLine({
     super.key,
@@ -927,8 +932,8 @@ class _FileMetaLine extends StatelessWidget {
     final ext = subtitleExt;
     return Row(
       children: [
-        AppSvgIcon(
-          data: _fileTypeIcon(node),
+        Icon(
+          _fileTypeIcon(node),
           size: 12,
           color: color.withValues(alpha: 0.8),
         ),
@@ -946,8 +951,8 @@ class _FileMetaLine extends StatelessWidget {
         ),
         if (ext != null && ext.isNotEmpty) ...[
           const SizedBox(width: 5),
-          AppSvgIcon(
-            data: AppSvg.subtitle,
+          Icon(
+            Icons.subtitles_rounded,
             size: 12,
             color: color.withValues(alpha: 0.8),
           ),
@@ -970,7 +975,7 @@ class _FileMetaLine extends StatelessWidget {
   }
 }
 
-String _fileTypeIcon(TrackNode node) {
+IconData _fileTypeIcon(TrackNode node) {
   final lower = node.title.toLowerCase();
   const audioExt = <String>[
     '.mp3',
@@ -986,12 +991,14 @@ String _fileTypeIcon(TrackNode node) {
   const subtitleExt = <String>['.vtt', '.lrc', '.srt', '.ass', '.ssa'];
   const textExt = <String>['.txt', '.md', '.rtf', '.html', '.htm', '.json'];
   bool has(List<String> exts) => exts.any(lower.endsWith);
-  if (node.isAudio || has(audioExt)) return AppSvg.note;
-  if (node.type == 'video' || has(videoExt)) return AppSvg.video;
-  if (node.isImage || has(imageExt)) return AppSvg.image;
-  if (node.isSubtitleFile || has(subtitleExt)) return AppSvg.subtitle;
-  if (node.isText || has(textExt)) return AppSvg.text;
-  return AppSvg.file;
+  if (node.isAudio || has(audioExt)) return Icons.music_note_rounded;
+  if (node.type == 'video' || has(videoExt)) return Icons.movie_rounded;
+  if (node.isImage || has(imageExt)) return Icons.image_rounded;
+  if (node.isSubtitleFile || has(subtitleExt)) {
+    return Icons.subtitles_rounded;
+  }
+  if (node.isText || has(textExt)) return Icons.description_rounded;
+  return Icons.insert_drive_file_rounded;
 }
 
 // ---------------------------------------------------------------------------

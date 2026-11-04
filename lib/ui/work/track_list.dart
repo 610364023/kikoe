@@ -6,7 +6,6 @@ import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/work/work_file_plan.dart';
 import '../../state/playback_source_state.dart';
-import '../common/app_icons.dart';
 import '../common/pill_widgets.dart';
 import 'detail_album_list.dart';
 import 'detail_original_list.dart';
@@ -14,8 +13,8 @@ import 'work_actions.dart';
 
 /// 详情页文件列表：模式切换（原始 / 专辑）+ 译文切名 + 内容。
 ///
-/// - 模式切换为纯 SVG 图标胶囊分段（原始=tree，专辑=albums），无文字；
-/// - 专辑段仅在当前作品存在专门播放列表时可点击；
+/// - 模式切换为纯 Material Icons 图标胶囊分段（原始=account_tree，专辑=queue_music），无文字；
+/// - 专辑段始终可点击（无专门播放列表时显示默认列表）；
 /// - 译文/原文切换同样为纯图标胶囊分段（translate），无文字。
 class TrackListSection extends StatelessWidget {
   const TrackListSection({
@@ -74,12 +73,12 @@ class TrackListSection extends StatelessWidget {
                   segments: [
                     PillSegment<String>(
                       value: 'original',
-                      leading: const AppSvgIcon(data: AppSvg.tree, size: 18),
+                      icon: Icons.account_tree_rounded,
                       tooltip: '原始文件',
                     ),
                     PillSegment<String>(
                       value: 'album',
-                      leading: const AppSvgIcon(data: AppSvg.albums, size: 18),
+                      icon: Icons.queue_music_rounded,
                       tooltip: hasPlaylists ? '播放列表' : '默认列表',
                     ),
                   ],
@@ -155,8 +154,8 @@ class _NameToggleButton extends StatelessWidget {
           onTap: onToggle,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-            child: AppSvgIcon(
-              data: AppSvg.translate,
+            child: Icon(
+              Icons.translate_rounded,
               size: 18,
               color: active ? scheme.onPrimary : scheme.onSurfaceVariant,
             ),

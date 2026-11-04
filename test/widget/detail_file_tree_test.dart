@@ -3,7 +3,14 @@
 // 深层目录无 overflow。
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart'
-    show BoxFit, CustomPaint, CustomScrollView, Scaffold, ValueKey;
+    show
+        BoxFit,
+        CustomPaint,
+        CustomScrollView,
+        Icon,
+        Icons,
+        Scaffold,
+        ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/data/models/track.dart';
@@ -81,12 +88,19 @@ void main() {
     await pumpFrames(tester, count: 6);
     await drainImageCacheTimers(tester);
     expect(find.byKey(imageKey), findsOneWidget);
+    // 展开态使用 Material Icons.folder_open_rounded，收起态为 Icons.folder_rounded。
+    final imageFolderIcon = find.byKey(
+      ValueKey<String>('detail-folder-icon-${folderKey(['音频', '插画'])}'),
+    );
+    expect(imageFolderIcon, findsOneWidget);
+    expect(tester.widget<Icon>(imageFolderIcon).icon, Icons.folder_open_rounded);
 
     // 再次点击收起。
     await tester.tap(find.text('插画'));
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(find.byKey(imageKey), findsNothing);
+    expect(tester.widget<Icon>(imageFolderIcon).icon, Icons.folder_rounded);
 
     // mp3 文件夹可收起（音频行消失）。
     await tester.tap(find.text('mp3'));
@@ -184,8 +198,14 @@ void main() {
       find.descendant(of: meta, matching: find.textContaining('.vtt')),
       findsOneWidget,
     );
-    // 字幕图标出现在音频副行（AppSvg.subtitle 渲染为 SvgPicture，不可按类型断言；
-    // 这里断言后缀文本已足够，图标由 _FileMetaLine 保证）。
+    // 字幕图标（Material Icons.subtitles_rounded）出现在音频副行。
+    expect(
+      find.descendant(
+        of: meta,
+        matching: find.byIcon(Icons.subtitles_rounded),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('文件夹播放按钮：播放该目录直接音频子项', (tester) async {

@@ -90,16 +90,38 @@ class WorkCard extends StatelessWidget {
                     ),
                     if (work.rating > 0 || work.dlCount > 0) ...[
                       const SizedBox(height: 3),
-                      Text(
-                        [
-                          if (work.rating > 0)
-                            '★ ${FormatUtils.rating(work.rating)}',
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (work.rating > 0) ...[
+                            Icon(
+                              Icons.star_rounded,
+                              size: 13,
+                              color: Colors.amber.shade600,
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              FormatUtils.rating(work.rating),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          if (work.rating > 0 && work.dlCount > 0)
+                            Text(
+                              '  ·  ',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
                           if (work.dlCount > 0)
-                            '${FormatUtils.count(work.dlCount)} 销量',
-                        ].join('  ·  '),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
+                            Text(
+                              '${FormatUtils.count(work.dlCount)} 销量',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                     if (work.tags.isNotEmpty ||
@@ -188,16 +210,38 @@ class WorkListRow extends StatelessWidget {
                       ),
                       if (work.rating > 0 || work.dlCount > 0) ...[
                         const SizedBox(height: 2),
-                        Text(
-                          [
-                            if (work.rating > 0)
-                              '★ ${FormatUtils.rating(work.rating)}',
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (work.rating > 0) ...[
+                              Icon(
+                                Icons.star_rounded,
+                                size: 13,
+                                color: Colors.amber.shade600,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                FormatUtils.rating(work.rating),
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                            if (work.rating > 0 && work.dlCount > 0)
+                              Text(
+                                '  ·  ',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                             if (work.dlCount > 0)
-                              '${FormatUtils.count(work.dlCount)} 销量',
-                          ].join('  ·  '),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                              Text(
+                                '${FormatUtils.count(work.dlCount)} 销量',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                       if (work.tags.isNotEmpty ||

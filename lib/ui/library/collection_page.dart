@@ -158,7 +158,7 @@ class _CollectionPageState extends State<CollectionPage>
             emptyState: EmptyState(
               title: selected == null ? '还没有收藏' : '收藏夹还是空的',
               subtitle: selected == null
-                  ? '在作品详情页点击 ♥ 收藏，作品会出现在这里；也可用标题菜单新建收藏夹整理'
+                  ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
                   : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
               icon: Icons.favorite_border_rounded,
             ),
@@ -861,7 +861,8 @@ class _SheetHeader extends StatelessWidget {
                 ),
                 if (cloudRating != null)
                   _CloudBadge(
-                    text: '★$cloudRating',
+                    text: '$cloudRating',
+                    icon: Icons.star_rounded,
                     background: Colors.amber.withValues(alpha: 0.18),
                     foreground: Colors.amber.shade800,
                   ),
@@ -903,11 +904,15 @@ class _CloudBadge extends StatelessWidget {
     required this.text,
     required this.background,
     required this.foreground,
+    this.icon,
   });
 
   final String text;
   final Color background;
   final Color foreground;
+
+  /// 可选 Google Material Icons（如评分星标）。
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -917,14 +922,23 @@ class _CloudBadge extends StatelessWidget {
         color: background,
         borderRadius: BorderRadius.circular(AppRadius.xs),
       ),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 10.5,
-          height: 1.2,
-          color: foreground,
-          fontWeight: FontWeight.w600,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: foreground),
+            const SizedBox(width: 2),
+          ],
+          Text(
+            text,
+            style: TextStyle(
+              fontSize: 10.5,
+              height: 1.2,
+              color: foreground,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
