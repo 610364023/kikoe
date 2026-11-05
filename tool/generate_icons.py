@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 Kikoe 全平台应用图标。
+"""生成 Kikoe 全平台应用图标（Material You）。
 
 用法（无需额外参数）::
 
@@ -7,22 +7,34 @@
 
 依赖: Pillow（DSH 内置 Python 已包含；其它环境 ``pip install Pillow``）。
 
+设计（第十五轮界面规范）::
+
+    - 图形：Google Material Symbols Outlined「earbuds」
+      （https://fonts.google.com/icons?icon.query=ear 中选择 earbuds，
+      FILL 0 / wght 400 / GRAD 0 / opsz 24；原始 SVG 见
+      ``tool/icon_source/earbuds_material_symbols_outlined.svg``，Apache-2.0）。
+    - 整体**顺时针旋转 45°**，白色图形居中于 Material 3 primary 纯色背景
+      （#8E4957），无渐变/阴影，符合 Material You 扁平图标规范。
+    - Android 使用自适应图标：background = 纯色资源；foreground = 矢量图形
+      （108dp 画布、48dp 视觉尺寸，位于 66dp 安全区内）；另提供 monochrome
+      层供 Android 13+「主题图标」着色。
+    - 旧版 Android / iOS / Windows 由同一主图（1024）高质量缩放，保证一致。
+
 产物::
 
     assets/icon/app_icon.png                                     1024x1024 主图标
+    android/app/src/main/res/drawable/ic_launcher_foreground.xml 自适应前景矢量
+    android/app/src/main/res/drawable/ic_launcher_monochrome.xml 主题图标矢量
     android/app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher.png
                                                                  48 / 72 / 96 / 144 / 192（Android 7.x 旧版图标）
-    android/app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher_foreground.png
-                                                                 108 / 162 / 216 / 324 / 432（Android 8+ 自适应图标前景）
     ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png          iOS AppIcon 全尺寸
     windows/runner/resources/app_icon.ico                        Windows 多尺寸 ICO
-
-设计：品牌色 #E05A7A → #B8438C 渐变圆角底 + 白色耳机 / 音符图形。
-所有尺寸都由 1024 主图高质量缩放而来，保证视觉一致。
 """
 
 from __future__ import annotations
 
+import math
+import re
 import sys
 from pathlib import Path
 
@@ -35,12 +47,23 @@ except Exception:  # pragma: no cover
     pass
 
 ROOT = Path(__file__).resolve().parents[1]
+SVG_SOURCE = ROOT / 'tool/icon_source/earbuds_material_symbols_outlined.svg'
 
-# 品牌渐变：#E05A7A（莓红） → #B8438C（玫瑰紫）
-BRAND_START = (224, 90, 122)
-BRAND_END = (184, 67, 140)
+# 扁平纯色背景：Material 3 ColorScheme.fromSeed(#E05A7A) 的 primary（浅色）。
+BACKGROUND = (142, 73, 87)  # #8E4957
 WHITE = (255, 255, 255, 255)
+SUPERSAMPLE = 4
 BASE_SIZE = 1024
+
+# 旋转角度（屏幕坐标系：正角度 = 顺时针）。
+ROTATION_DEG = 45.0
+# 方形图标（旧版 Android / iOS / Windows / 主图）中图形的目标视觉占比。
+SQUARE_GLYPH_FRACTION = 0.52
+# Android 自适应图标前景：108dp 画布内的图形视觉尺寸（Material 规范 48dp）。
+ADAPTIVE_GLYPH_DP = 48.0
+ADAPTIVE_CANVAS_DP = 108.0
+# 圆角比例：Material You 圆角方形（约 22%）。
+CORNER_RADIUS_RATIO = 0.22
 
 # Android 旧版启动图标（mipmap-*dpi）
 ANDROID_LEGACY_SIZES = {
@@ -49,15 +72,6 @@ ANDROID_LEGACY_SIZES = {
     'xhdpi': 96,
     'xxhdpi': 144,
     'xxxhdpi': 192,
-}
-
-# Android 自适应图标前景（108dp 画布）
-ANDROID_FOREGROUND_SIZES = {
-    'mdpi': 108,
-    'hdpi': 162,
-    'xhdpi': 216,
-    'xxhdpi': 324,
-    'xxxhdpi': 432,
 }
 
 # iOS AppIcon 各尺寸（与 Contents.json 中的 filename 一一对应）
@@ -91,154 +105,366 @@ WINDOWS_ICO_SIZES = [
 
 
 # ---------------------------------------------------------------------------
-# 绘制
+# Material Symbols SVG 解析（仅需 M/L/H/V/Q/T/Z，官方图标无曲线弧）
 # ---------------------------------------------------------------------------
 
-
-def _gradient(size: int) -> Image.Image:
-    """对角线品牌渐变背景。"""
-    image = Image.new('RGB', (size, size))
-    pixels = image.load()
-    span = 2 * (size - 1)
-    for y in range(size):
-        for x in range(size):
-            t = (x + y) / span
-            pixels[x, y] = (
-                round(BRAND_START[0] + (BRAND_END[0] - BRAND_START[0]) * t),
-                round(BRAND_START[1] + (BRAND_END[1] - BRAND_START[1]) * t),
-                round(BRAND_START[2] + (BRAND_END[2] - BRAND_START[2]) * t),
-            )
-    return image
+_NUMBER = re.compile(r'[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?')
+_COMMAND = re.compile(r'[MmLlHhVvCcSsQqTtAaZz]')
+_TOKEN = re.compile(
+    r'[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?'
+)
 
 
-def _decorations(size: int) -> Image.Image:
-    """品牌渐变上的柔和光斑，增加层次感。"""
-    layer = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    s = size / BASE_SIZE
-    # 右上 / 左下两个大号半透明白色圆，营造柔光。
-    draw.ellipse(
-        [700 * s, -260 * s, 1340 * s, 380 * s],
-        fill=(255, 255, 255, 18),
+def _read_glyph() -> tuple[list[dict], tuple[float, float, float, float]]:
+    """读取 SVG 源文件，返回 (子路径命令列表, viewBox)。
+
+    子路径结构：``{'start': (x, y), 'segments': [('L', p) | ('Q', ctrl, p)]}``，
+    坐标仍为 SVG 原始坐标系（y 向上）。
+    """
+    text = SVG_SOURCE.read_text(encoding='utf-8')
+    path_match = re.search(r'<path[^>]*\sd="([^"]+)"', text)
+    viewbox_match = re.search(r'viewBox="([^"]+)"', text)
+    if path_match is None or viewbox_match is None:
+        raise SystemExit(f'无法从 {SVG_SOURCE} 解析 path / viewBox')
+    viewbox = tuple(float(value) for value in viewbox_match.group(1).split())
+    if len(viewbox) != 4:
+        raise SystemExit('viewBox 必须为 4 个数字')
+    return _parse_path(path_match.group(1)), viewbox  # type: ignore[return-value]
+
+
+def _parse_path(data: str) -> list[dict]:
+    """解析为绝对坐标子路径列表（支持 M/L/H/V/Q/T/Z 及相对命令）。"""
+    tokens = _TOKEN.findall(data)
+    index = 0
+    current = (0.0, 0.0)
+    subpath_start = (0.0, 0.0)
+    last_q_ctrl: tuple[float, float] | None = None
+    previous_command = ''
+    subpaths: list[dict] = []
+    active: dict | None = None
+
+    def number() -> float:
+        nonlocal index
+        value = float(tokens[index])
+        index += 1
+        return value
+
+    while index < len(tokens):
+        token = tokens[index]
+        if _COMMAND.fullmatch(token):
+            command = token
+            index += 1
+        else:
+            command = previous_command
+        relative = command.islower()
+        letter = command.upper()
+        if letter == 'Z':
+            if active is not None and active['segments']:
+                subpaths.append(active)
+            active = None
+            current = subpath_start
+            previous_command = command
+            last_q_ctrl = None
+            continue
+
+        if letter == 'M':
+            x, y = number(), number()
+            if relative:
+                x, y = current[0] + x, current[1] + y
+            current = (x, y)
+            subpath_start = current
+            if active is not None and active['segments']:
+                subpaths.append(active)
+            active = {'start': current, 'segments': []}
+            previous_command = 'l' if relative else 'L'
+            last_q_ctrl = None
+            continue
+
+        if active is None:
+            raise SystemExit('路径命令出现在 M 之前')
+
+        if letter == 'L':
+            x, y = number(), number()
+            if relative:
+                x, y = current[0] + x, current[1] + y
+            current = (x, y)
+            active['segments'].append(('L', current))
+            last_q_ctrl = None
+        elif letter == 'H':
+            x = number()
+            current = (current[0] + x if relative else x, current[1])
+            active['segments'].append(('L', current))
+            last_q_ctrl = None
+        elif letter == 'V':
+            y = number()
+            current = (current[0], current[1] + y if relative else y)
+            active['segments'].append(('L', current))
+            last_q_ctrl = None
+        elif letter == 'Q':
+            cx, cy, x, y = number(), number(), number(), number()
+            if relative:
+                cx, cy = current[0] + cx, current[1] + cy
+                x, y = current[0] + x, current[1] + y
+            ctrl = (cx, cy)
+            current = (x, y)
+            active['segments'].append(('Q', ctrl, current))
+            last_q_ctrl = ctrl
+        elif letter == 'T':
+            x, y = number(), number()
+            if relative:
+                x, y = current[0] + x, current[1] + y
+            if last_q_ctrl is None:
+                ctrl = current
+            else:
+                ctrl = (
+                    2 * current[0] - last_q_ctrl[0],
+                    2 * current[1] - last_q_ctrl[1],
+                )
+            current = (x, y)
+            active['segments'].append(('Q', ctrl, current))
+            last_q_ctrl = ctrl
+        else:  # C/S/A 未使用；显式失败避免画错图标
+            raise SystemExit(f'不支持的路径命令: {command}')
+        previous_command = command
+
+    if active is not None and active['segments']:
+        subpaths.append(active)
+    return subpaths
+
+
+def _to_unit(point: tuple[float, float],
+             viewbox: tuple[float, float, float, float]) -> tuple[float, float]:
+    """SVG 坐标（y 向上）→ 24 单位图标坐标（y 向下）。"""
+    min_x, min_y, width, height = viewbox
+    return (
+        (point[0] - min_x) / width * 24.0,
+        (min_y + height - point[1]) / height * 24.0,
     )
-    draw.ellipse(
-        [-280 * s, 700 * s, 420 * s, 1400 * s],
-        fill=(255, 255, 255, 14),
-    )
-    return layer
 
 
-def _quad(p0: tuple[float, float], p1: tuple[float, float],
-          p2: tuple[float, float], steps: int = 16) -> list[tuple[float, float]]:
-    """二次贝塞尔曲线采样，用于绘制平滑的符尾。"""
+def _sample_quad(p0: tuple[float, float],
+                 ctrl: tuple[float, float],
+                 p1: tuple[float, float],
+                 steps: int = 18) -> list[tuple[float, float]]:
     points: list[tuple[float, float]] = []
-    for index in range(steps + 1):
+    for index in range(1, steps + 1):
         t = index / steps
-        x = (1 - t) ** 2 * p0[0] + 2 * (1 - t) * t * p1[0] + t * t * p2[0]
-        y = (1 - t) ** 2 * p0[1] + 2 * (1 - t) * t * p1[1] + t * t * p2[1]
-        points.append((x, y))
+        inverse = 1 - t
+        points.append((
+            inverse * inverse * p0[0] + 2 * inverse * t * ctrl[0] + t * t * p1[0],
+            inverse * inverse * p0[1] + 2 * inverse * t * ctrl[1] + t * t * p1[1],
+        ))
     return points
 
 
-def _symbol(size: int, scale: float = 1.0) -> Image.Image:
-    """白色耳机 + 音符图形（透明背景，居中）。
+def _flatten_subpath(
+    subpath: dict,
+    viewbox: tuple[float, float, float, float],
+) -> list[tuple[float, float]]:
+    """把子路径展平成 24 单位坐标系下的折线点（闭合多边形）。"""
+    start = _to_unit(subpath['start'], viewbox)
+    points = [start]
+    current = start
+    for segment in subpath['segments']:
+        if segment[0] == 'L':
+            current = _to_unit(segment[1], viewbox)
+            points.append(current)
+        else:
+            ctrl = _to_unit(segment[1], viewbox)
+            end = _to_unit(segment[2], viewbox)
+            points.extend(_sample_quad(current, ctrl, end))
+            current = end
+    return points
 
-    ``scale`` < 1 时整体缩小并居中，用于自适应图标的安全区。
-    """
-    layer = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
 
-    factor = size / BASE_SIZE * scale
-    offset = (size - BASE_SIZE * factor) / 2.0
-
-    def points(*xy: float) -> list[float]:
-        result: list[float] = []
-        for index in range(0, len(xy), 2):
-            result.append(offset + xy[index] * factor)
-            result.append(offset + xy[index + 1] * factor)
-        return result
-
-    def box(x0: float, y0: float, x1: float, y1: float) -> list[float]:
-        return points(x0, y0, x1, y1)
-
-    # 头梁：圆环上半部分（约 130° 的弧），描边构成粗头梁。
-    draw.arc(
-        box(222, 290, 802, 870),
-        start=205,
-        end=335,
-        fill=WHITE,
-        width=max(2, round(62 * factor)),
+def _transform(
+    point: tuple[float, float],
+    center: tuple[float, float],
+    angle_deg: float,
+    scale: float,
+    translation: tuple[float, float],
+) -> tuple[float, float]:
+    """绕 center 旋转（屏幕坐标正角度=顺时针）、缩放并平移。"""
+    radians = math.radians(angle_deg)
+    cos, sin = math.cos(radians), math.sin(radians)
+    dx = (point[0] - center[0]) * scale
+    dy = (point[1] - center[1]) * scale
+    return (
+        translation[0] + dx * cos - dy * sin,
+        translation[1] + dx * sin + dy * cos,
     )
 
-    # 耳罩：左右两个圆角矩形。
-    cup_radius = max(2, round(80 * factor))
-    draw.rounded_rectangle(box(168, 458, 344, 728), radius=cup_radius, fill=WHITE)
-    draw.rounded_rectangle(box(680, 458, 856, 728), radius=cup_radius, fill=WHITE)
 
-    # 音符：单独绘制后轻微旋转（符头向左下倾斜），更有律动感。
-    # 绘制顺序：符尾 → 符干 → 符头，保证衔接处没有缝隙。
-    note = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    note_draw = ImageDraw.Draw(note)
-    # 符尾：外沿 + 内沿两条贝塞尔曲线围成的填充区域（小尺寸时用简化三角）。
-    # 内沿收在符干右侧，保证符尾与符干是实心连接而不是"尖角"。
-    if factor >= 1.0:
-        outer = [
-            (offset + x * factor, offset + y * factor)
-            for x, y in _quad((522, 430), (676, 470), (616, 570))
+def _bounds(points: list[tuple[float, float]]) -> tuple[float, float, float, float]:
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _rotated_extent(
+    points: list[tuple[float, float]],
+    center: tuple[float, float],
+    angle_deg: float,
+) -> float:
+    """旋转后包围盒的最大边长（用于按目标视觉尺寸等比缩放）。"""
+    rotated = [
+        _transform(point, center, angle_deg, 1.0, (0.0, 0.0)) for point in points
+    ]
+    min_x, min_y, max_x, max_y = _bounds(rotated)
+    return max(max_x - min_x, max_y - min_y)
+
+
+# ---------------------------------------------------------------------------
+# 矢量输出（Android VectorDrawable）
+# ---------------------------------------------------------------------------
+
+
+def _fmt(value: float) -> str:
+    text = f'{value:.3f}'.rstrip('0').rstrip('.')
+    return '0' if text in {'', '-0'} else text
+
+
+def _format_point(point: tuple[float, float]) -> str:
+    return f'{_fmt(point[0])},{_fmt(point[1])}'
+
+
+def vector_path_data() -> str:
+    """把 earbuds 图形烘焙为 108dp 画布上的 Android pathData。"""
+    subpaths, viewbox = _read_glyph()
+    polygons = [_flatten_subpath(subpath, viewbox) for subpath in subpaths]
+    flat = [point for polygon in polygons for point in polygon]
+    min_x, min_y, max_x, max_y = _bounds(flat)
+    center = ((min_x + max_x) / 2, (min_y + max_y) / 2)
+    extent = _rotated_extent(flat, center, ROTATION_DEG)
+    scale = ADAPTIVE_GLYPH_DP / extent
+    translation = (ADAPTIVE_CANVAS_DP / 2, ADAPTIVE_CANVAS_DP / 2)
+
+    def convert(point: tuple[float, float]) -> tuple[float, float]:
+        return _transform(
+            _to_unit(point, viewbox), center, ROTATION_DEG, scale, translation
+        )
+
+    chunks: list[str] = []
+    for subpath in subpaths:
+        chunks.append('M' + _format_point(convert(subpath['start'])))
+        for segment in subpath['segments']:
+            if segment[0] == 'L':
+                chunks.append('L' + _format_point(convert(segment[1])))
+            else:
+                chunks.append(
+                    'Q'
+                    + _format_point(convert(segment[1]))
+                    + ' '
+                    + _format_point(convert(segment[2]))
+                )
+        chunks.append('Z')
+    return ''.join(chunks)
+
+
+_FOREGROUND_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tool/generate_icons.py 生成，请勿手改。
+     Material Symbols Outlined「earbuds」顺时针旋转 45°，位于 108dp 画布、
+     66dp 安全区内的 48dp 视觉尺寸；扁平白色，无渐变/阴影。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="{path_data}" />
+</vector>
+"""
+
+_MONOCHROME_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tool/generate_icons.py 生成，请勿手改。
+     Android 13+ 主题图标（monochrome）图层：系统会用壁纸取色统一着色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="{path_data}" />
+</vector>
+"""
+
+
+# ---------------------------------------------------------------------------
+# 栅格输出（Pillow）
+# ---------------------------------------------------------------------------
+
+
+def _glyph_alpha(size: int, fraction: float) -> Image.Image:
+    """渲染图形 alpha 蒙版（超采样 + 扫描线非零环绕填充）。"""
+    supersampled = size * SUPERSAMPLE
+    subpaths, viewbox = _read_glyph()
+    polygons = [_flatten_subpath(subpath, viewbox) for subpath in subpaths]
+    flat = [point for polygon in polygons for point in polygon]
+    min_x, min_y, max_x, max_y = _bounds(flat)
+    center = ((min_x + max_x) / 2, (min_y + max_y) / 2)
+    extent = _rotated_extent(flat, center, ROTATION_DEG)
+    scale = supersampled * fraction / extent
+    translation = (supersampled / 2, supersampled / 2)
+
+    edges: list[tuple[float, float, float, float, int]] = []
+    for polygon in polygons:
+        transformed = [
+            _transform(point, center, ROTATION_DEG, scale, translation)
+            for point in polygon
         ]
-        inner = [
-            (offset + x * factor, offset + y * factor)
-            for x, y in _quad((616, 570), (566, 512), (536, 500))
-        ]
-        note_draw.polygon(outer + inner, fill=WHITE)
-    else:
-        note_draw.polygon(points(520, 430, 642, 474, 604, 560, 528, 500), fill=WHITE)
-    # 符干（覆盖符尾根部，形成整体）。
-    note_draw.rounded_rectangle(
-        box(500, 426, 528, 636),
-        radius=max(2, round(13 * factor)),
-        fill=WHITE,
-    )
-    # 符头
-    note_draw.ellipse(box(404, 596, 532, 680), fill=WHITE)
-    note = note.rotate(-12, center=(size / 2, size / 2), resample=Image.Resampling.BICUBIC)
-    layer.alpha_composite(note)
+        count = len(transformed)
+        for index in range(count):
+            x0, y0 = transformed[index]
+            x1, y1 = transformed[(index + 1) % count]
+            if y0 == y1:
+                continue
+            if y0 < y1:
+                edges.append((x0, y0, x1, y1, 1))
+            else:
+                edges.append((x1, y1, x0, y0, -1))
 
-    return layer
-
-
-def _round_corners(icon: Image.Image, radius_ratio: float = 0.2) -> Image.Image:
-    """给图标烘焙圆角（透明外部），用于 Android 旧版方形图标。"""
-    size = icon.size[0]
-    mask = Image.new('L', (size, size), 0)
+    mask = Image.new('L', (supersampled, supersampled), 0)
     draw = ImageDraw.Draw(mask)
-    draw.rounded_rectangle(
-        [0, 0, size - 1, size - 1],
-        radius=round(size * radius_ratio),
-        fill=255,
-    )
-    output = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    output.paste(icon, (0, 0), mask)
-    return output
+    for row in range(supersampled):
+        y = row + 0.5
+        crossings: list[tuple[float, int]] = []
+        for x0, y0, x1, y1, winding in edges:
+            if y0 <= y < y1:
+                t = (y - y0) / (y1 - y0)
+                crossings.append((x0 + t * (x1 - x0), winding))
+        if not crossings:
+            continue
+        crossings.sort(key=lambda entry: entry[0])
+        winding = 0
+        for index in range(len(crossings) - 1):
+            winding += crossings[index][1]
+            if winding != 0:
+                start_x = crossings[index][0]
+                end_x = crossings[index + 1][0]
+                if end_x > start_x:
+                    draw.line([(start_x, row), (end_x, row)], fill=255)
+    return mask.resize((size, size), Image.Resampling.LANCZOS)
 
 
-def render_icon(
-    size: int = BASE_SIZE,
-    *,
-    scale: float = 1.0,
-    with_background: bool = True,
-    rounded: bool = False,
-) -> Image.Image:
-    """渲染一张图标（RGBA）。"""
-    if with_background:
-        base = _gradient(size).convert('RGBA')
-        base.alpha_composite(_decorations(size))
-    else:
-        base = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    base.alpha_composite(_symbol(size, scale=scale))
+def render_icon(size: int = BASE_SIZE, *, rounded: bool = True) -> Image.Image:
+    """渲染一张方形图标：Material 3 primary 纯色底 + 白色旋转图形。"""
+    background = Image.new('RGBA', (size, size), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(background)
     if rounded:
-        base = _round_corners(base)
-    return base
+        draw.rounded_rectangle(
+            [0, 0, size - 1, size - 1],
+            radius=round(size * CORNER_RADIUS_RATIO),
+            fill=BACKGROUND + (255,),
+        )
+    else:
+        draw.rectangle([0, 0, size, size], fill=BACKGROUND + (255,))
+
+    glyph = Image.new('RGBA', (size, size), WHITE)
+    glyph.putalpha(_glyph_alpha(size, SQUARE_GLYPH_FRACTION))
+    background.alpha_composite(glyph)
+    return background
 
 
 # ---------------------------------------------------------------------------
@@ -253,15 +479,19 @@ def _save(image: Image.Image, path: Path, *, rgb: bool = False) -> None:
     print(f'  ✓ {path.relative_to(ROOT)}  ({path.stat().st_size:,} bytes)')
 
 
+def _write_vector(path: Path, template: str, path_data: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(template.format(path_data=path_data), encoding='utf-8')
+    print(f'  ✓ {path.relative_to(ROOT)}  ({path.stat().st_size:,} bytes)')
+
+
 def main() -> None:
-    print('生成 Kikoe 应用图标…')
+    print('生成 Kikoe 应用图标（Material Symbols earbuds / 顺时针 45° / Material You）…')
 
-    # 圆角版：主图标与 Android 旧版方形图标共用（品牌色圆角底 + 白色耳机/音符）。
     rounded_master = render_icon(rounded=True)
-    # 全出血方形版：iOS / Windows 系统会自动裁切圆角，保留方形可以避免二次裁切出白边。
-    square_master = render_icon()
+    square_master = render_icon(rounded=False)
 
-    # 1) 主图标（1024，品牌渐变圆角底）
+    # 1) 主图标（1024，Material You 圆角方形）
     _save(rounded_master, ROOT / 'assets/icon/app_icon.png')
 
     # 2) Android 旧版启动图标（48~192，圆角烘焙）
@@ -272,17 +502,13 @@ def main() -> None:
             ROOT / 'android/app/src/main/res' / f'mipmap-{density}' / 'ic_launcher.png',
         )
 
-    # 3) Android 自适应图标前景（108~432，透明底 + 白色图形，位于安全区内）
-    foreground = render_icon(scale=0.85, with_background=False)
-    for density, size in ANDROID_FOREGROUND_SIZES.items():
-        resized = foreground.resize((size, size), Image.Resampling.LANCZOS)
-        _save(
-            resized,
-            ROOT
-            / 'android/app/src/main/res'
-            / f'mipmap-{density}'
-            / 'ic_launcher_foreground.png',
-        )
+    # 3) Android 自适应图标：前景 / monochrome 矢量（纯色背景见 colors.xml）
+    path_data = vector_path_data()
+    drawable_dir = ROOT / 'android/app/src/main/res/drawable'
+    _write_vector(drawable_dir / 'ic_launcher_foreground.xml', _FOREGROUND_TEMPLATE,
+                  path_data)
+    _write_vector(drawable_dir / 'ic_launcher_monochrome.xml', _MONOCHROME_TEMPLATE,
+                  path_data)
 
     # 4) iOS AppIcon（全尺寸，无 alpha → RGB）
     ios_dir = ROOT / 'ios/Runner/Assets.xcassets/AppIcon.appiconset'
@@ -293,10 +519,10 @@ def main() -> None:
     # 5) Windows ICO（多尺寸，含 256 大图标）
     ico_path = ROOT / 'windows/runner/resources/app_icon.ico'
     ico_path.parent.mkdir(parents=True, exist_ok=True)
-    square_master.save(ico_path, format='ICO', sizes=WINDOWS_ICO_SIZES)
+    rounded_master.save(ico_path, format='ICO', sizes=WINDOWS_ICO_SIZES)
     print(f'  ✓ {ico_path.relative_to(ROOT)}  ({ico_path.stat().st_size:,} bytes)')
 
-    print('完成：Android / iOS / Windows / assets 图标已全部生成。')
+    print('完成：Android（自适应矢量 + 旧版）/ iOS / Windows / assets 图标已生成。')
 
 
 if __name__ == '__main__':

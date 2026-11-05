@@ -41,6 +41,11 @@
 - 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
   文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
 - 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。
+- 图标：**应用内 UI 图标只允许 Flutter 内置 Material Icons**（禁止 SVG 图片/自定义图标字体，
+  由 `test/icon_policy_test.dart` 守卫）；**应用启动图标**是例外（系统自适应图标，不是 UI 图标）：
+  使用 Material Symbols，统一由 `tool/generate_icons.py` 生成（Android 自适应三层 +
+  iOS / Windows / 商店主图），规范由 `test/launcher_icon_test.dart` 守卫；禁止手改生成的
+  图标文件，改设计请改生成脚本并重跑。
 
 ## 5. 数据访问
 

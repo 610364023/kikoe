@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Material You 自适应图标：
+     - background：纯色资源（无渐变/阴影，见 values/colors.xml#ic_launcher_background）
+     - foreground：Material Symbols Outlined「earbuds」顺时针旋转 45° 的矢量图形，
+       108dp 画布、48dp 视觉尺寸（位于 66dp 安全区内），由 tool/generate_icons.py 生成
+     - monochrome：Android 13+ 主题图标（系统用壁纸取色统一着色） -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
 </adaptive-icon>

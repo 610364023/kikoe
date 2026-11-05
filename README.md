@@ -23,6 +23,7 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 - 档案页聚合账号、云端同步、收听统计与数据管理，详细设置从档案页二级进入
 - 统一视觉：大卡片 16 / 控件 12 / 小标签 6–8 圆角，surface 分层；底部导航、档案/设置/服务器页 AppBar 使用高斯模糊（低端设备自动回退半透明暗色）
 - **图标规范**：全部 UI 图标统一使用 Google 官方 **Material Icons**（Flutter 内置 `Icons`，`uses-material-design`），不含自绘/内联 SVG 图标；已移除 `flutter_svg`、`cupertino_icons` 依赖
+- **应用启动图标**（非 UI 图标）：Google **Material Symbols Outlined「earbuds」**（`FILL 0 / wght 400 / GRAD 0 / opsz 24`）顺时针旋转 45°，白色图形置于 Material 3 `primary`（`#8E4957`）**扁平纯色背景**，无渐变/阴影；Android 使用 Material You 自适应图标（纯色 background + 108dp 矢量 foreground + Android 13+ **monochrome** 主题图标层），iOS / Windows / 商店主图同源生成；原始 SVG 见 `tool/icon_source/`，由 `tool/generate_icons.py` 一键生成（`test/launcher_icon_test.dart` 守卫规范）
 
 ### 浏览与搜索（首页集成搜索）
 - 首页顶部是**高对比搜索卡片**（16 圆角、细描边 + 轻阴影；`TextInputAction.search`）：左侧放大镜、提示语「搜索 RJ号 / 关键词 / 标签 / 声优」，右侧常驻筛选按钮（有激活条件时显示数量角标）
@@ -213,6 +214,8 @@ lib/
     └── common/               # 完整封面 WorkCover、作品卡片/网格（masonry）、空态/错误态等
 test/                         # 单元测试 + widget 测试 + 测试基础设施
 docs/                         # 接口调研文档、真实响应样例（probe_*）、QA 报告
+tool/                         # 图标生成（generate_icons.py）与 Material Symbols 原始 SVG
+assets/icon/                  # 1024 应用主图标（由 tool/generate_icons.py 生成）
 ```
 
 ## 已知限制
