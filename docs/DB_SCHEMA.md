@@ -76,7 +76,7 @@
 | `persistent_playlist` | `PersistentPlaylistStore` | 播放过的文件记录 |
 | `dedicated_playlists` | `DedicatedPlaylistStore` | 专门播放列表（待关系化） |
 | `work_track_cache` | `WorkTrackCache` | 作品文件树缓存（7 天 TTL） |
-| `tag_catalog` | `TagCatalog` | 标签/社团/声优联想目录（7 天 TTL） |
+| `tag_catalog` | `TagCatalog` | 标签/社团/声优联想目录（7 天 TTL；文档内 `v: 2` 表示展示名按用户语言解析，旧版本自动失效重拉） |
 | `translation_cache` | `TranslationCache` | 翻译结果缓存 |
 | `translation_settings` | `TranslationSettings` | 逐场景渠道与参数 |
 | `collection_meta` | `CollectionState` | 云端同步时间等元信息 |

@@ -85,12 +85,19 @@ class TagCatalog extends ChangeNotifier {
   TagCatalog({required KikoeruApi api}) : _api = api;
 
   static const Duration _cacheTtl = Duration(days: 7);
+
+  /// 缓存格式版本：2 = 展示名按用户语言（中文）优先解析。
+  ///
+  /// 升级后旧缓存里的 `displayName` 可能是日语原文，必须整体失效重拉。
+  static const int _cacheVersion = 2;
+
   static const int _maxItems = 14000;
 
   final KikoeruApi _api;
   late final LocalJsonStore _store = LocalJsonStore('tag_catalog');
 
   final List<TagSuggestion> _items = [];
+  Map<String, TagSuggestion>? _lookupIndex;
   bool _ready = false;
   bool _loading = false;
   bool _loadingMore = false;
@@ -190,6 +197,14 @@ class TagCatalog extends ChangeNotifier {
     return tags.take(limit).toList();
   }
 
+  /// 按「类型 + 原始名称」查找联想项（用于历史记录 / 查询回显的本地化展示）。
+  TagSuggestion? lookup(TagSuggestionType type, String name) {
+    final index = _lookupIndex ??= {
+      for (final item in _items) '${item.type.name}:${item.name}': item,
+    };
+    return index['${type.name}:$name'];
+  }
+
   /// 按类型浏览/过滤联想项（供「高级搜索」选择标签、声优、社团）。
   List<TagSuggestion> byType(
     TagSuggestionType type, {
@@ -219,6 +234,8 @@ class TagCatalog extends ChangeNotifier {
   Future<List<TagSuggestion>?> _readCache() async {
     try {
       final data = await _store.read();
+      // 旧版本缓存（含日语展示名）直接丢弃，重新拉取。
+      if (_int(data['v']) != _cacheVersion) return null;
       final savedAt = DateTime.tryParse('${data['savedAt']}');
       if (savedAt == null) return null;
       if (DateTime.now().difference(savedAt) > _cacheTtl) return null;
@@ -281,30 +298,52 @@ class TagCatalog extends ChangeNotifier {
     final name = (json['name'] ?? '').toString().trim();
     if (name.isEmpty) return null;
     final aliases = <String>[];
-    String? displayName;
     final i18n = json['i18n'];
     if (i18n is Map) {
       for (final entry in i18n.entries) {
         final value = entry.value;
-        if (value is Map) {
-          final localized = (value['name'] ?? '').toString().trim();
-          if (localized.isEmpty || localized == name) continue;
-          if (aliases.length < 6 && !aliases.contains(localized)) {
-            aliases.add(localized);
-          }
-          final key = entry.key.toString();
-          if (key == 'zh-cn' && displayName == null) displayName = localized;
-          if (key == 'ja-jp' && displayName == null) displayName = localized;
+        if (value is! Map) continue;
+        final localized = (value['name'] ?? '').toString().trim();
+        if (localized.isEmpty || localized == name) continue;
+        if (aliases.length < 6 && !aliases.contains(localized)) {
+          aliases.add(localized);
         }
       }
     }
     return TagSuggestion(
       name: name,
-      displayName: displayName,
+      displayName: _localizedDisplayName(name, i18n),
       type: TagSuggestionType.tag,
       count: _int(json['count']),
       aliases: aliases,
     );
+  }
+
+  /// 展示名语言优先级：用户界面语言（中文）优先，其次英文，最后才是日语原文。
+  ///
+  /// ASMR One `/api/tags/` 的 `i18n` 键顺序是 `en-us → ja-jp → zh-cn`，
+  /// 不能按出现顺序取第一个非空名称，否则「耳かき」会显示为日语
+  /// 「耳かき」而不是中文「掏耳」。
+  static const List<String> _displayLocalePriority = [
+    'zh-cn',
+    'zh-tw',
+    'en-us',
+    'ja-jp',
+  ];
+
+  /// 从 `i18n` 中选出用户语言（中文）的名称；没有本地化名称时返回 null，
+  /// 由 [TagSuggestion.title] 回退到原始名称。
+  static String? _localizedDisplayName(String name, Object? i18n) {
+    if (i18n is! Map) return null;
+    for (final key in _displayLocalePriority) {
+      final value = i18n[key];
+      if (value is! Map) continue;
+      final localized = (value['name'] ?? '').toString().trim();
+      if (localized.isEmpty) continue;
+      // 该语言有名称：等于原始名时无需额外展示名（标题回退到 name）。
+      return localized == name ? null : localized;
+    }
+    return null;
   }
 
   TagSuggestion? _circleFromJson(Map<String, dynamic> json) {
@@ -331,6 +370,7 @@ class TagCatalog extends ChangeNotifier {
     if (_disposed) return;
     try {
       _store.write({
+        'v': _cacheVersion,
         'savedAt': DateTime.now().toIso8601String(),
         'items': _items.map((e) => e.toJson()).toList(),
       });
@@ -380,6 +420,8 @@ class TagCatalog extends ChangeNotifier {
 
   void _notify() {
     if (_disposed) return;
+    // 条目可能变化（加载/补齐/清理），失效查找索引。
+    _lookupIndex = null;
     notifyListeners();
   }
 

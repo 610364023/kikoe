@@ -81,14 +81,18 @@ class FakeKikoeruApi extends KikoeruApi {
   final Map<String, String> texts = {};
 
   /// TagCatalog 数据源（`/api/tags/`）。
+  ///
+  /// i18n 键顺序与真实 ASMR One 接口一致（`en-us → ja-jp → zh-cn`），
+  /// 用于防止「按出现顺序取展示名」的回归（会优先显示日语原文）。
   List<Map<String, dynamic>> tagsRaw = [
     {
       'id': 497,
       'name': 'ASMR',
       'count': 10783,
       'i18n': {
-        'zh-cn': {'name': 'ASMR'},
+        'en-us': {'name': 'ASMR'},
         'ja-jp': {'name': 'ASMR'},
+        'zh-cn': {'name': 'ASMR'},
       },
     },
     {
@@ -96,8 +100,9 @@ class FakeKikoeruApi extends KikoeruApi {
       'name': '耳かき',
       'count': 820,
       'i18n': {
-        'zh-cn': {'name': '掏耳'},
+        'en-us': {'name': 'Ear cleaning'},
         'ja-jp': {'name': '耳かき'},
+        'zh-cn': {'name': '掏耳'},
       },
     },
     {'id': 526, 'name': '睡眠', 'count': 1200},

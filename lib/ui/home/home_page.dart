@@ -264,12 +264,22 @@ class _HomePageState extends State<HomePage> {
   /// 点击搜索历史：把其中的 DSL 标签转成 chip，其余文本放回输入框后提交。
   void _applyHistory(String keyword) {
     final pattern = RegExp(r'\$(tag|va|circle):([^$]+)\$');
+    final catalog = context.read<TagCatalog>();
     final parsed = <TagSuggestion>[];
     for (final match in pattern.allMatches(keyword)) {
       final type = TagSuggestionType.fromName(match.group(1));
       final name = match.group(2)!.trim();
       if (name.isEmpty) continue;
-      parsed.add(TagSuggestion(name: name, type: type));
+      // 历史里存的是搜索用原始名（可能是日语）；展示时换成用户语言的名称。
+      final known = catalog.lookup(type, name);
+      parsed.add(
+        TagSuggestion(
+          name: name,
+          type: type,
+          displayName: known?.displayName,
+          aliases: known?.aliases ?? const [],
+        ),
+      );
     }
     final rest = keyword
         .replaceAll(pattern, ' ')
@@ -285,7 +295,6 @@ class _HomePageState extends State<HomePage> {
     _searchFocus.unfocus();
     _submitSearch();
   }
-
   void _addToken(TagSuggestion suggestion) {
     setState(() {
       if (!_tokens.any((e) => e.dslQuery == suggestion.dslQuery)) {
@@ -739,7 +748,10 @@ class _HomePageState extends State<HomePage> {
                 children: [
                   Expanded(
                     child: Text(
-                      keywordLabel(search.query.keyword ?? ''),
+                      _localizedKeyword(
+                        context.watch<TagCatalog>(),
+                        search.query.keyword ?? '',
+                      ),
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -811,15 +823,31 @@ class _HomePageState extends State<HomePage> {
 }
 
 /// 搜索结果头部的关键词展示（DSL → 可读形式）。
-String keywordLabel(String keyword) {
+///
+/// [localizedTitle] 可选：把 DSL 里的原始标签/社团/声优名换成用户语言的
+/// 展示名（历史记录与结果头部都复用，避免出现日语原文）。
+String keywordLabel(
+  String keyword, {
+  String? Function(TagSuggestionType type, String name)? localizedTitle,
+}) {
   var text = keyword;
   for (final type in TagSuggestionType.values) {
     final pattern = RegExp(RegExp.escape(type.dslPrefix) + r'([^$]+)' + r'\$');
-    text = text.replaceAllMapped(pattern, (m) => '「${m[1]}」');
+    text = text.replaceAllMapped(pattern, (m) {
+      final name = m[1]!;
+      final localized = localizedTitle?.call(type, name);
+      return '「${localized ?? name}」';
+    });
   }
   text = text.trim();
   return text.isEmpty ? '搜索结果' : text;
 }
+
+/// 用已加载的联想目录把查询关键词本地化（历史行 / 结果头部）。
+String _localizedKeyword(TagCatalog catalog, String keyword) => keywordLabel(
+      keyword,
+      localizedTitle: (type, name) => catalog.lookup(type, name)?.title,
+    );
 
 /// 搜索卡片右侧的紧凑图标按钮，可选右上角数量角标。
 class _SearchIconButton extends StatelessWidget {
@@ -1067,7 +1095,7 @@ class _SuggestionPanel extends StatelessWidget {
             child: _SuggestionRow(
               key: ValueKey<String>('home-history-${entry.keyword}'),
               icon: Icons.history_rounded,
-              title: keywordLabel(entry.keyword),
+              title: _localizedKeyword(catalog, entry.keyword),
               onTap: () => onPickHistory(entry.keyword),
             ),
           ),

@@ -284,6 +284,9 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    // 联想项展示用户语言（中文），不是日语原文「耳かき」。
+    expect(find.text('掏耳'), findsOneWidget);
+    expect(find.text('耳かき'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
     await tester.pump();
@@ -291,6 +294,7 @@ void main() {
 
     // token chip 使用友好名，输入框清空；选中联想后显式收起面板。
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.text('掏耳'), findsOneWidget);
     expect(inputText(tester), isEmpty);
     expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
@@ -299,6 +303,8 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 8);
     expect(search.lastQuery?.keyword, r'$tag:耳かき$');
+    // 结果头部也展示用户语言。
+    expect(find.text('「掏耳」'), findsOneWidget);
 
     // 左侧 X 清空并回到信息流。
     await tester.tap(find.byKey(const ValueKey('home-search-clear')));
@@ -314,10 +320,13 @@ void main() {
     await focusSearch(tester);
 
     // 点击含 DSL 的搜索历史 → 转成内嵌 token 并提交搜索。
+    // 历史行与 token 均展示用户语言（中文「掏耳」而非日语「耳かき」）。
+    expect(find.text('「掏耳」'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey(r'home-history-$tag:耳かき$')));
     await tester.pump();
     await pumpFrames(tester, count: 8);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.text('掏耳'), findsOneWidget);
     expect(search.lastQuery?.keyword, r'$tag:耳かき$');
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
 

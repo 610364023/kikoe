@@ -127,4 +127,12 @@ class FakeTagCatalog extends TagCatalog {
       ..sort((a, b) => b.count.compareTo(a.count));
     return tags.take(limit).toList(growable: false);
   }
+
+  @override
+  TagSuggestion? lookup(TagSuggestionType type, String name) {
+    for (final item in _suggestions) {
+      if (item.type == type && item.name == name) return item;
+    }
+    return null;
+  }
 }

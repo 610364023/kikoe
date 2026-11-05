@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-04（第二十三轮：歌词预览拆分 / 封面语义）
+> 负责人：qa-verifier · 最后更新：2026-11-05（第十五轮：联想词展示用户语言）
 
 ## 1. 结论摘要
 
@@ -10,11 +10,11 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.10+10`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**597 / 597**，含装配/启动/播放/下载/ASR 回归；本轮新增详情/首页/底栏 UI 回归用例） |
+| `flutter test` | ✅ 全部通过（**601 / 601**，含装配/启动/播放/下载/ASR 回归；本轮新增联想词本地化回归用例） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入 |
 | 测试文件 | **49 个测试文件 + 11 个 helper**（新增 `db_test.dart`、`version_consistency_test.dart` 等） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 第十四轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,391,278 bytes / 64.27 MB**，SHA256 `6DB6A563…AA7FAE`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 第十五轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,391,278 bytes / 64.27 MB**，SHA256 `BE5DD160…CA1B5`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -188,13 +188,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (597 / 597)
+All tests passed!   (601 / 601)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 49（单元 / 服务 / 翻译 / widget 全量测试文件） |
-| 用例总数 | **597**（`flutter test` 统计 +597） |
+| 用例总数 | **601**（`flutter test` 统计 +601） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -204,7 +204,7 @@ All tests passed!   (597 / 597)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 597 / 597 |
+| 测试 | `flutter test` | ✅ 601 / 601 |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -222,6 +222,8 @@ All tests passed!   (597 / 597)
 | Android 真机运行（第十三轮） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug/release 包（User 级 Key 注入，仅本地验收） | ✅ **第十三轮首页搜索重做 + 全屏预选框验收通过**：① 搜索卡片改为 **16dp 圆角白色高对比卡片**（细描边 + 轻阴影，替代原胶囊；筛选按钮常驻，提交按钮为 34–38dp 主色圆形、无查询时置灰）；② 聚焦后**全屏预选模式**生效：**底部导航与迷你播放器隐藏**，历史/联想列表从搜索卡片下方铺满整屏（左右到边、底部到屏幕底部，无浮层圆角/最大高度），面板顶部与卡片留 8dp 且带细分隔线；③ **系统返回键**关闭全屏预选并恢复底栏/迷你播放器（HomePage + AppShell 双层处理），左侧 X 清空并回首页；④ 已选标签从输入行移到**卡片底部独立标签行**（横向滚动、点胶囊删除），输入行保持单行、卡片高度约 95dp，不再出现旧版多行大胶囊；⑤ 历史行点击→结果态、历史左滑删除（无右侧 X）、筛选/高级搜索面板、空历史全屏空态、结果页与 token 并行显示均正常；⑥ 冒烟：信息流/详情/播放页/档案/设置正常，无布局溢出。截图见 §5 |
 | Android Release APK（第十四轮 UI 打磨） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，debug 签名；**2026-11-04 22:27:56** 构建，Gradle **160.4s**，SHA256 `6DB6A563F7B9A9CA2FF966F0D4FE832C56ED1148B6B8D0065167035BAAAA7FAE`）；已复制本地 `dist/kikoe-1.0.0-release.apk`（dist 被 `.gitignore` 排除）；解包 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key 或其前缀**；APK 时间晚于最新 lib（21:40 `player_page.dart`） |
 | Android 真机运行（第十四轮 UI 打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 仅本地注入） | ✅ **第十四轮 UI 打磨验收通过**（离屏像素/dump 测量）：① 详情头部顺序（dump y）：封面/标题 **189–433** → 播放全部 **465–596** → 评分·销量 **622–732** → 标签 **761–864**（信息/标签在播放全部下方）；上滑文件列表后上述 y 坐标完全不变、头部高度不变（不折叠，播放全部/标签仍可点）；封面圆角 **6dp**、**无阴影**（放大截图确认）、标题 **14sp/w600**、封面标题 padding 收紧（顶部 12→0、封面与标题间距 14→10）；② 点击「播放全部」250ms 与 1.2s 截图/dump 均无「开始播放/随机播放/继续播放」SnackBar，迷你播放器正常出现；③ **播放页→作品详情回归通过**：player-work-detail 后播放页关闭、详情在 AppShell 内打开，dump 同时存在底部 3 Tab（y=2164–2337）与迷你播放器（y=1996–2164，51% Tr1），返回键回到信息流且迷你播放器保留；④ 首页卡片轻阴影（blur 12 / offset (0,4) / 浅色 alpha .10、深色 .35）可见；卡片左右边距 32px/31px ≈ **12.2dp/11.8dp**（grid `EdgeInsets.fromLTRB(12,12,12,12)`），上下 padding 同 12dp、骨架屏同步；⑤ 「全年龄」pill 为 surfaceContainerHighest 填充（无描边，放大截图），与普通标签一致；⑥ 中文字幕作品封面仅 RJ+日期徽章，**无「字幕」徽章**（卡片/详情/列表/下载全局移除）；⑦ 底栏标签 theme `fontSize: 10`，实测文字墨迹行高 **2288–2313 = 26px ≈ 10sp×2.625**；⑧ 冒烟：详情树/专辑、播放页/歌词、档案、设置正常；全屏搜索空态正常（本模拟器 IME 文本注入受限，联想/提交由 `home_search_test` 覆盖）。截图见 §5 |
+| Android Release APK（第十五轮 联想词本地化） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，debug 签名；**2026-11-05 12:21:11** 构建，Gradle **135.4s**，SHA256 `BE5DD1605C94B2A3D37C762F89DC04AFDC1136FFC88ED47293979D6A121CA1B5`）；已复制本地 `dist/kikoe-1.0.0-release.apk`（dist 被 `.gitignore` 排除）；解包 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key 或其前缀**；APK 时间晚于最新 lib（12:10 搜索本地化改动） |
+| Android 真机运行（第十五轮 联想词本地化） | 模拟器 emulator-5554（1080×2400）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **联想词展示用户语言验收通过**：① 搜索框输入 `ABO` 后联想列表首项为中文 **ABO世界观**（`i18n.zh-cn`），不是日语原文 オメガバース（`q15_01_abo_panel.png` + uiautomator dump 双重确认）；② 修复根因：ASMR One `/api/tags/` 的 `i18n` 键顺序为 `en-us → ja-jp → zh-cn`，旧逻辑按出现顺序取第一个非空名称导致优先日语；现按 `zh-cn > zh-tw > en-us > ja-jp` 选展示名，无中文时回退英文、最后回退原名；③ 联想目录缓存文档新增 `v: 2`，旧缓存（含日语 displayName）读取时自动失效重拉，避免升级后仍显示日语；④ 历史行与结果头部同样经联想目录本地化，点击历史 DSL 转出的 token 显示中文（`home_search_test` 断言）；日语原名仍可作为搜索关键词命中（`tag_catalog_test` 覆盖）；⑤ 社团/声优名称为专有名词，ASMR One 接口 `i18n` 为空，保持原文；⑥ 回归：搜索提交/结果、历史左滑删除、筛选/高级搜索、信息流/详情/播放页正常。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -235,6 +237,8 @@ All tests passed!   (597 / 597)
 第十三轮首页搜索重做验收截图（本地、gitignored，不提交）：`q13_00_idle.png`（16dp 圆角白色搜索卡片 + 常驻筛选 + 完整提示语）、`q13_01_fullscreen_history.png`（聚焦后底栏/迷你播放器隐藏，历史铺满整屏，卡片与预选框间距 8dp + 分隔线）、`q13_02_back_home.png`（系统返回关闭预选、恢复底栏/迷你播放器与信息流）、`q13_03_results_token.png`（标签独立行 + 文本查询并行，结果页回到常规底栏布局）、`q13_04_empty.png`（无历史时的全屏空态）。联想态、左滑删除、筛选/高级搜索由 `home_search_test.dart` 覆盖。
 
 第十四轮 UI 打磨验收截图（本地、gitignored，不提交）：`q14_00_home.png`（卡片轻阴影/12dp 边距）、`q14_01_home_allage.png` + `q14_crop_allage_pill.png`（全年龄填充 pill）、`q14_02_detail_initial.png` + `q14_crop_detail_header.png`（新头部顺序/6dp 封面/无阴影/14sp 标题）、`q14_08_detail_long_initial.png` + `q14_09_detail_scrolled.png`（长列表滚动前后头部坐标不变）、`q14_04_playall_no_snackbar_250ms.png`/`q14_05_playall_after.png`（播放全部无 SnackBar + 迷你播放器）、`q14_06_from_player_detail.png`（播放页→详情保留底栏+迷你播放器）、`q14_07_back_to_shell.png`（返回信息流）、`q14_crop_bottomnav.png`（底栏 10sp）、`q14_crop_subtitle_cover.png`（封面无字幕徽章）、`q14_10_search_fullscreen.png`（全屏搜索空态冒烟）。
+
+第十五轮联想词本地化验收截图（本地、gitignored，不提交）：`q15_00_home.png`（首页）、`q15_01_abo_panel.png`（输入 `ABO` 后联想首项为中文「ABO世界观」而非日语原文 オメガバース）、`q15_02_results.png`（提交后结果态）、`q15_04_panel.png`（历史面板）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -263,7 +267,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 597 / 597 全绿
+flutter test             # 601 / 601 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

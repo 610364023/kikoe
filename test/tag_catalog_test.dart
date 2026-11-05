@@ -99,6 +99,7 @@ void main() {
     test('缓存超过 7 天会重新拉取', () async {
       // 先落一份“过期”缓存（SQLite documents 表）。
       await AppDatabase.instance.writeDocument('tag_catalog', {
+        'v': 2,
         'savedAt': DateTime.now()
             .subtract(const Duration(days: 8))
             .toIso8601String(),
@@ -111,6 +112,27 @@ void main() {
       expect(api.fetchTagsRawCalls, 1, reason: '过期缓存应重新拉取');
       expect(catalog.suggest('旧'), isEmpty);
       expect(catalog.suggest('耳かき'), isNotEmpty);
+    });
+
+    test('旧版本缓存（无 v 或 v<2）失效并重新拉取', () async {
+      // 旧版缓存把日语原文写进 displayName（'d'），必须整体作废重拉。
+      await AppDatabase.instance.writeDocument('tag_catalog', {
+        'savedAt': DateTime.now().toIso8601String(),
+        'items': [
+          {'n': '耳かき', 'd': '耳かき', 't': 'tag', 'c': 820},
+        ],
+      });
+
+      await loadCatalog(catalog);
+      expect(api.fetchTagsRawCalls, 1, reason: '旧版本缓存应重新拉取');
+      expect(catalog.suggest('耳かき').single.title, '掏耳');
+    });
+
+    test('写入的缓存带版本号，避免复用旧版日语展示名', () async {
+      await loadCatalog(catalog);
+      final doc = await AppDatabase.instance.readDocument('tag_catalog');
+      expect(doc?['v'], 2);
+      expect(doc?['items'], isA<List>());
     });
 
     test('refresh 清空并重新拉取', () async {
@@ -184,13 +206,80 @@ void main() {
     });
 
     test('匹配 displayName 与 aliases，展示时优先 displayName', () {
-      // 耳かき 的 zh-cn 名称「掏耳」作为 displayName。
+      // 耳かき 的 zh-cn 名称「掏耳」作为 displayName。Fake 数据与真实接口一致：
+      // i18n 顺序为 en-us → ja-jp → zh-cn，展示名必须取用户语言（中文），
+      // 不能取先出现的日语原文。
       final viaAlias = catalog.suggest('掏耳');
       expect(viaAlias, isNotEmpty);
       final item = viaAlias.first;
       expect(item.name, '耳かき');
       expect(item.title, '掏耳');
       expect(item.dslQuery, r'$tag:耳かき$');
+
+      // 输入日语原名仍可命中，但展示仍是中文。
+      final viaOriginal = catalog.suggest('耳かき');
+      expect(viaOriginal.first.title, '掏耳');
+      expect(viaOriginal.first.aliases, contains('Ear cleaning'));
+    });
+
+    test('真实接口 i18n 顺序下展示用户语言（中文）而非日语原文', () async {
+      api.tagsRaw = [
+        {
+          'name': '耳かき',
+          'count': 820,
+          'i18n': {
+            'en-us': {'name': 'Ear cleaning'},
+            'ja-jp': {'name': '耳かき'},
+            'zh-cn': {'name': '掏耳'},
+          },
+        },
+        {
+          'name': '中出し',
+          'count': 1200,
+          'i18n': {
+            'en-us': {'name': 'Creampie'},
+            'ja-jp': {'name': '中出し'},
+            'zh-cn': {'name': '内射/中出'},
+          },
+        },
+        {
+          'name': '夜這い',
+          'count': 5,
+          'i18n': {
+            'en-us': {'name': 'Night visit'},
+            'ja-jp': {'name': '夜這い'},
+          },
+        },
+      ];
+      api.circlesRaw = const [];
+      api.vasRaw = const [];
+      final fresh = TagCatalog(api: api);
+      addTearDown(fresh.dispose);
+      await reloadWith(fresh);
+
+      expect(fresh.suggest('耳かき').first.title, '掏耳');
+      expect(fresh.suggest('中出').first.title, '内射/中出');
+      expect(fresh.topTags().first.title, '内射/中出');
+      // 没有中文名时回退英文，而不是日语原文。
+      expect(fresh.suggest('夜這い').first.title, 'Night visit');
+    });
+
+    test('仅有日语名称时回退原始名称', () async {
+      api.tagsRaw = [
+        {
+          'name': '癒し',
+          'count': 100,
+          'i18n': {
+            'ja-jp': {'name': '癒し'},
+          },
+        },
+      ];
+      api.circlesRaw = const [];
+      api.vasRaw = const [];
+      final fresh = TagCatalog(api: api);
+      addTearDown(fresh.dispose);
+      await reloadWith(fresh);
+      expect(fresh.suggest('癒').first.title, '癒し');
     });
 
     test('社团与声优类型及 DSL 前缀', () {
