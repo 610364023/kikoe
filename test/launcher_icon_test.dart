@@ -68,8 +68,8 @@ void main() {
     expect(match, isNotNull, reason: '缺少 ic_launcher_background 颜色资源');
     expect(
       match!.group(1)!.trim().toUpperCase(),
-      '#FF8E4957',
-      reason: '背景色应为 Material 3 primary #8E4957（扁平纯色）',
+      '#FF8A4A64',
+      reason: '背景色应为默认淡粉主题的 Material 3 primary #8A4A64（扁平纯色）',
     );
     expect(colors.toLowerCase(), isNot(contains('gradient')));
   });
@@ -135,5 +135,18 @@ void main() {
     final ico = File('windows/runner/resources/app_icon.ico');
     expect(ico.existsSync(), isTrue);
     expect(ico.lengthSync(), greaterThan(1024));
+  });
+
+  test('Android 12+ 启动画面底色与默认淡粉主题一致', () {
+    final colors = _read('$res/values/colors.xml');
+    final match = RegExp(
+      r'<color name="brand_splash">([^<]+)</color>',
+    ).firstMatch(colors);
+    expect(match, isNotNull, reason: '缺少 brand_splash 颜色资源');
+    expect(
+      match!.group(1)!.trim().toUpperCase(),
+      '#FFF8BBD0',
+      reason: '启动画面应使用默认主题色淡粉 #F8BBD0',
+    );
   });
 }

@@ -14,7 +14,8 @@
       FILL 0 / wght 400 / GRAD 0 / opsz 24；原始 SVG 见
       ``tool/icon_source/earbuds_material_symbols_outlined.svg``，Apache-2.0）。
     - 整体**顺时针旋转 45°**，白色图形居中于 Material 3 primary 纯色背景
-      （#8E4957），无渐变/阴影，符合 Material You 扁平图标规范。
+      （#8A4A64，即默认淡粉主题种子色 ColorScheme.fromSeed(#F8BBD0)
+      的浅色 primary），无渐变/阴影，符合 Material You 扁平图标规范。
     - Android 使用自适应图标：background = 纯色资源；foreground = 矢量图形
       （108dp 画布、48dp 视觉尺寸，位于 66dp 安全区内）；另提供 monochrome
       层供 Android 13+「主题图标」着色。
@@ -49,8 +50,8 @@ except Exception:  # pragma: no cover
 ROOT = Path(__file__).resolve().parents[1]
 SVG_SOURCE = ROOT / 'tool/icon_source/earbuds_material_symbols_outlined.svg'
 
-# 扁平纯色背景：Material 3 ColorScheme.fromSeed(#E05A7A) 的 primary（浅色）。
-BACKGROUND = (142, 73, 87)  # #8E4957
+# 扁平纯色背景：Material 3 ColorScheme.fromSeed(#F8BBD0) 的 primary（浅色）。
+BACKGROUND = (138, 74, 100)  # #8A4A64
 WHITE = (255, 255, 255, 255)
 SUPERSAMPLE = 4
 BASE_SIZE = 1024

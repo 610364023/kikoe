@@ -1012,7 +1012,17 @@ class _ColorChoice extends StatelessWidget {
             ),
           ),
           child: selected
-              ? const Icon(Icons.check_rounded, size: 20, color: Colors.white)
+              ? Icon(
+                  Icons.check_rounded,
+                  size: 20,
+                  // 浅色圆点用深色勾、深色圆点用白色勾：默认主题色是淡粉，
+                  // 白勾在淡粉上对比度不足。
+                  color:
+                      ThemeData.estimateBrightnessForColor(color) ==
+                          Brightness.light
+                      ? Colors.black87
+                      : Colors.white,
+                )
               : null,
         ),
       ),

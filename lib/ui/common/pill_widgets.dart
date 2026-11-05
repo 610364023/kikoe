@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
+
 /// 分段选择器的一个选项。
 class PillSegment<T> {
   const PillSegment({
@@ -105,7 +107,7 @@ class _PillSegmentButton<T> extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final foreground = selected
-        ? scheme.onPrimary
+        ? AppTheme.onBrandFill(scheme)
         : scheme.onSurfaceVariant.withValues(alpha: 0.9);
     final iconSize = dense ? 16.0 : 18.0;
     final content = Row(
@@ -133,7 +135,8 @@ class _PillSegmentButton<T> extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: hPad),
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: selected ? scheme.primary : Colors.transparent,
+        // 选中胶囊使用品牌淡粉填充（浅色淡粉 / 深色浅粉）。
+        color: selected ? AppTheme.brandFill(scheme) : Colors.transparent,
         borderRadius: BorderRadius.circular(999),
       ),
       child: content,

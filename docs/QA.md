@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-05（第十六轮：应用启动图标改为 Material Symbols / Material You）
+> 负责人：qa-verifier · 最后更新：2026-11-05（第十七轮：默认主题改为淡粉 / MD3 配色规范）
 
 ## 1. 结论摘要
 
@@ -10,11 +10,11 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.10+10`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**607 / 607**，含装配/启动/播放/下载/ASR 回归；本轮新增启动图标规范守卫） |
+| `flutter test` | ✅ 全部通过（**613 / 613**，含装配/启动/播放/下载/ASR 回归；本轮新增淡粉主题规范守卫） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入 |
-| 测试文件 | **50 个测试文件 + 11 个 helper**（新增 `db_test.dart`、`version_consistency_test.dart`、`launcher_icon_test.dart` 等） |
+| 测试文件 | **51 个测试文件 + 11 个 helper**（新增 `theme_test.dart`；此前新增 `db_test.dart`、`version_consistency_test.dart`、`launcher_icon_test.dart` 等） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 第十六轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,356,990 bytes / 64.24 MB**，SHA256 `3AB92BD6…CB43`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 第十七轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,357,334 bytes / 64.24 MB**，SHA256 `124187D1…578A`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -119,7 +119,7 @@
 
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译测试（25 个文件 / 426 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（26 个文件 / 432 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -148,6 +148,7 @@
 | `asr_state_test.dart` | 10 | **新增**：AsrJob/任务状态、语言标注、手动翻译 pipeline、`translateLyrics` 成功/失败/目标=源、restore 不自动翻译 |
 | `asr_task_store_test.dart` | 5 | **新增**：ASR 任务持久化 round-trip、恢复、清理 |
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
+| `theme_test.dart` | 6 | **新增（第十七轮淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
 ### 2.2 Widget 测试（19 个文件 / 139 用例）
 
@@ -188,13 +189,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (607 / 607)
+All tests passed!   (613 / 613)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 50（单元 / 服务 / 翻译 / widget 全量测试文件） |
-| 用例总数 | **607**（`flutter test` 统计 +607） |
+| 测试文件 | 51（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **613**（`flutter test` 统计 +613） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -204,7 +205,7 @@ All tests passed!   (607 / 607)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 607 / 607 |
+| 测试 | `flutter test` | ✅ 613 / 613 |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -226,6 +227,8 @@ All tests passed!   (607 / 607)
 | Android 真机运行（第十五轮 联想词本地化） | 模拟器 emulator-5554（1080×2400）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **联想词展示用户语言验收通过**：① 搜索框输入 `ABO` 后联想列表首项为中文 **ABO世界观**（`i18n.zh-cn`），不是日语原文 オメガバース（`q15_01_abo_panel.png` + uiautomator dump 双重确认）；② 修复根因：ASMR One `/api/tags/` 的 `i18n` 键顺序为 `en-us → ja-jp → zh-cn`，旧逻辑按出现顺序取第一个非空名称导致优先日语；现按 `zh-cn > zh-tw > en-us > ja-jp` 选展示名，无中文时回退英文、最后回退原名；③ 联想目录缓存文档新增 `v: 2`，旧缓存（含日语 displayName）读取时自动失效重拉，避免升级后仍显示日语；④ 历史行与结果头部同样经联想目录本地化，点击历史 DSL 转出的 token 显示中文（`home_search_test` 断言）；日语原名仍可作为搜索关键词命中（`tag_catalog_test` 覆盖）；⑤ 社团/声优名称为专有名词，ASMR One 接口 `i18n` 为空，保持原文；⑥ 回归：搜索提交/结果、历史左滑删除、筛选/高级搜索、信息流/详情/播放页正常。截图见 §5 |
 | Android Release APK（第十六轮 启动图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,356,990 bytes / 64.24 MB**，debug 签名；**2026-11-05 13:12:05** 构建，Gradle **57.1s**，SHA256 `3AB92BD6A87F86A676F398DB5D0F59D7C4F465ECB0C25AEB49E61129AA83CB43`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key 或其前缀**；aapt2 校验 release 资源名混淆后仍保留 `color/ic_launcher_background` / `drawable/ic_launcher_foreground` / `drawable/ic_launcher_monochrome` / `mipmap/ic_launcher`；体积较上轮减少 **34,288 bytes**（移除自适应图标位图前景） |
 | Android 真机运行（第十六轮 启动图标） | 模拟器 emulator-5554（1080×2400）+ debug 包（User 级 Key 注入，仅本地验收） | ✅ **Material You 启动图标验收通过**：① 图形：Google **Material Symbols Outlined「earbuds」**（FILL 0 / wght 400 / GRAD 0 / opsz 24；原始 SVG 存 `tool/icon_source/earbuds_material_symbols_outlined.svg`），顺时针旋转 **45°**（矩阵正向旋转，屏幕坐标即顺时针），白色图形置于 Material 3 `primary` **#8E4957** 扁平纯色背景，无渐变/阴影；② Android 自适应图标：`mipmap-anydpi-v26/ic_launcher.xml` = `background=@color/ic_launcher_background`（#FF8E4957）+ `foreground=@drawable/ic_launcher_foreground`（108dp 矢量，48dp 视觉尺寸位于 66dp 安全区）+ `monochrome=@drawable/ic_launcher_monochrome`（Android 13+ 主题图标）；旧渐变 background drawable 与 `mipmap-*/ic_launcher_foreground.png` 已删除；③ aapt2 dump xmltree：adaptive-icon 三层引用正确、`color/ic_launcher_background = #ff8e4957`；④ 真机：应用抽屉图标为 **#8E4957 + 白色旋转 earbuds**（`q16_24_drawer_themed.png`、`q16_17_drawer3.png`）；Pixel Launcher 对「预测的应用」dock 图标会加取色底板（accessibility 标注「预测的应用：Kikoe」），属启动器行为，非应用图标问题；⑤ 生成器 `tool/generate_icons.py` 一次生成 Android 自适应/旧版、iOS 全尺寸、Windows ICO、1024 主图；`test/launcher_icon_test.dart` 守卫尺寸/三层/纯色/无渐变；⑥ 回归：应用启动、首页、详情、播放、设置正常。截图见 §5 |
+| Android Release APK（第十七轮 默认淡粉主题） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,357,334 bytes / 64.24 MB**，debug 签名；**2026-11-05 21:50:07** 构建，Gradle **148.4s**，SHA256 `124187D14B771436E6EC1E8848DBFAE4CC8537FE5901A03BF7B49293E480578A`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key 或其前缀**；aapt2 校验：`color/ic_launcher_background = #ff8a4a64`、`color/brand_splash = #fff8bbd0`、`brand_splash_dark = #ff191114`、adaptive-icon 三层引用完整；体积较上轮 +344 bytes |
+| Android 真机运行（第十七轮 默认淡粉主题） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收） | ✅ **默认淡粉主题验收通过**：① 配色：默认主题种子色 `#F8BBD0`（设置 → 外观 → 主题色第一项为淡粉圆点，选中勾按底色明暗自适应：淡粉上为深色勾）；浅色模式表面层次改为粉色系（surface `#FFF6F9` / 卡片 `#FFEDF4` / 标签 `#F0D5E1`），深色模式为梅子粉暗面（surface `#191114` / 卡片 `#3F3238`）；② 品牌块统一淡粉：详情「播放全部」= `primaryContainer` `#FFD9E4` + `onPrimaryContainer` 深色文字，首页选中胶囊「最新」同为淡粉填充 + 深色文字，底部导航选中指示器淡粉（深色模式为浅粉 `primary #FFB0CD` + 深色图标），设置页主题模式/音质分段按钮、搜索提交按钮同为淡粉；③ 深色模式：主色即浅粉 tone 80，FilledButton / Switch / 导航指示器均为浅粉填充 + 深色 on 色；④ 用户自选主题色（蓝色）时表面恢复 MD3 原生非粉色层次、品牌块取该色 `primaryContainer`，淡粉仅作用于默认主题（`theme_test` 断言）；⑤ 对比度：浅色 `primary` 对 surface **6.2:1**、`onPrimaryContainer` 对 `primaryContainer` **13.3:1**、淡粉填充块前景 **> 7:1**（`theme_test` 守卫）；⑥ 启动图标背景同步新 `primary #8A4A64`、Android 12+ 启动画面底色淡粉 `#F8BBD0`（release 资源 aapt2 校验）；⑦ 冒烟：首页 / 详情 / 播放页（沉浸式）/ 资料库 / 档案 / 设置 / 全屏搜索 浅色 + 深色均正常，无布局溢出；放大截图确认选中胶囊内部文字为深色（对比度正常）。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -243,6 +246,8 @@ All tests passed!   (607 / 607)
 第十五轮联想词本地化验收截图（本地、gitignored，不提交）：`q15_00_home.png`（首页）、`q15_01_abo_panel.png`（输入 `ABO` 后联想首项为中文「ABO世界观」而非日语原文 オメガバース）、`q15_02_results.png`（提交后结果态）、`q15_04_panel.png`（历史面板）。
 
 第十六轮启动图标验收截图（本地、gitignored，不提交）：`q16_00_launcher.png`/`q16_04_home_again.png`（桌面 dock）、`q16_17_drawer3.png`/`q16_24_drawer_themed.png`（应用抽屉：`#8E4957` 底 + 白色旋转 45° earbuds 自适应图标）、`q16_02_icon_zoom.png`/`q16_05_dock_icon_zoom.png`/`q16_07_drawer_icon_zoom.png`（图标放大校验）、`q16_12_themed_on.png`/`q16_23_themed_on2.png`（系统主题图标开关对比）、`q16_14_icon_settings.png`（Pixel Launcher 图标/主题设置）；主图与各平台产物见 `assets/icon/app_icon.png`、`android/.../mipmap-*`、`ios/.../AppIcon.appiconset`、`windows/runner/resources/app_icon.ico`。
+
+第十七轮默认淡粉主题验收截图（本地、gitignored，不提交）：`q17_01_baseline_light.png`/`q17_00b_home.png`（改版前旧莓红主题对比）、`q17_02_new_light_home.png`/`q17_18_home_light_final.png`/`q17_21_home_light_mini.png`（浅色首页：粉色表面/标签、淡粉选中胶囊、淡粉迷你播放器）、`q17_04_detail2_light.png`/`q17_19b_search_light.png`（详情：淡粉「播放全部」+ 深色文字、粉色标签与圆形操作钮）、`q17_05_player_light.png`（详情 + 淡粉迷你播放器）、`q17_06b_player_light.png`（沉浸式播放页）、`q17_07_profile_light.png`（档案页粉色卡片）、`q17_16_settings_light_final.png`（设置：淡粉分段按钮 / 开关 / 主题色淡粉圆点）、`q17_14_settings_swatch_dark.png`（深色模式下淡粉圆点选中勾为深色）、`q17_10_settings_dark.png`/`q17_11_home_dark.png`（深色模式梅子粉暗面 + 浅粉品牌块）、`q17_17_settings_blue_custom.png`（自选蓝色主题恢复 MD3 原生表面）、`q17_20_search_light.png`（全屏搜索粉色底）、`q17_crop_pill_light3.png`（选中胶囊放大取色）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -271,7 +276,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 607 / 607 全绿
+flutter test             # 613 / 613 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

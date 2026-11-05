@@ -34,6 +34,13 @@
 
 - 颜色：`Theme.of(context).colorScheme`；语义色用 `AppColors`（逐步替代硬编码）；
   分层背景用 `AppSurfaces`。
+- **默认主题（淡粉）**：品牌种子色 `AppTheme.seed = #F8BBD0`（Material Pink 100），
+  由 MD3 `ColorScheme.fromSeed` 生成完整色调；默认主题额外套用粉色表面层次
+  （`AppTheme._brandLightScheme/_brandDarkScheme`），用户自选主题色时保持 MD3 原生表面色。
+  品牌块（FilledButton / 选中胶囊 / 底部导航指示器等）统一用
+  `AppTheme.brandFill(scheme)` + `AppTheme.onBrandFill(scheme)`（浅色模式为
+  `primaryContainer` 淡粉、深色模式为 `primary` 浅粉），禁止在各页面硬编码粉色；
+  文字 / 图标等前景强调仍用 `primary`（浅色模式 tone 40 深粉），以保证 ≥ 4.5:1 对比度。
 - 圆角：`AppRadius.xs/sm/md/lg/xl/pill`；间距：`AppSpacing`。
 - 文本：优先 `Theme.of(context).textTheme.*`；新增硬编码 `fontSize` 需说明理由。
 - 动画：`AnimationController` 必须 `dispose`；避免整页每帧 `setState`。

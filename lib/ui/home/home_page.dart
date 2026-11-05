@@ -295,6 +295,7 @@ class _HomePageState extends State<HomePage> {
     _searchFocus.unfocus();
     _submitSearch();
   }
+
   void _addToken(TagSuggestion suggestion) {
     setState(() {
       if (!_tokens.any((e) => e.dslQuery == suggestion.dslQuery)) {
@@ -655,8 +656,9 @@ class _HomePageState extends State<HomePage> {
                       style: IconButton.styleFrom(
                         fixedSize: const Size(38, 38),
                         padding: EdgeInsets.zero,
-                        backgroundColor: scheme.primary,
-                        foregroundColor: scheme.onPrimary,
+                        // 品牌淡粉填充（与主按钮 / 选中胶囊一致）。
+                        backgroundColor: AppTheme.brandFill(scheme),
+                        foregroundColor: AppTheme.onBrandFill(scheme),
                         disabledBackgroundColor: scheme.surfaceContainerHighest,
                         disabledForegroundColor: scheme.onSurfaceVariant
                             .withValues(alpha: 0.55),
@@ -845,9 +847,9 @@ String keywordLabel(
 
 /// 用已加载的联想目录把查询关键词本地化（历史行 / 结果头部）。
 String _localizedKeyword(TagCatalog catalog, String keyword) => keywordLabel(
-      keyword,
-      localizedTitle: (type, name) => catalog.lookup(type, name)?.title,
-    );
+  keyword,
+  localizedTitle: (type, name) => catalog.lookup(type, name)?.title,
+);
 
 /// 搜索卡片右侧的紧凑图标按钮，可选右上角数量角标。
 class _SearchIconButton extends StatelessWidget {

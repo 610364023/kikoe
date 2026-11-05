@@ -86,24 +86,71 @@ class AppSurfaces {
 class AppTheme {
   AppTheme._();
 
-  /// 品牌主色（偏暖的莓红，贴合音声类内容）。
-  static const Color seed = Color(0xFFE05A7A);
+  /// 品牌主色 / 默认主题色：**淡粉**（Material Pink 100）。
+  ///
+  /// 遵循 MD3 的种子色机制：由它生成完整色调映射。
+  /// - 浅色模式：`primary` 为 tone 40 深粉（承担文字 / 图标等前景的对比度），
+  ///   大面积「淡粉」由 `primaryContainer` 与粉色表面层次表达；
+  /// - 深色模式：`primary` 本身即 tone 80 浅粉，用于按钮 / 胶囊填充。
+  static const Color seed = Color(0xFFF8BBD0);
 
-  static ThemeData light({Color? primary}) => _build(
-    ColorScheme.fromSeed(
+  /// 品牌「淡粉」填充色：按钮、选中胶囊、导航指示器等品牌块。
+  ///
+  /// 浅色模式用 `primaryContainer`（tone 90 淡粉）避免大面积深色压过内容；
+  /// 深色模式用 `primary`（tone 80 浅粉）。两者与 on 色对比度均 > 7:1。
+  static Color brandFill(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? scheme.primaryContainer
+      : scheme.primary;
+
+  /// 品牌填充块上的前景色（文字 / 图标）。
+  static Color onBrandFill(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? scheme.onPrimaryContainer
+      : scheme.onPrimary;
+
+  static ThemeData light({Color? primary}) {
+    final scheme = ColorScheme.fromSeed(
       seedColor: primary ?? seed,
       brightness: Brightness.light,
-    ),
-  );
+    );
+    // 默认品牌主题额外注入淡粉色表面层次；用户自选主题色保持 MD3 生成值。
+    return _build(primary == null ? _brandLightScheme(scheme) : scheme);
+  }
 
-  static ThemeData dark({Color? primary}) => _build(
-    ColorScheme.fromSeed(
+  static ThemeData dark({Color? primary}) {
+    final scheme = ColorScheme.fromSeed(
       seedColor: primary ?? seed,
       brightness: Brightness.dark,
-    ),
-  );
+    );
+    return _build(primary == null ? _brandDarkScheme(scheme) : scheme);
+  }
 
   static ThemeData fromScheme(ColorScheme scheme) => _build(scheme);
+
+  /// 默认「淡粉」主题的浅色表面层次（MD3 中性色加入粉色倾向）。
+  ///
+  /// 表面色仍是低饱和的粉色系中性色，不改变 MD3 的角色语义：
+  /// surface → 页面底色，surfaceContainerLow → 卡片，
+  /// surfaceContainerHighest → 标签 / 输入框，保证文字对比度。
+  static ColorScheme _brandLightScheme(ColorScheme base) => base.copyWith(
+    surface: const Color(0xFFFFF6F9),
+    surfaceContainerLowest: const Color(0xFFFFFFFF),
+    surfaceContainerLow: const Color(0xFFFFEDF4),
+    surfaceContainer: const Color(0xFFFBE5EE),
+    surfaceContainerHigh: const Color(0xFFF6DDE8),
+    surfaceContainerHighest: const Color(0xFFF0D5E1),
+  );
+
+  /// 默认「淡粉」主题的深色表面层次（带一点梅子粉的暗面）。
+  static ColorScheme _brandDarkScheme(ColorScheme base) => base.copyWith(
+    surface: const Color(0xFF191114),
+    surfaceContainerLowest: const Color(0xFF120B0E),
+    surfaceContainerLow: const Color(0xFF21181C),
+    surfaceContainer: const Color(0xFF271D22),
+    surfaceContainerHigh: const Color(0xFF33262C),
+    surfaceContainerHighest: const Color(0xFF3F3238),
+  );
 
   static ThemeData _build(ColorScheme scheme) {
     final isDark = scheme.brightness == Brightness.dark;
@@ -157,7 +204,15 @@ class AppTheme {
         elevation: 0,
         height: 66,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        indicatorColor: scheme.primaryContainer,
+        // 品牌淡粉指示器（浅色模式淡粉 / 深色模式浅粉）。
+        indicatorColor: brandFill(scheme),
+        iconTheme: WidgetStateProperty.resolveWith((states) {
+          final selected = states.contains(WidgetState.selected);
+          return IconThemeData(
+            size: 24,
+            color: selected ? onBrandFill(scheme) : scheme.onSurfaceVariant,
+          );
+        }),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return textTheme.labelSmall?.copyWith(
@@ -206,6 +261,9 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          // 品牌淡粉填充 + 深色前景：整套界面的主强调块统一为柔和粉。
+          backgroundColor: brandFill(scheme),
+          foregroundColor: onBrandFill(scheme),
           shape: const StadiumBorder(),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           textStyle: textTheme.labelLarge,
