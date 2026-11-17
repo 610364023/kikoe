@@ -23,10 +23,13 @@ import 'work_actions.dart';
 
 /// 详情页顶部操作行：返回 + 更多菜单。
 ///
-/// 属于固定常驻区（[WorkDetailFixedHeader]），不随下方文件列表滚动；
-/// 返回与更多按钮在文件列表滚动时始终可见可用。
+/// 浮在滚动内容上方常驻显示（不随封面/标题/文件列表滚动），滚动时由
+/// 页面给它淡入 surface 背景，因此图标始终清晰可读；**下方不画分割线**。
 class WorkDetailTopBar extends StatelessWidget {
   const WorkDetailTopBar({super.key, required this.work, this.onReload});
+
+  /// 常驻操作行高度：滚动内容顶部预留同样高度，避免首屏被遮挡。
+  static const double barHeight = 48;
 
   final Work work;
 
@@ -34,17 +37,20 @@ class WorkDetailTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        IconButton(
-          tooltip: '返回',
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Icons.arrow_back_rounded),
-        ),
-        const Spacer(),
-        _HeaderMenuButton(work: work, onReload: onReload),
-        const SizedBox(width: 4),
-      ],
+    return SizedBox(
+      height: barHeight,
+      child: Row(
+        children: [
+          IconButton(
+            tooltip: '返回',
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.arrow_back_rounded),
+          ),
+          const Spacer(),
+          _HeaderMenuButton(work: work, onReload: onReload),
+          const SizedBox(width: 4),
+        ],
+      ),
     );
   }
 }
@@ -52,7 +58,7 @@ class WorkDetailTopBar extends StatelessWidget {
 /// 基本信息区：评分销量 + 全部标签。
 ///
 /// 位于固定头部下方的独立滚动视图内（与播放操作行、文件列表一起滚动）。
-/// 作品标签 pill 可点击：由 [onTagTap] 跳转到按标签 DSL 搜索的分类列表页。
+/// 作品标签 pill 可点击：由 [onTagTap] 切回首页并以该标签展示搜索结果页。
 class WorkDetailMetaSection extends StatelessWidget {
   const WorkDetailMetaSection({
     super.key,
@@ -161,58 +167,14 @@ class _MenuItem extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 头部：固定常驻区（返回行 + 封面/标题）
+// 头部：封面与标题（属于滚动内容）
 // ---------------------------------------------------------------------------
-
-/// 详情页固定常驻区：返回/更多行 + 封面与完整标题。
-///
-/// - 位于页面 [Column] 顶部、文件列表滚动视图之外，不随列表滚动；
-/// - 高度有上限（随屏幕高度自适应）：极长标题/小屏时封面与标题区域在内部
-///   轻微滚动，避免把整页撑破或出现 RenderFlex overflow；
-/// - 返回键与标题切换 key（`detail-title-toggle`）保持不变。
-class WorkDetailFixedHeader extends StatelessWidget {
-  const WorkDetailFixedHeader({super.key, required this.work, this.onReload});
-
-  final Work work;
-
-  final VoidCallback? onReload;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // 封面与标题区域的高度上限：小屏（<480 高）也保留足够空间给列表。
-    final maxBodyHeight = (MediaQuery.sizeOf(context).height * 0.34).clamp(
-      150.0,
-      320.0,
-    );
-    return Material(
-      color: theme.colorScheme.surface,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          WorkDetailTopBar(work: work, onReload: onReload),
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxBodyHeight),
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: WorkDetailHeader(work: work),
-            ),
-          ),
-          Divider(
-            height: 0.6,
-            thickness: 0.6,
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// 详情页顶部：封面与完整标题并列（标题多行完整显示，不截断）。
 ///
-/// 单击标题切换翻译/原文；默认版本取自设置。属于 [WorkDetailFixedHeader]，
-/// 不随内容滚动。
+/// 属于滚动内容（随页面一起上移），不再是固定区；顶部常驻的返回/更多行
+/// 由页面浮在其上方（见 [WorkDetailTopBar]）。
+/// 单击标题切换翻译/原文；默认版本取自设置。
 class WorkDetailHeader extends StatelessWidget {
   const WorkDetailHeader({super.key, required this.work});
 
@@ -312,7 +274,7 @@ class _DetailTitleState extends State<_DetailTitle> {
     final style = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
       color: theme.colorScheme.onSurface,
       fontWeight: FontWeight.w600,
-      fontSize: 17,
+      fontSize: 16,
       height: 1.35,
     );
     return GestureDetector(

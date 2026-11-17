@@ -10,16 +10,16 @@ import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/tags/tag_catalog.dart';
 import '../../services/work/work_file_plan.dart';
 import '../../services/work/work_track_cache.dart';
 import '../../state/app_settings.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/playlist_state.dart';
-import '../../state/work_list_controller.dart';
 import '../asr/asr_sheet.dart';
 import '../common/states.dart';
-import '../home/category_list_page.dart';
+import '../navigation/app_routes.dart';
 import '../library/playlist_picker_sheet.dart';
 import 'detail_header.dart';
 import 'script_document_sheet.dart';
@@ -27,13 +27,14 @@ import 'track_list.dart';
 import 'work_actions.dart';
 import 'work_image_rail.dart' show showWorkImageGallery;
 
-/// 作品详情页（第十九轮）。
+/// 作品详情页（第二十轮）。
 ///
-/// - 固定常驻区：返回/更多行 + 封面与完整标题，不随内容滚动；
-/// - 下方独立滚动区：评分/销量、标签、播放全部/下载/收藏、文件列表；
+/// - 常驻返回/更多行浮在滚动内容上方，随滚动淡入背景（有过渡）；
+/// - 封面与完整标题属于滚动内容，滚动时随之上移；
+/// - 下方滚动内容：评分/销量、标签、播放全部/下载/收藏、文件列表；
 /// - 秒开：先用传入 [Work] 渲染头部/按钮/标签，文件树优先读本地缓存；
 /// - 文件列表：原始模式（默认）完整目录树；存在专门播放列表时可切专辑模式；
-/// - 标签 pill 可点击：跳转到分类列表页并按 `$tag:标签名$` DSL 搜索；
+/// - 标签 pill 可点击：切回首页并以该标签作为搜索条件展示搜索结果页；
 /// - 多选：长按原始模式音频/文档 → 新建 / 加入播放列表、下载、ASR 等。
 class WorkDetailPage extends StatefulWidget {
   const WorkDetailPage({super.key, required this.work, this.editionDepth = 0});
@@ -290,19 +291,24 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     );
   }
 
-  /// 点击作品标签 pill：跳到分类列表页，按 ASMR One 标签 DSL 搜索该标签。
+  /// 点击作品标签 pill：回到首页，用该标签作为搜索条件展示**搜索结果页**。
   ///
-  /// 标题用标签本地化名（中文），关键词用标签原始名拼接 `$tag:名称$`，
-  /// 与服务端 DSL 以及标签目录（TagCatalog.dslQuery）保持一致。
-  Future<void> _openTagSearch(Tag tag) async {
-    final title = tag.localizedName('zh');
-    final keyword = '\$tag:${tag.name}\$';
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => CategoryListPage(
-          title: title,
-          initialQuery: WorkQuery(keyword: keyword),
-        ),
+  /// 不单独定义「标签作品列表页」：把标签作为可删除的搜索 token 交给首页
+  /// 标准搜索流程（[AppServices.requestTagSearch]），搜索卡片中会显示该
+  /// 标签胶囊，用户还能继续叠加筛选/关键词。
+  void _openTagSearch(Tag tag) {
+    final services = context.read<AppServices>();
+    // 先从内部 Navigator 回到 shell 根页（首页 / 资料库 / 档案 Tab 容器）。
+    final navigator = AppRoutes.shellNavigatorKey.currentState;
+    if (navigator != null && navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+    services.requestTagSearch(
+      TagSuggestion(
+        name: tag.name,
+        type: TagSuggestionType.tag,
+        displayName: tag.localizedName('zh'),
+        count: tag.count ?? 0,
       ),
     );
   }
@@ -394,21 +400,25 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: Column(
+        child: Stack(
           children: [
-            // 固定常驻区：返回/更多行 + 封面与完整标题（不在滚动视图内）。
-            WorkDetailFixedHeader(
-              work: work,
-              onReload: () => _load(forceRefresh: true),
-            ),
-            // 其余内容（评分/销量、标签、操作行、文件列表）在固定区下方独立滚动。
-            Expanded(
+            // 滚动内容：封面与完整标题也是内容的一部分（随之滚动），
+            // 顶部预留 [WorkDetailTopBar.height] 给浮在内容上方的常驻返回行。
+            Positioned.fill(
               child: RefreshIndicator(
                 onRefresh: () => _load(forceRefresh: true),
                 child: CustomScrollView(
                   controller: _scrollController,
                   physics: const AlwaysScrollableScrollPhysics(),
                   slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          top: WorkDetailTopBar.barHeight,
+                        ),
+                        child: WorkDetailHeader(work: work),
+                      ),
+                    ),
                     SliverToBoxAdapter(
                       child: WorkDetailMetaSection(
                         work: work,
@@ -466,6 +476,18 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                 ),
               ),
             ),
+            // 常驻返回/更多行：浮在滚动内容上方，滚动时背景淡入（有过渡），
+            // 下方不再画分割线。
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _DetailTopBarOverlay(
+                scrollController: _scrollController,
+                work: work,
+                onReload: () => _load(forceRefresh: true),
+              ),
+            ),
           ],
         ),
       ),
@@ -484,6 +506,48 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                   setState(() => _albumModeOverride = false),
             )
           : null,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 顶部常驻操作行（带滚动过渡）
+// ---------------------------------------------------------------------------
+
+/// 浮在详情页滚动内容上方的返回/更多行。
+///
+/// 只有这一行常驻；封面与标题随内容滚动。滚动时背景从透明平滑淡入
+/// surface 色（封面经过行下方时文字/图标仍清晰），下方不额外画分割线。
+class _DetailTopBarOverlay extends StatelessWidget {
+  const _DetailTopBarOverlay({
+    required this.scrollController,
+    required this.work,
+    this.onReload,
+  });
+
+  /// 背景完全淡入所需的滚动距离（逻辑像素）。
+  static const double _fadeDistance = 28;
+
+  final ScrollController scrollController;
+  final Work work;
+  final VoidCallback? onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AnimatedBuilder(
+      animation: scrollController,
+      builder: (context, _) {
+        final offset = scrollController.hasClients
+            ? scrollController.offset
+            : 0.0;
+        final t = (offset / _fadeDistance).clamp(0.0, 1.0);
+        return Material(
+          key: const ValueKey<String>('detail-top-bar-overlay'),
+          color: scheme.surface.withValues(alpha: t),
+          child: WorkDetailTopBar(work: work, onReload: onReload),
+        );
+      },
     );
   }
 }

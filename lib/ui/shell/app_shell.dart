@@ -25,7 +25,8 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  final ValueNotifier<int> _index = ValueNotifier<int>(0);
+  /// 底部 Tab 索引由 [AppServices] 持有：详情页点击标签等场景可以请求切回首页。
+  late final ValueNotifier<int> _index;
 
   static const List<Widget> _pages = [
     HomePage(),
@@ -34,8 +35,14 @@ class _AppShellState extends State<AppShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _index = context.read<AppServices>().shellTabIndex;
+  }
+
+  @override
   void dispose() {
-    _index.dispose();
+    // _index 由 AppServices 持有并随其生命周期存在，这里不负责释放。
     super.dispose();
   }
 

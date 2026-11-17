@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -72,22 +74,47 @@ class _HomePageState extends State<HomePage> {
     _searchFocus.addListener(_onSearchFocusChanged);
     _searchScroll.addListener(_onSearchScroll);
     _services.homeSearchMode.addListener(_onSearchModeChanged);
+    _services.pendingSearchTag.addListener(_onPendingSearchTag);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _tagCatalog.ensureLoaded();
     });
     _controller.loadInitial();
   }
 
+  /// 其它页面（如详情页）请求「用某个标签展示搜索结果页」。
+  ///
+  /// 走首页标准搜索结果页：把标签作为可删除的搜索 token 提交，并收起
+  /// 全屏预选面板；不使用单独的标签作品列表页。
+  void _onPendingSearchTag() {
+    final tag = _services.pendingSearchTag.value;
+    if (tag == null) return;
+    // 先消费掉意图，避免搜索结果/其它页面重建时重复触发。
+    _services.pendingSearchTag.value = null;
+    if (!mounted) return;
+    _setSuggestionsVisible(false);
+    _searchFocus.unfocus();
+    _searchText.clear();
+    setState(() {
+      _tokens
+        ..clear()
+        ..add(tag);
+      _submitted = true;
+    });
+    _search.clearResults();
+    unawaited(_submitSearch());
+    if (_searchScroll.hasClients) _searchScroll.jumpTo(0);
+  }
+
   /// 「最新」信息流：不再包含热门 / 推荐（随机排序只在筛选 / 分类页提供）。
   WorkListController _createFeedController() => WorkListController(
-        api: _services.api,
-        query: WorkQuery(
-          order: WorkOrder.release,
-          sort: SortDirection.desc,
-          hideNsfw: _hideNsfw,
-          pageSize: _pageSize,
-        ),
-      );
+    api: _services.api,
+    query: WorkQuery(
+      order: WorkOrder.release,
+      sort: SortDirection.desc,
+      hideNsfw: _hideNsfw,
+      pageSize: _pageSize,
+    ),
+  );
 
   /// 首页隐藏 NSFW / 页面大小是构造参数，设置变化后重建信息流。
   void _onSettingsChanged() {
@@ -109,6 +136,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     // 页面销毁时恢复 AppShell 底栏，避免全屏搜索模式残留。
     _services.homeSearchMode.removeListener(_onSearchModeChanged);
+    _services.pendingSearchTag.removeListener(_onPendingSearchTag);
     _services.homeSearchMode.value = false;
     _settings.removeListener(_onSettingsChanged);
     _searchFocus.removeListener(_onSearchFocusChanged);

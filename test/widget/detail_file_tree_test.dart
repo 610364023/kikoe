@@ -1,6 +1,8 @@
 // 详情页「原始模式」目录树测试：文件夹图标展开/收起、子项概览（空心文件夹图标
-// 排最后）、目录内排序（普通文件含图片 → 子目录）、字幕合并、目录播放按钮、
-// 图片行预览缩略图、主/副行文字层级、分隔线按更深层缩进、深层目录缩进封顶。
+// 排最后）、目录内排序（普通文件含图片 → 子目录）、字幕合并（扩展名不带点）、
+// 目录播放按钮、图片行预览缩略图、主/副行文字层级、文件夹行与文件行行距/对齐
+// 一致且标题字重更轻、文件夹图标垂直居中、副信息项中点分隔、分隔线取相邻两行
+// 较浅层（线长更长者）、深层目录缩进封顶。
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart'
     show
@@ -9,10 +11,12 @@ import 'package:flutter/material.dart'
         CustomPaint,
         CustomScrollView,
         Divider,
+        EdgeInsets,
         FontWeight,
         Icon,
         IconData,
         Icons,
+        Padding,
         Scaffold,
         Size,
         Text,
@@ -402,17 +406,19 @@ void main() {
       return icon;
     }
 
-    // 音频副行：音符类型图标 + 合并字幕小图标（位于 .vtt 前）。
+    // 音频副行：音符类型图标 + 合并字幕小图标（位于 vtt 前）。
     final audioMeta = find.byKey(
       const ValueKey<String>('detail-file-meta-1/a'),
     );
     iconOf('detail-file-meta-type-1/a', Icons.music_note_rounded);
     iconOf('detail-file-meta-subtitle-1/a', Icons.subtitles_rounded);
+    // 合并字幕扩展名不带前导点：显示 `vtt`，不再出现 `.vtt`。
     expect(
-      find.descendant(of: audioMeta, matching: find.textContaining('.vtt')),
+      find.descendant(of: audioMeta, matching: find.text('vtt')),
       findsOneWidget,
     );
-    // 音频副信息顺序：时长 → 大小 → 合并字幕 .vtt。
+    expect(find.textContaining('.vtt'), findsNothing);
+    // 音频副信息顺序：时长 · 大小 · 字幕图标 vtt。
     final audioMetaText = tester.widget<Text>(
       find
           .descendant(of: audioMeta, matching: find.textContaining(' · '))
@@ -426,12 +432,26 @@ void main() {
       lessThan(audioMetaValue.indexOf('1.00 KB')),
       reason: '音频行时长应排在文件大小之前',
     );
+    // 字幕项前也有中点分隔：大小文字 → `·` → 字幕图标 → vtt。
+    final separator = find.descendant(of: audioMeta, matching: find.text('·'));
+    expect(separator, findsOneWidget);
+    final separatorCenter = tester.getCenter(separator);
+    final partsRight = tester
+        .getTopRight(
+          find
+              .descendant(of: audioMeta, matching: find.textContaining(' · '))
+              .first,
+        )
+        .dx;
     final subtitleIconCenter = tester.getCenter(
       find.byKey(const ValueKey<String>('detail-file-meta-subtitle-1/a')),
     );
     final extTextCenter = tester.getCenter(
-      find.descendant(of: audioMeta, matching: find.textContaining('.vtt')),
+      find.descendant(of: audioMeta, matching: find.text('vtt')),
     );
+    expect(partsRight, lessThan(separatorCenter.dx));
+    expect(separatorCenter.dx, lessThan(subtitleIconCenter.dx));
+    expect(subtitleIconCenter.dx, lessThan(extTextCenter.dx));
     expect(
       (subtitleIconCenter.dy - extTextCenter.dy).abs(),
       lessThan(1.5),
@@ -457,28 +477,44 @@ void main() {
     await drainImageCacheTimers(tester);
   });
 
-  testWidgets('同目录字幕合并：音频副行出现 .vtt 与字幕小图标，字幕行不再独立', (tester) async {
+  testWidgets('同目录字幕合并：音频副行出现 vtt 与字幕小图标，字幕行不再独立', (tester) async {
     await pumpTree(tester, TestData.trackNodes());
 
     // 字幕 1707990/2001 不再有独立行。
     expect(fileRow('1707990/2001'), findsNothing);
-    // 音频 1707990/1001 的灰字副行包含合并的 .vtt。
+    // 音频 1707990/1001 的灰字副行包含合并的字幕扩展名（不带前导点）。
     final meta = find.byKey(
       const ValueKey<String>('detail-file-meta-1707990/1001'),
     );
     expect(meta, findsOneWidget);
     expect(
-      find.descendant(of: meta, matching: find.textContaining('.vtt')),
+      find.descendant(of: meta, matching: find.text('vtt')),
       findsOneWidget,
     );
-    // 副行恢复字幕类型小图标（12px，位于 .vtt 前）。
-    final subtitleIcon = tester.widget<Icon>(
-      find.byKey(
-        const ValueKey<String>('detail-file-meta-subtitle-1707990/1001'),
-      ),
+    expect(find.textContaining('.vtt'), findsNothing);
+    // 字幕信息前有中点分隔，且字幕小图标位于 `vtt` 之前。
+    expect(find.descendant(of: meta, matching: find.text('·')), findsOneWidget);
+    final subtitleIconFinder = find.byKey(
+      const ValueKey<String>('detail-file-meta-subtitle-1707990/1001'),
     );
+    expect(
+      find
+          .descendant(of: meta, matching: find.textContaining(' · '))
+          .evaluate()
+          .length,
+      1,
+    );
+    final subtitleIcon = tester.widget<Icon>(subtitleIconFinder);
     expect(subtitleIcon.icon, Icons.subtitles_rounded);
     expect(subtitleIcon.size, 12);
+    expect(
+      tester.getCenter(subtitleIconFinder).dx,
+      lessThan(
+        tester
+            .getCenter(find.descendant(of: meta, matching: find.text('vtt')))
+            .dx,
+      ),
+    );
     // 音频副行恢复音符小图标；文件名前不再有大的 music_note 类型图标。
     final typeIcon = tester.widget<Icon>(
       find.byKey(const ValueKey<String>('detail-file-meta-type-1707990/1001')),
@@ -621,7 +657,101 @@ void main() {
     expect(metaText.style?.color, scheme.onSurfaceVariant);
   });
 
-  testWidgets('分隔线缩进取相邻两行中更深的一层（父行下方不再横穿缩进区）', (tester) async {
+  testWidgets('文件夹行复用文件行行距/对齐：标题字重更轻、图标整行垂直居中', (tester) async {
+    TrackNode audio(String hash, String title) => TrackNode(
+      type: 'audio',
+      hash: hash,
+      title: title,
+      workId: 1,
+      workTitle: '作品',
+      mediaStreamUrl: 'https://example.com/$hash.mp3',
+      durationSeconds: 60,
+      sizeBytes: 1024,
+    );
+    final nodes = <TrackNode>[
+      audio('1/a', 'a.mp3'),
+      TrackNode(
+        type: 'folder',
+        title: '目录',
+        children: <TrackNode>[
+          TrackNode(
+            type: 'image',
+            hash: '1/pic',
+            title: 'pic.jpg',
+            workId: 1,
+            mediaStreamUrl: 'https://example.com/pic.jpg',
+            sizeBytes: 2048,
+          ),
+        ],
+      ),
+    ];
+    await pumpTree(tester, nodes);
+    await tester.tap(find.text('目录'));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    final file = fileRow('1/a');
+    final folder = folderRow(['目录']);
+    expect(file, findsOneWidget);
+    expect(folder, findsOneWidget);
+
+    EdgeInsets paddingOf(Finder row) {
+      final finder = find.descendant(of: row, matching: find.byType(Padding));
+      expect(finder, findsOneWidget);
+      return tester.widget<Padding>(finder).padding as EdgeInsets;
+    }
+
+    // 上下内边距与文件行一致（左侧按各自缩进）。
+    final filePadding = paddingOf(file);
+    final folderPadding = paddingOf(folder);
+    expect(filePadding.top, 6);
+    expect(filePadding.bottom, 6);
+    expect(folderPadding.top, filePadding.top);
+    expect(folderPadding.bottom, filePadding.bottom);
+    expect(folderPadding.left, filePadding.left);
+    // 主行 + 副行的结构相同，整行高度也一致。
+    expect(
+      tester.getSize(folder).height,
+      closeTo(tester.getSize(file).height, 0.01),
+    );
+
+    // 主行字号/行高/颜色一致，文件夹标题字重比文件标题更轻。
+    final fileTitle = tester.widget<Text>(
+      find.descendant(of: file, matching: find.text('a.mp3')),
+    );
+    final folderTitle = tester.widget<Text>(
+      find.descendant(of: folder, matching: find.text('目录')),
+    );
+    expect(folderTitle.style?.fontSize, fileTitle.style?.fontSize);
+    expect(folderTitle.style?.height, fileTitle.style?.height);
+    expect(folderTitle.style?.color, fileTitle.style?.color);
+    expect(fileTitle.style?.fontWeight, FontWeight.w500);
+    expect(folderTitle.style?.fontWeight, FontWeight.w400);
+    expect(
+      folderTitle.style!.fontWeight!.value,
+      lessThan(fileTitle.style!.fontWeight!.value),
+    );
+
+    // 行首文件夹图标在整行（含副行）中垂直居中，不再顶部对齐。
+    final iconCenter = tester.getCenter(folderIcon(['目录']));
+    final rowCenter = tester.getCenter(folder);
+    expect(
+      (iconCenter.dy - rowCenter.dy).abs(),
+      lessThan(1.5),
+      reason: '文件夹图标应与整行内容垂直居中',
+    );
+
+    // 图片行与文件/文件夹行共用同一套分隔线缩进规则：
+    // 父目录行(0) → 图片行(1) 取较浅的父层；图片行是最后一行按自身层级收尾。
+    Divider dividerOf(String key) => tester.widget<Divider>(
+      find.byKey(ValueKey<String>('detail-row-divider-$key')),
+    );
+    expect(dividerOf(folderKey(['目录'])).indent, 16);
+    expect(dividerOf('1/pic').indent, 16 + 24);
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('分隔线缩进取相邻两行中较浅的一层（线长取两行中更长者）', (tester) async {
     TrackNode audio(String hash, String title) => TrackNode(
       type: 'audio',
       hash: hash,
@@ -632,12 +762,19 @@ void main() {
       durationSeconds: 60,
     );
     final nodes = <TrackNode>[
-      audio('1/root', 'root.mp3'),
+      // 根目录放 3 条音频，成为「偏好版本目录」→ 「目录」默认收起，需先展开。
+      audio('1/root-a', 'root-a.mp3'),
+      audio('1/root-b', 'root-b.mp3'),
+      audio('1/root-c', 'root-c.mp3'),
       TrackNode(
         type: 'folder',
         title: '目录',
-        children: <TrackNode>[audio('1/child', 'child.mp3')],
+        children: <TrackNode>[
+          audio('1/child-a', 'child-a.mp3'),
+          audio('1/child-b', 'child-b.mp3'),
+        ],
       ),
+      TrackNode(type: 'folder', title: '空目录'),
     ];
     await pumpTree(tester, nodes);
     // 偏好目录为根目录：文件夹默认收起，先展开。
@@ -650,12 +787,23 @@ void main() {
     );
     const baseIndent = 16.0;
     const indentStep = 24.0;
+
+    // 行序列：root-a(0) → root-b(0) → root-c(0) → 目录(0) →
+    // child-a(1) → child-b(1) → 空目录(0)。
+    // 根文件 → 根文件：两行都在第 0 层。
+    expect(dividerOf('1/root-a').indent, baseIndent);
     // 根文件 → 根文件夹：两行都在第 0 层。
-    expect(dividerOf('1/root').indent, baseIndent);
-    // 父文件夹行（第 0 层）之后是子文件（第 1 层）：分隔线取更深一层。
-    expect(dividerOf(folderKey(['目录'])).indent, baseIndent + indentStep);
-    // 子文件是最后一行，按自身层级收尾。
-    expect(dividerOf('1/child').indent, baseIndent + indentStep);
+    expect(dividerOf('1/root-c').indent, baseIndent);
+    // 父文件夹行（0 层）之后是子文件（1 层）：取较浅的父层（线更长），
+    // 父行下方分隔线覆盖父行且不进入子行缩进区。
+    expect(dividerOf(folderKey(['目录'])).indent, baseIndent);
+    // 两个同层子文件之间：取第 1 层。
+    expect(dividerOf('1/child-a').indent, baseIndent + indentStep);
+    // 子文件（1 层）→ 下一个根文件夹（0 层）：仍取较浅的根层，
+    // 让子行下方的分隔线也能覆盖子行。
+    expect(dividerOf('1/child-b').indent, baseIndent);
+    // 最后一行没有下一行，按自身层级收尾。
+    expect(dividerOf(folderKey(['空目录'])).indent, baseIndent);
   });
 
   testWidgets('8 层深层目录：缩进封顶、无树形引导线且无 overflow', (tester) async {

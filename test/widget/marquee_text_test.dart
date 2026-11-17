@@ -114,7 +114,8 @@ void main() {
   testWidgets('滚动动画产生横向位移（手动 pump，不 settle）', (tester) async {
     await pumpMarquee(tester, '这是一个很长很长的标题需要横向滚动显示' * 4, width: 120);
     final positions = <double>[];
-    for (var i = 0; i < 14; i++) {
+    // 停靠时间已延长（默认 3s），这里 pump 足够长时间观察滚动位移。
+    for (var i = 0; i < 24; i++) {
       await tester.pump(const Duration(milliseconds: 250));
       positions.add(translationXOf(tester));
     }
@@ -124,6 +125,28 @@ void main() {
       reason: '跑马灯应产生向左的横向位移',
     );
     expect(tester.takeException(), isNull);
+  });
+
+  test('停靠时隐藏左过渡：仅右侧渐隐；滚动时左右两侧渐隐', () {
+    final parked = edgeFadeGradient(fadeFraction: 0.15, parked: true);
+    expect(parked.colors.first, Colors.white, reason: '停靠时左侧不应透明');
+    expect(parked.colors.last, Colors.transparent);
+    expect(parked.stops, hasLength(parked.colors.length));
+
+    final scrolling = edgeFadeGradient(fadeFraction: 0.15, parked: false);
+    expect(scrolling.colors.first, Colors.transparent);
+    expect(scrolling.colors.last, Colors.transparent);
+    expect(scrolling.stops, hasLength(scrolling.colors.length));
+
+    // 宽度未知 / 过窄时退化为不做渐隐。
+    expect(edgeFadeFraction(width: 0, fadeWidth: 18), 0);
+    expect(edgeFadeFraction(width: 40, fadeWidth: 18), closeTo(0.4, 1e-9));
+  });
+
+  testWidgets('默认停靠时间已延长（>= 3s）', (tester) async {
+    await pumpMarquee(tester, '这是一个很长很长的标题需要横向滚动显示' * 4, width: 120);
+    final marquee = tester.widget<MarqueeText>(find.byType(MarqueeText));
+    expect(marquee.pauseDuration.inMilliseconds, greaterThanOrEqualTo(3000));
   });
 
   testWidgets('文本变化后重新测量，不残留旧动画', (tester) async {

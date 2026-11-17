@@ -46,6 +46,26 @@ class AppServices {
   /// 让预选框真正铺满整屏（键盘弹出时随可视区域收缩）。
   final ValueNotifier<bool> homeSearchMode = ValueNotifier<bool>(false);
 
+  /// 底部 Tab 当前索引：放在 services 中，子页面（如详情页点击标签）可以
+  /// 请求切回首页展示搜索结果页。
+  final ValueNotifier<int> shellTabIndex = ValueNotifier<int>(0);
+
+  /// 其它页面请求首页「用某个标签展示搜索结果页」的意图。
+  ///
+  /// 详情页点击作品标签时写入；[HomePage] 监听后把它作为搜索 token 提交，
+  /// 然后清空（避免重复触发）。
+  final ValueNotifier<TagSuggestion?> pendingSearchTag =
+      ValueNotifier<TagSuggestion?>(null);
+
+  /// 请求首页以该标签为条件展示搜索结果页（切换到底部「首页」Tab）。
+  ///
+  /// 不使用单独的「标签作品列表页」：走首页标准搜索结果页，搜索卡片里
+  /// 会显示可删除的标签 token，也可继续叠加筛选/其它关键词。
+  void requestTagSearch(TagSuggestion tag) {
+    shellTabIndex.value = 0;
+    pendingSearchTag.value = tag;
+  }
+
   static Future<AppServices> bootstrap() async {
     final settings = await AppSettings.load();
     final api = KikoeruApi(baseUrl: settings.serverUrl);

@@ -15,7 +15,6 @@ import '../../state/app_settings.dart';
 import '../../state/playback/playback_controller.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/search_state.dart';
-import '../common/marquee_text.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
 import 'lyric_source_sheet.dart';
@@ -1070,8 +1069,8 @@ class _PlayerPageState extends State<PlayerPage>
 
   /// 歌词模式的中间内容区（仅此区域参与歌词切换滑动）。
   ///
-  /// 顶部两行标题（作品名 / 文件名）属于歌词页内容，与歌词控件一起作为
-  /// 一个页面参与左右切换/跟手滑动；歌词页不再显示封面缩略图。
+  /// 顶部标题区（左侧封面缩略图 + 两行标题：作品名 / 文件名）属于歌词页
+  /// 内容，与歌词控件一起作为一个页面参与左右切换/跟手滑动。
   Widget _buildLyricsMiddle(
     BuildContext context,
     PlaybackController controller, {
@@ -1453,46 +1452,60 @@ String cleanPlayerWorkTitle(String title) {
 
 /// 歌词页顶部第一行标题：播放列表名优先（来自专门播放列表时），否则作品标题。
 ///
-/// 单行自动横向滚动（纵向空间固定，不换行、不截断）。
+/// 第 20 轮起不再使用单行跑马灯：改为普通可换行文本（`softWrap`、行数不限、
+/// 不截断、不横向滚动），长作品名 / 列表名完整换行显示。
 class _PlayerTopTitle extends StatelessWidget {
   const _PlayerTopTitle({
     required this.workTitle,
+    this.playlistName,
     this.style,
     this.textAlign = TextAlign.center,
   });
 
+  /// 作品标题（已由 [cleanPlayerWorkTitle] 清洗）。
   final String workTitle;
+
+  /// 来自专门播放列表时的列表名；非空时优先显示。
+  final String? playlistName;
+
   final TextStyle? style;
   final TextAlign textAlign;
 
   @override
   Widget build(BuildContext context) {
-    final source = context.watch<PlaybackSourceState>();
-    if (source.fromPlaylist) {
-      return MarqueeText(
+    final name = playlistName;
+    if (name != null && name.isNotEmpty) {
+      return Text(
+        name,
         key: const Key('player-playlist-title'),
-        text: source.playlistName!,
-        style: style,
         textAlign: textAlign,
+        softWrap: true,
+        style: style,
       );
     }
+    // 作品名保留译文能力：marquee: false → 普通换行文本（softWrap + 不限行）。
     return PlayerTranslatedText(
       key: const Key('player-work-title-bar'),
       text: workTitle,
       scene: TranslationScene.title,
       textAlign: textAlign,
-      marquee: true,
+      marquee: false,
       style: style,
     );
   }
 }
 
-/// 歌词页顶部的两行标题：作品名（播放列表来源时为列表名）在文件名上方。
+/// 歌词页顶部的标题区：左侧封面缩略图 + 右侧两行标题
+/// （作品名 / 播放列表名在文件名上方）。
 ///
 /// 与歌词列表同属歌词页内容层，随页面左右切换一起移动。
-/// - 第一行作品名：保持单行跑马灯（纵向空间固定，长标题横向滚动）；
+/// - 左侧封面缩略图：复用 [PlayerCoverThumb]，按曲目封面显示；无当前曲目时
+///   显示占位图（不崩溃）；
+/// - 第一行作品名：不再跑马灯，改为可换行普通文本（来自专门播放列表时显示
+///   列表名），完整换行显示；
 /// - 第二行文件名：加大字号并完整换行显示（不跑马灯、不左右滚动、不截断），
-///   长文件名换行为多行时标题区高度自适应，歌词区相应下移。
+///   长文件名换行为多行时标题区高度自适应（封面顶部对齐、整块高度自适应），
+///   歌词区相应下移。
 class _LyricsHeading extends StatelessWidget {
   const _LyricsHeading({required this.controller, required this.compact});
 
@@ -1506,33 +1519,55 @@ class _LyricsHeading extends StatelessWidget {
     final workTitle = cleanPlayerWorkTitle(
       controller.currentWork?.title ?? track?.workTitle ?? '',
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final source = context.watch<PlaybackSourceState>();
+    final playlistName = source.fromPlaylist ? source.playlistName : null;
+    final showTopTitle = playlistName != null || workTitle.isNotEmpty;
+    // track 可能为空（无曲目）：此时不取封面 URL，[PlayerCoverThumb] 显示占位图。
+    final coverUrl = track == null ? null : trackCoverUrl(context, track);
+    // 缩略图尺寸：常规 52dp / 紧凑 48dp；圆角 8、与文字间距 10。
+    final coverSize = compact ? 48.0 : 52.0;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (workTitle.isNotEmpty)
-          _PlayerTopTitle(
-            workTitle: workTitle,
-            textAlign: TextAlign.left,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: Colors.white54,
-              height: 1.3,
-            ),
-          ),
-        const SizedBox(height: 1),
-        // 文件名：走「完整换行」路径（marquee: false → softWrap + maxLines 不限），
-        // 字号较原 titleSmall（14sp）加大，长文件名多行时由外层 Column 自适应高度。
-        PlayerTranslatedText(
-          key: const Key('lyrics-track-title'),
-          text: track?.trackTitle ?? '歌词',
-          scene: TranslationScene.fileName,
-          textAlign: TextAlign.left,
-          marquee: false,
-          style: (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            fontSize: compact ? 16 : 17,
-            height: 1.35,
+        PlayerCoverThumb(
+          key: const Key('lyrics-heading-cover'),
+          url: coverUrl,
+          size: coverSize,
+          borderRadius: 8,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (showTopTitle) ...[
+                _PlayerTopTitle(
+                  workTitle: workTitle,
+                  playlistName: playlistName,
+                  textAlign: TextAlign.left,
+                  style: (theme.textTheme.labelSmall ?? const TextStyle())
+                      .copyWith(color: Colors.white54, height: 1.3),
+                ),
+                const SizedBox(height: 1),
+              ],
+              // 文件名：走「完整换行」路径（marquee: false → softWrap + maxLines 不限），
+              // 字号较原 titleSmall（14sp）加大，长文件名多行时由外层 Column 自适应高度。
+              PlayerTranslatedText(
+                key: const Key('lyrics-track-title'),
+                text: track?.trackTitle ?? '歌词',
+                scene: TranslationScene.fileName,
+                textAlign: TextAlign.left,
+                marquee: false,
+                style: (theme.textTheme.titleSmall ?? const TextStyle())
+                    .copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: compact ? 16 : 17,
+                      height: 1.35,
+                    ),
+              ),
+            ],
           ),
         ),
       ],

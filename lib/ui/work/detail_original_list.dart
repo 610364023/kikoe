@@ -24,8 +24,12 @@ import '../translation/translated_text.dart';
 /// - 每个目录渲染顺序：普通文件（含图片）→ 子目录；
 /// - 文件夹行用「文件夹/打开文件夹」Material 图标提示展开状态（不用 chevron），
 ///   副行子项概览把「子文件夹」空心图标放在最后，可播放该目录直接音频；
-/// - 相邻两行之间的分隔线按更深一层的缩进起始（不再只看上方行）；
-/// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行。
+/// - 文件夹行复用文件行的行高/上下内边距/主行字号与配色，只把标题字重调轻，
+///   行首文件夹图标在整行（含副行）中垂直居中；
+/// - 相邻两行之间的分隔线缩进取「较浅一层」（= 相邻两行应有线长中更长的一条），
+///   保证某行上下的分隔线都能覆盖该行、较深行也不会被横穿；
+/// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行；合并显示的
+///   字幕扩展名不带前导点（如 `vtt`）。
 class OriginalFileList extends StatefulWidget {
   const OriginalFileList({
     super.key,
@@ -110,12 +114,12 @@ class _OriginalFileListState extends State<OriginalFileList> {
       itemCount: rows.length,
       itemBuilder: (context, index) {
         final row = rows[index];
-        // 分隔线缩进取「相邻两行中更深的一层」：避免较深行下方的分隔线
-        // 横穿缩进区；最后一行按自身层级收尾。
+        // 分隔线缩进取「相邻两行中较浅的一层」：缩进越深线越短，所以两行中
+        // 较浅者的线更长、可同时覆盖本行与下一行；最后一行按自身层级收尾。
         final nextDepth = index + 1 < rows.length
             ? rows[index + 1].depth
             : row.depth;
-        final dividerDepth = nextDepth > row.depth ? nextDepth : row.depth;
+        final dividerDepth = nextDepth < row.depth ? nextDepth : row.depth;
         return switch (row) {
           _FolderTreeRow row => _FolderRow(
             rowKey: row.key,
@@ -244,7 +248,8 @@ class _OriginalFileListState extends State<OriginalFileList> {
       });
       if (bestKey != null) {
         final ext = node.extension;
-        audioSuffixes[bestKey!] = ext.isEmpty ? '.vtt' : '.$ext';
+        // 合并显示的后缀不带前导点（如 `vtt`）。
+        audioSuffixes[bestKey!] = ext.isEmpty ? 'vtt' : ext;
         consumedKeys.add(node.key);
       }
     }
@@ -360,7 +365,7 @@ class _FileTreeRow extends _TreeRow {
 
   final TrackNode node;
 
-  /// 合并进该音频行的字幕后缀（如 `.vtt`）；null 表示无合并字幕。
+  /// 合并进该音频行的字幕后缀（如 `vtt`，不带前导点）；null 表示无合并字幕。
   final String? subtitleExt;
 }
 
@@ -382,6 +387,26 @@ double _contentIndent(int depth) {
   return _baseIndent + visual * _indentStep;
 }
 
+/// 行内容上下内边距：文件行与文件夹行共用，保证两种行的行间距一致。
+const double _rowVerticalPadding = 6;
+
+/// 行内容缩进 + 右侧留白：文件行/文件夹行共用同一套边距。
+EdgeInsets _rowPadding(int depth) => EdgeInsets.fromLTRB(
+  _contentIndent(depth),
+  _rowVerticalPadding,
+  12,
+  _rowVerticalPadding,
+);
+
+/// 主行（文件名/文件夹名）基础文字样式：两种行共用字号/行高/颜色，
+/// 字重由各自的语义决定（文件标题 w500，文件夹标题更轻的 w400）。
+TextStyle _mainTitleStyle(ThemeData theme) =>
+    (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+      fontSize: 14,
+      color: theme.colorScheme.onSurface,
+      height: 1.3,
+    );
+
 /// 行外壳：行内容 + 与缩进对齐的细分隔线。
 class _TreeRowShell extends StatelessWidget {
   const _TreeRowShell({
@@ -390,7 +415,7 @@ class _TreeRowShell extends StatelessWidget {
     this.dividerKey,
   });
 
-  /// 分隔线缩进使用的层级（取相邻两行中更深者）。
+  /// 分隔线缩进使用的层级（取相邻两行中较浅者 = 线长更长的一条）。
   final int dividerDepth;
   final Widget child;
   final Key? dividerKey;
@@ -471,13 +496,9 @@ class _FolderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 主行（名称）：比副行更大/更重/更深，标题换行不截断。
-    final style = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
-      fontSize: 14,
-      fontWeight: FontWeight.w600,
-      color: theme.colorScheme.onSurface,
-      height: 1.3,
-    );
+    // 复用文件行的主行样式（14sp / 1.3 行高 / onSurface），只把字重调轻：
+    // 文件标题 w500，文件夹标题 w400，仍靠字号与颜色和副行区分层级。
+    final style = _mainTitleStyle(theme).copyWith(fontWeight: FontWeight.w400);
     return _TreeRowShell(
       dividerDepth: dividerDepth,
       dividerKey: ValueKey<String>('detail-row-divider-$rowKey'),
@@ -485,21 +506,20 @@ class _FolderRow extends StatelessWidget {
         key: ValueKey<String>('detail-folder-row-$rowKey'),
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(_contentIndent(depth), 6, 12, 6),
+          // 与文件行共用上下 6dp 内边距 + 左侧缩进（行间距一致）。
+          padding: _rowPadding(depth),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            // 行首文件夹图标在整行（主行 + 副行）中垂直居中。
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // 层级只由缩进表达；用文件夹图标本身提示展开/收起，不使用箭头。
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: Icon(
-                  key: ValueKey<String>('detail-folder-icon-$rowKey'),
-                  expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-                  size: 20,
-                  color: expanded
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
+              Icon(
+                key: ValueKey<String>('detail-folder-icon-$rowKey'),
+                expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
+                size: 20,
+                color: expanded
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(width: 4),
               Expanded(
@@ -711,11 +731,9 @@ class _FileRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     // 主行（文件名）：更大/更重/更深；与副行形成明显层级差。
-    final style = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
-      fontSize: 14,
+    // 字号/行高/颜色与文件夹行共用 [_mainTitleStyle]，仅字重更重。
+    final style = _mainTitleStyle(theme).copyWith(
       fontWeight: selectionMode && selected ? FontWeight.w600 : FontWeight.w500,
-      color: theme.colorScheme.onSurface,
-      height: 1.3,
     );
     return _TreeRowShell(
       dividerDepth: dividerDepth,
@@ -729,7 +747,8 @@ class _FileRow extends StatelessWidget {
           onTap: () => _handleTap(context),
           onLongPress: _selectable ? () => onToggleSelection(node.key) : null,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(_contentIndent(depth), 6, 12, 6),
+            // 上下 6dp + 左侧缩进：与文件夹行共用 [_rowPadding]。
+            padding: _rowPadding(depth),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -853,8 +872,9 @@ class _ImagePreview extends StatelessWidget {
 /// 下载状态。
 ///
 /// 小图标只出现在副行（约 12px、onSurfaceVariant），文件名前不再放大类型图标；
-/// 音频行顺序为「时长 → 大小 → 合并字幕 `.vtt`」，其它类型保持「大小」在前；
-/// 合并字幕时 `.vtt` 前额外显示字幕小图标。图片/文本/音频均由副行图标区分类型。
+/// 音频行顺序为「时长 · 大小 · 字幕图标 vtt」，其它类型保持「大小」在前；
+/// 信息项之间统一用中点 `·` 分隔（合并字幕前也补中点）；合并显示的字幕扩展名
+/// 不带前导点（`vtt` 而不是 `.vtt`）。图片/文本/音频均由副行图标区分类型。
 class _FileMetaLine extends StatelessWidget {
   const _FileMetaLine({
     super.key,
@@ -908,6 +928,10 @@ class _FileMetaLine extends StatelessWidget {
               ),
               Text(parts.join(' · '), softWrap: true, style: metaStyle),
               if (ext != null && ext.isNotEmpty) ...[
+                // 副信息项之间统一用中点分隔：字幕项前也补上 `·`。
+                ExcludeSemantics(
+                  child: Text('·', softWrap: false, style: metaStyle),
+                ),
                 Icon(
                   Icons.subtitles_rounded,
                   key: ValueKey<String>(
@@ -916,7 +940,7 @@ class _FileMetaLine extends StatelessWidget {
                   size: 12,
                   color: color,
                 ),
-                Text(ext, softWrap: true, style: metaStyle),
+                Text(ext, softWrap: false, style: metaStyle),
               ],
             ],
           ),

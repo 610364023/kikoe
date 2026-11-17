@@ -130,7 +130,7 @@ class _CollectionPageState extends State<CollectionPage>
     );
   }
 
-  /// 底部浮动常驻的胶囊切换：毛玻璃 + 半透明 + 圆角 + 阴影。
+  /// 底部浮动常驻的胶囊切换：毛玻璃 + 半透明 + 圆角（无阴影）。
   ///
   /// 放在 [Stack] 中而不是 AppBar bottom / 列表底部，因此不随 Tab 内容滚动；
   /// 左右留 16dp 边距、距底 12dp，水平居中，三个 Tab 的 key 与文案保持不变。
@@ -141,35 +141,23 @@ class _CollectionPageState extends State<CollectionPage>
       right: 16,
       bottom: _kFloatingTabsMargin,
       child: Center(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.radiusPill,
-            boxShadow: [
-              BoxShadow(
-                color: scheme.shadow.withValues(alpha: 0.18),
-                blurRadius: 20,
-                offset: const Offset(0, 6),
-              ),
+        child: GlassContainer(
+          key: const ValueKey<String>('library-tab-floating'),
+          blurSigma: 20,
+          borderRadius: AppRadius.radiusPill,
+          border: Border.all(color: AppSurfaces.glassBorder(scheme)),
+          padding: const EdgeInsets.all(4),
+          child: PillSegmented<int>(
+            keyPrefix: 'library-tab',
+            // 透明底让玻璃容器的半透明着色/模糊透出来。
+            background: Colors.transparent,
+            segments: const [
+              PillSegment<int>(value: 0, label: '收藏'),
+              PillSegment<int>(value: 1, label: '播放列表'),
+              PillSegment<int>(value: 2, label: '历史'),
             ],
-          ),
-          child: GlassContainer(
-            key: const ValueKey<String>('library-tab-floating'),
-            blurSigma: 20,
-            borderRadius: AppRadius.radiusPill,
-            border: Border.all(color: AppSurfaces.glassBorder(scheme)),
-            padding: const EdgeInsets.all(4),
-            child: PillSegmented<int>(
-              keyPrefix: 'library-tab',
-              // 透明底让玻璃容器的半透明着色/模糊透出来。
-              background: Colors.transparent,
-              segments: const [
-                PillSegment<int>(value: 0, label: '收藏'),
-                PillSegment<int>(value: 1, label: '播放列表'),
-                PillSegment<int>(value: 2, label: '历史'),
-              ],
-              selected: _index,
-              onChanged: (value) => _tabController.animateTo(value),
-            ),
+            selected: _index,
+            onChanged: (value) => _tabController.animateTo(value),
           ),
         ),
       ),

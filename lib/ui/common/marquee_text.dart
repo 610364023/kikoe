@@ -10,6 +10,8 @@ import 'package:flutter/material.dart';
 /// - 文本宽度不超过可用宽度时：普通静态单行文本，不滚动；
 /// - 超出时：停顿 [pauseDuration] 后向左匀速滚动，循环无缝衔接，并在
 ///   左右两侧做淡入淡出过渡（[edgeFadeWidth]），避免文字被生硬切断；
+/// - **停靠（停顿在起点）时只保留右侧渐隐**：左侧透明过渡会把起始字符压暗，
+///   停靠期间隐藏左过渡，滚动时再恢复左右两侧渐隐；
 /// - 文本 / 样式变化时重新测量并从起点开始。
 ///
 /// 说明：刻意不使用 `LayoutBuilder`，以保证可安全放在 `IntrinsicHeight`
@@ -22,7 +24,7 @@ class MarqueeText extends StatefulWidget {
     this.textAlign = TextAlign.left,
     this.velocity = 26,
     this.gap = 56,
-    this.pauseDuration = const Duration(seconds: 2),
+    this.pauseDuration = const Duration(milliseconds: 3000),
     this.edgeFadeWidth = 18,
   });
 
@@ -154,15 +156,18 @@ class _MarqueeTextState extends State<MarqueeText>
           widget.pauseDuration.inMilliseconds /
           controller.duration!.inMilliseconds;
       final distance = _textWidth + widget.gap;
-      final scrolling = ClipRect(
-        child: AnimatedBuilder(
-          animation: controller,
-          builder: (context, _) {
-            final t = controller.value;
-            final progress = t <= pauseFraction
-                ? 0.0
-                : (t - pauseFraction) / (1 - pauseFraction);
-            return Transform.translate(
+      // 渐隐遮罩需要跟随动画状态变化（停靠时隐藏左过渡），因此放在
+      // AnimatedBuilder 内重建；结构仍是 ShaderMask > ClipRect > 滚动内容。
+      content = AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          final t = controller.value;
+          final parked = t <= pauseFraction;
+          final progress = parked
+              ? 0.0
+              : (t - pauseFraction) / (1 - pauseFraction);
+          final scrolling = ClipRect(
+            child: Transform.translate(
               offset: Offset(-distance * progress, 0),
               child: OverflowBox(
                 alignment: Alignment.centerLeft,
@@ -176,11 +181,11 @@ class _MarqueeTextState extends State<MarqueeText>
                   ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+          return _withEdgeFade(scrolling, parked: parked);
+        },
       );
-      content = _withEdgeFade(scrolling);
     }
     return SizedBox(
       width: double.infinity,
@@ -189,40 +194,66 @@ class _MarqueeTextState extends State<MarqueeText>
     );
   }
 
-  /// 左右边缘淡出淡入：滚动文字进出视口时平滑过渡，不再生硬截断。
+  /// 左右边缘淡出淡入的渐变遮罩。
   ///
-  /// 用 [ShaderMask] + 水平 [LinearGradient]（`dstIn`）实现，仅影响滚动状态；
-  /// 静态短文本保持原样，避免边缘发灰。
-  Widget _withEdgeFade(Widget child) {
+  /// - [parked] 为 true（停顿在起点）：**只保留右侧渐隐**，左侧保持不透明，
+  ///   避免文字起始字符被淡出；
+  /// - 滚动中：左右两侧都渐隐。
+  Widget _withEdgeFade(Widget child, {required bool parked}) {
     final fadeWidth = widget.edgeFadeWidth;
     if (fadeWidth <= 0) return child;
     return ShaderMask(
       key: const Key('marquee-edge-fade'),
       blendMode: BlendMode.dstIn,
       shaderCallback: (rect) {
-        final width = rect.width;
-        // 宽度未知 / 过窄时退化为不做边缘渐隐，避免整段文字被裁没。
-        final fadeFraction = width <= 0
-            ? 0.0
-            : (fadeWidth / width).clamp(0.0, 0.4);
-        if (fadeFraction <= 0) {
-          return const LinearGradient(
-            colors: [Colors.white, Colors.white],
-          ).createShader(rect);
-        }
-        return LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: const [
-            Colors.transparent,
-            Colors.white,
-            Colors.white,
-            Colors.transparent,
-          ],
-          stops: [0, fadeFraction, 1 - fadeFraction, 1],
+        final fadeFraction = edgeFadeFraction(
+          width: rect.width,
+          fadeWidth: fadeWidth,
+        );
+        return edgeFadeGradient(
+          fadeFraction: fadeFraction,
+          parked: parked,
         ).createShader(rect);
       },
       child: child,
     );
   }
+}
+
+/// 边缘渐隐宽度占比：宽度未知 / 过窄时退化为 0（不做渐隐）。
+double edgeFadeFraction({required double width, required double fadeWidth}) {
+  if (width <= 0) return 0;
+  return (fadeWidth / width).clamp(0.0, 0.4);
+}
+
+/// 跑马灯边缘渐隐渐变。
+///
+/// [parked]（停靠在起点）时左侧不透明、仅右侧淡出；滚动时为左右两侧淡出。
+LinearGradient edgeFadeGradient({
+  required double fadeFraction,
+  required bool parked,
+}) {
+  if (fadeFraction <= 0) {
+    return const LinearGradient(colors: [Colors.white, Colors.white]);
+  }
+  if (parked) {
+    // 停靠：左侧保持完整，只在右边缘淡出。
+    return LinearGradient(
+      begin: Alignment.centerLeft,
+      end: Alignment.centerRight,
+      colors: const [Colors.white, Colors.white, Colors.transparent],
+      stops: [0, 1 - fadeFraction, 1],
+    );
+  }
+  return LinearGradient(
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: const [
+      Colors.transparent,
+      Colors.white,
+      Colors.white,
+      Colors.transparent,
+    ],
+    stops: [0, fadeFraction, 1 - fadeFraction, 1],
+  );
 }

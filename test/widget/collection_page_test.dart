@@ -1,5 +1,14 @@
 import 'package:flutter/material.dart'
-    show AppBar, EdgeInsets, Scrollable, ScrollableState, TextField, ValueKey;
+    show
+        AppBar,
+        BoxDecoration,
+        BoxShadow,
+        DecoratedBox,
+        EdgeInsets,
+        Scrollable,
+        ScrollableState,
+        TextField,
+        ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
@@ -43,6 +52,16 @@ void main() {
     );
     final floatingFinder = find.byKey(const ValueKey('library-tab-floating'));
     expect(floatingFinder, findsOneWidget);
+    // 底部浮动切换不再有阴影：任何祖先 DecoratedBox 都不应带 BoxShadow。
+    for (final element
+        in find
+            .ancestor(of: floatingFinder, matching: find.byType(DecoratedBox))
+            .evaluate()) {
+      final decoration = (element.widget as DecoratedBox).decoration;
+      if (decoration is BoxDecoration) {
+        expect(decoration.boxShadow ?? const <BoxShadow>[], isEmpty);
+      }
+    }
     final floatingRect = tester.getRect(floatingFinder);
     expect(floatingRect.bottom, greaterThan(844 - 80));
     expect(floatingRect.bottom, lessThanOrEqualTo(844));
