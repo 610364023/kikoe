@@ -1,7 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, TextField;
+    show CircularProgressIndicator, Key, TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/asr/asr_tasks_page.dart';
 import 'package:kikoe/ui/profile/profile_page.dart';
@@ -50,10 +50,12 @@ void main() {
     expect(find.text('匿名浏览 · 登录后可同步收藏与评分'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
 
-    // 云端同步区块。
+    // 云端同步区块：不再提供显式「立即同步」，离线状态通过右上角图标提示。
     expect(find.text('云端'), findsOneWidget);
-    expect(find.text('云端收藏同步'), findsOneWidget);
-    expect(find.text('立即同步'), findsOneWidget);
+    expect(find.text('本地内容'), findsOneWidget);
+    expect(find.text('立即同步'), findsNothing);
+    expect(find.text('云端收藏同步'), findsNothing);
+    expect(find.byKey(const Key('cloud-sync-offline')), findsNothing);
 
     // 统计四项。
     expect(find.text('统计'), findsOneWidget);

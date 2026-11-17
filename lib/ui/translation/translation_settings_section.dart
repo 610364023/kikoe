@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/utils/format_utils.dart';
+import '../../services/translation/translation_client.dart';
 import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/translation/translation_settings.dart';
@@ -10,9 +11,11 @@ import 'translation_scope.dart';
 /// 「翻译」设置区块。
 ///
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器中，因此不套 Card / Scaffold。
-/// 包含：总开关、各场景「启用开关 + 渠道下拉」、目标语言、思考等级、
-/// DeepSeek 服务地址 / 模型 / API Key、Bing 免费通道说明、测试连接、
-/// 缓存统计与清空。
+/// 包含：总开关、各场景「启用开关 + 渠道下拉」、目标语言、思考等级（文本框）、
+/// LLM Endpoint / 模型 / API Key、Bing 免费通道、测试连接、缓存统计与清空。
+///
+/// 文案保持精简：渠道名统一显示「LLM」（内部持久化值仍是 `deepseek`，
+/// 旧配置不受影响），Endpoint / Key / 缓存等细节放在弹窗与状态行里。
 class TranslationSettingsSection extends StatelessWidget {
   const TranslationSettingsSection({super.key});
 
@@ -52,17 +55,18 @@ class TranslationSettingsSection extends StatelessWidget {
         SwitchListTile(
           secondary: const Icon(Icons.translate_rounded),
           title: const Text('启用 AI 翻译'),
-          subtitle: const Text('已是目标语言的文本会自动跳过，失败时显示原文'),
+          subtitle: const Text('已是目标语言的文本自动跳过'),
           value: controller.enabled,
           onChanged: controller.setEnabled,
         ),
-        // 各场景：一行「开关 + 渠道下拉」（默认 DeepSeek，可单独切到 Bing 免费）。
+        // 各场景：一行「开关 + 渠道下拉」（默认 LLM，可单独切到 Bing 免费）。
         for (final scene in TranslationScene.values)
           _SceneProviderTile(scene: scene, controller: controller),
+        const SizedBox(height: 4),
         ListTile(
           leading: const Icon(Icons.language_rounded),
           title: const Text('目标语言'),
-          subtitle: Text('译文输出语言：${controller.targetLanguage.label}'),
+          subtitle: Text(controller.targetLanguage.label),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -74,6 +78,7 @@ class TranslationSettingsSection extends StatelessWidget {
                 ChoiceChip(
                   label: Text(language.label),
                   selected: controller.targetLanguage == language,
+                  visualDensity: VisualDensity.compact,
                   onSelected: (_) => controller.setTargetLanguage(language),
                 ),
             ],
@@ -82,40 +87,30 @@ class TranslationSettingsSection extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.psychology_alt_outlined),
           title: const Text('思考等级'),
-          subtitle: Text(
-            '${controller.thinking.label} · ${controller.thinking.description}'
-            '（仅 DeepSeek 渠道）',
-          ),
+          subtitle: const Text('仅 LLM 渠道，映射 reasoning_effort'),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final thinking in TranslationThinking.values)
-                ChoiceChip(
-                  label: Text(thinking.label),
-                  selected: controller.thinking == thinking,
-                  onSelected: (_) => controller.setThinking(thinking),
-                ),
-            ],
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: _ThinkingField(controller: controller),
         ),
-        // DeepSeek 渠道配置（仅 DeepSeek 场景使用）。
+        const SizedBox(height: 4),
         ListTile(
           leading: const Icon(Icons.link_rounded),
-          title: const Text('DeepSeek 服务地址'),
-          subtitle: Text('${controller.baseUrl}\n仅 DeepSeek 渠道使用'),
+          title: const Text('LLM Endpoint'),
+          subtitle: Text(
+            TranslationClient.chatEndpoint(controller.baseUrl),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
           trailing: TextButton(
-            onPressed: () => _editBaseUrl(context, controller),
+            onPressed: () => _editEndpoint(context, controller),
             child: const Text('编辑'),
           ),
         ),
         ListTile(
           leading: const Icon(Icons.memory_rounded),
-          title: const Text('DeepSeek 模型'),
-          subtitle: const Text('需与 DeepSeek 支持的模型名一致'),
+          title: const Text('模型'),
           trailing: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: modelOptions.contains(controller.model)
@@ -136,11 +131,9 @@ class TranslationSettingsSection extends StatelessWidget {
         ),
         ListTile(
           leading: const Icon(Icons.key_rounded),
-          title: const Text('DeepSeek API Key'),
+          title: const Text('LLM API Key'),
           subtitle: Text(
-            controller.configured
-                ? controller.maskedApiKey
-                : '未设置 · 使用 DeepSeek 的场景需要 Key（Bing 场景不需要）',
+            controller.configured ? controller.maskedApiKey : '未设置（LLM 渠道需要）',
             style: theme.textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
             ),
@@ -155,6 +148,7 @@ class TranslationSettingsSection extends StatelessWidget {
               if (controller.configured)
                 IconButton(
                   tooltip: '清除 API Key',
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _clearApiKey(context, controller),
                   icon: const Icon(Icons.delete_outline_rounded, size: 20),
                 ),
@@ -164,19 +158,12 @@ class TranslationSettingsSection extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.cloud_outlined),
           title: const Text('Bing 免费通道'),
-          subtitle: const Text('微软 Edge 翻译接口，无需 Key；可把任意场景切换为 Bing'),
-          trailing: const Chip(
-            label: Text('免费'),
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-          ),
+          subtitle: const Text('无需 Key，可在上方把任意场景切为 Bing'),
         ),
         ListTile(
           leading: const Icon(Icons.wifi_tethering_rounded),
           title: const Text('测试连接'),
-          subtitle: Text(
-            controller.testMessage ?? '同时探测 DeepSeek（已配置时）与 Bing 免费通道',
-          ),
+          subtitle: Text(controller.testMessage ?? '探测 LLM（已配置时）与 Bing 免费通道'),
           trailing: controller.testing
               ? const SizedBox(
                   width: 20,
@@ -201,20 +188,6 @@ class TranslationSettingsSection extends StatelessWidget {
             child: const Text('清空'),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-          child: Text(
-            '每个场景可单独选择渠道：DeepSeek 质量更好、需要 API Key，'
-            '可调思考等级；Bing 免费、无需 Key、速度快。'
-            '翻译文本会发送到所选渠道（默认 DeepSeek api.deepseek.com）；'
-            'API Key 仅保存在本机安全存储，不会写入日志。'
-            '调试时可用 --dart-define=DEEPSEEK_API_KEY=sk-... 作为默认 Key。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.5,
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -231,12 +204,8 @@ class TranslationSettingsSection extends StatelessWidget {
 
   String _statusSubtitle(TranslationController controller) {
     if (!controller.ready) return '正在读取翻译设置与缓存';
-    if (!controller.enabled) {
-      return '所有位置均显示原文；打开上方开关即可启用';
-    }
-    final deepseek = controller.configured
-        ? 'DeepSeek 已配置'
-        : 'DeepSeek 未配置 Key';
+    if (!controller.enabled) return '所有位置显示原文';
+    final llm = controller.configured ? 'LLM 已配置' : 'LLM 未配置 Key';
     final bingScenes = TranslationScene.values
         .where(
           (scene) =>
@@ -244,7 +213,7 @@ class TranslationSettingsSection extends StatelessWidget {
               controller.providerFor(scene) == TranslationProvider.bing,
         )
         .length;
-    return '$deepseek · Bing 免费通道可用（$bingScenes 个场景使用）';
+    return '$llm · Bing 可用（$bingScenes 个场景）';
   }
 
   // ---------------------------------------------------------------------------
@@ -260,38 +229,28 @@ class TranslationSettingsSection extends StatelessWidget {
     showSnack(context, ok ? '所有渠道连接正常' : '部分渠道连接失败', error: !ok);
   }
 
-  Future<void> _editBaseUrl(
+  Future<void> _editEndpoint(
     BuildContext context,
     TranslationController controller,
   ) async {
-    final value = await _promptText(
-      context,
-      title: 'DeepSeek 服务地址',
-      initial: controller.baseUrl,
-      hint: TranslationSettings.defaultBaseUrl,
-      helper:
-          'OpenAI 兼容 Base URL，例如 https://api.deepseek.com 或 https://host/v1',
+    final value = await showDialog<String>(
+      context: context,
+      builder: (_) => _EndpointDialog(initial: controller.baseUrl),
     );
     if (value == null || !context.mounted) return;
-    if (value.trim().isEmpty) {
-      showSnack(context, '服务地址不能为空', error: true);
-      return;
-    }
     controller.setBaseUrl(value);
-    showSnack(context, '已保存 DeepSeek 服务地址');
+    showSnack(context, '已保存 LLM Endpoint');
   }
 
   Future<void> _editApiKey(
     BuildContext context,
     TranslationController controller,
   ) async {
-    final value = await _promptText(
+    final value = await _promptSecret(
       context,
-      title: 'DeepSeek API Key',
-      initial: '',
+      title: 'LLM API Key',
       hint: 'sk-...',
-      obscure: true,
-      helper: '仅保存在本机系统安全存储；不会上传到 Kikoeru 服务器',
+      helper: '仅保存在本机安全存储，不会上传到服务器',
     );
     if (value == null || !context.mounted) return;
     if (value.trim().isEmpty) {
@@ -311,7 +270,7 @@ class TranslationSettingsSection extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('清除 API Key'),
-        content: const Text('清除后使用 DeepSeek 渠道的场景将回退为原文，需要重新填写才能继续使用。确定继续吗？'),
+        content: const Text('清除后使用 LLM 渠道的场景会回退为原文，需要重新填写才能继续使用。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -339,7 +298,7 @@ class TranslationSettingsSection extends StatelessWidget {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('清空翻译缓存'),
-        content: Text('将删除本机保存的 $count 条译文缓存，之后再次打开会重新请求翻译。确定继续吗？'),
+        content: Text('将删除本机保存的 $count 条译文缓存，之后再次打开会重新请求翻译。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -358,32 +317,24 @@ class TranslationSettingsSection extends StatelessWidget {
     showSnack(context, '翻译缓存已清空');
   }
 
-  Future<String?> _promptText(
+  Future<String?> _promptSecret(
     BuildContext context, {
     required String title,
-    required String initial,
-    String? hint,
+    required String hint,
     String? helper,
-    bool obscure = false,
   }) async {
-    final controller = TextEditingController(text: initial);
+    final controller = TextEditingController();
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              obscureText: obscure,
-              autocorrect: false,
-              enableSuggestions: false,
-              keyboardType: obscure ? TextInputType.text : TextInputType.url,
-              decoration: InputDecoration(hintText: hint, helperText: helper),
-            ),
-          ],
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          obscureText: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          decoration: InputDecoration(hintText: hint, helperText: helper),
         ),
         actions: [
           TextButton(
@@ -416,7 +367,7 @@ class _SceneProviderTile extends StatelessWidget {
     return ListTile(
       leading: Icon(_icon),
       title: Text(scene.label),
-      subtitle: Text('${scene.description} · ${provider.description}'),
+      subtitle: Text(scene.description),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -430,7 +381,7 @@ class _SceneProviderTile extends StatelessWidget {
                   DropdownMenuItem(
                     value: item,
                     child: Text(
-                      item == TranslationProvider.bing ? 'Bing 免费' : item.label,
+                      item == TranslationProvider.bing ? 'Bing' : 'LLM',
                     ),
                   ),
               ],
@@ -458,4 +409,168 @@ class _SceneProviderTile extends StatelessWidget {
     TranslationScene.document => Icons.article_outlined,
     TranslationScene.lyrics => Icons.music_note_rounded,
   };
+}
+
+/// 思考等级自由文本框：失焦 / 回车时保存，非法字符给出内联错误提示。
+class _ThinkingField extends StatefulWidget {
+  const _ThinkingField({required this.controller});
+
+  final TranslationController controller;
+
+  @override
+  State<_ThinkingField> createState() => _ThinkingFieldState();
+}
+
+class _ThinkingFieldState extends State<_ThinkingField> {
+  /// 与服务端 `reasoning_effort` 兼容的简单 token：字母 / 数字 / - _ .
+  static final RegExp _allowed = RegExp(r'^[A-Za-z0-9_.-]{1,40}$');
+
+  late final TextEditingController _text;
+  late final FocusNode _focus;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _text = TextEditingController(text: widget.controller.thinking);
+    _focus = FocusNode()..addListener(_onFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ThinkingField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus) _syncFromController();
+  }
+
+  void _syncFromController() {
+    final current = widget.controller.thinking;
+    if (_text.text != current) _text.text = current;
+  }
+
+  void _onFocusChanged() {
+    if (!_focus.hasFocus) _commit();
+  }
+
+  void _commit() {
+    if (!mounted) return;
+    final raw = _text.text.trim();
+    final value = raw.isEmpty ? TranslationSettings.defaultThinking : raw;
+    if (!_allowed.hasMatch(value)) {
+      setState(() => _error = '仅支持字母、数字与 - _ .，例如 none / low / high');
+      return;
+    }
+    final changed = value != widget.controller.thinking;
+    if (changed) widget.controller.setThinking(value);
+    if (_text.text != value) _text.text = value;
+    if (_error != null) setState(() => _error = null);
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return TextField(
+      key: const Key('translation-thinking-field'),
+      controller: _text,
+      focusNode: _focus,
+      textInputAction: TextInputAction.done,
+      autocorrect: false,
+      enableSuggestions: false,
+      onSubmitted: (_) => _commit(),
+      style: theme.textTheme.bodyMedium,
+      decoration: InputDecoration(
+        isDense: true,
+        helperText: '可填 none / low / medium / high 或服务商自定义值',
+        helperMaxLines: 2,
+        errorText: _error,
+        errorMaxLines: 2,
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 10,
+        ),
+      ),
+    );
+  }
+}
+
+/// Endpoint 编辑弹窗：允许填 Base URL 或完整 `/chat/completions` 地址，
+/// 保存前做协议 / 主机名校验并归一化为 Base URL。
+class _EndpointDialog extends StatefulWidget {
+  const _EndpointDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_EndpointDialog> createState() => _EndpointDialogState();
+}
+
+class _EndpointDialogState extends State<_EndpointDialog> {
+  late final TextEditingController _text = TextEditingController(
+    text: widget.initial,
+  );
+  String? _error;
+
+  void _submit() {
+    final raw = _text.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = '请输入 Endpoint');
+      return;
+    }
+    final hasScheme = RegExp(r'^https?://', caseSensitive: false).hasMatch(raw);
+    if (!hasScheme || RegExp(r'\s').hasMatch(raw)) {
+      setState(() => _error = '请输入 http(s):// 开头的完整地址，不要带空格');
+      return;
+    }
+    final normalized = TranslationSettings.normalizeBaseUrl(raw);
+    final uri = Uri.tryParse(normalized);
+    if (uri == null || uri.host.isEmpty || uri.hasQuery || uri.hasFragment) {
+      setState(() => _error = '请输入 http(s):// 开头的完整地址，不要带查询参数');
+      return;
+    }
+    Navigator.of(context).pop(normalized);
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('LLM Endpoint'),
+      content: TextField(
+        controller: _text,
+        autofocus: true,
+        autocorrect: false,
+        enableSuggestions: false,
+        keyboardType: TextInputType.url,
+        onSubmitted: (_) => _submit(),
+        style: Theme.of(context).textTheme.bodyMedium,
+        decoration: InputDecoration(
+          hintText: TranslationSettings.defaultBaseUrl,
+          helperText:
+              '任意 OpenAI Chat Completions 兼容地址；可带 /v1，'
+              '无需填写 /chat/completions（默认 DeepSeek，自动拼接）',
+          helperMaxLines: 3,
+          errorText: _error,
+          errorMaxLines: 2,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
 }

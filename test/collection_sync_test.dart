@@ -14,7 +14,7 @@ import 'helpers/test_env.dart';
 RemoteReview _remote(
   Work work, {
   int? rating,
-  String? progress,
+  String? progress = 'marked',
   DateTime? updatedAt,
 }) =>
     RemoteReview(
@@ -62,17 +62,19 @@ void main() {
   }
 
   group('云端收藏同步状态', () {
-    test('登录后可同步，未登录不可同步且给出提示', () async {
+    test('登录后可同步，未登录不发起云端请求且不报错', () async {
       final logged = await makeCollection();
       expect(logged.canSyncFavorites, isTrue);
       expect(logged.isSyncingFavorites, isFalse);
       expect(logged.lastFavoritesSyncedAt, isNull);
       expect(logged.favoritesSyncError, isNull);
+      expect(logged.favoritesSyncUnavailable, isFalse);
 
       final anon = await makeCollection(loggedIn: false);
       expect(anon.canSyncFavorites, isFalse);
       await anon.syncFavorites();
-      expect(anon.favoritesSyncError, '登录后可同步云端收藏');
+      expect(anon.favoritesSyncError, isNull);
+      expect(anon.favoritesSyncUnavailable, isFalse);
       expect(api.fetchMyReviewsCalls, 0);
       expect(anon.isSyncingFavorites, isFalse);
     });
@@ -82,7 +84,7 @@ void main() {
       final work = TestData.work(0);
       final updated = DateTime(2026, 10, 29, 8, 30);
       api.myReviews = [
-        _remote(work, rating: 5, progress: 'listened', updatedAt: updated),
+        _remote(work, rating: 5, updatedAt: updated),
       ];
 
       await collection.syncFavorites();
@@ -91,7 +93,7 @@ void main() {
       final entry = collection.favorites.single;
       expect(entry.work.id, work.id);
       expect(entry.cloudRating, 5);
-      expect(entry.cloudProgress, 'listened');
+      expect(entry.cloudProgress, 'marked');
       expect(entry.cloudUpdatedAt, updated);
       expect(entry.cloudSynced, isTrue);
       expect(collection.lastFavoritesSyncedAt, isNotNull);
@@ -107,15 +109,36 @@ void main() {
       api.putReviewCalls.clear();
 
       api.myReviews = [
-        _remote(work, rating: 4, progress: 'listening'),
+        _remote(work, rating: 4),
       ];
       await collection.syncFavorites();
 
       expect(collection.favorites.length, 1);
       final entry = collection.favorites.single;
       expect(entry.cloudRating, 4);
-      expect(entry.cloudProgress, 'listening');
+      expect(entry.cloudProgress, 'marked');
       expect(entry.cloudSynced, isTrue);
+    });
+
+    test('只同步 marked 收藏：收听进度条目不会被当作收藏导入', () async {
+      final collection = await makeCollection();
+      final marked = TestData.work(0);
+      final listening = TestData.work(1);
+      final listened = TestData.work(2);
+      api.myReviews = [
+        _remote(marked),
+        _remote(listening, progress: 'listening'),
+        _remote(listened, progress: 'listened'),
+      ];
+
+      await collection.syncFavorites();
+
+      expect(collection.favorites.map((e) => e.work.id), [marked.id]);
+      expect(
+        api.fetchMyReviewsFilters.every((filter) => filter == 'marked'),
+        isTrue,
+        reason: '分页请求都应带 filter=marked',
+      );
     });
 
     test('本地 → 云端：推送未同步收藏（progress=marked）', () async {
@@ -182,7 +205,7 @@ void main() {
       expect(collection.isSyncingFavorites, isFalse);
     });
 
-    test('接口失败时记录友好错误且不抛出', () async {
+    test('接口失败时记录友好错误并标记同步不可用', () async {
       final collection = await makeCollection();
       api.failWith = ApiException('网络异常', type: ApiErrorType.network);
 
@@ -190,7 +213,37 @@ void main() {
 
       expect(collection.favoritesSyncError, isNotNull);
       expect(collection.favoritesSyncError, contains('网络'));
+      expect(collection.favoritesSyncUnavailable, isTrue);
       expect(collection.isSyncingFavorites, isFalse);
+
+      api.failWith = null;
+      await collection.syncFavorites();
+      expect(collection.favoritesSyncError, isNull);
+      expect(collection.favoritesSyncUnavailable, isFalse);
+    });
+
+    test('自动同步：失败后重试，成功后 5 分钟内不重复请求', () async {
+      final collection = await makeCollection();
+      api.myReviews = [_remote(TestData.work(0))];
+      api.failWith = ApiException('网络异常', type: ApiErrorType.network);
+
+      await collection.autoSyncFavorites();
+      expect(collection.favoritesSyncError, isNotNull);
+
+      api.failWith = null;
+      await collection.autoSyncFavorites();
+      expect(collection.favoritesSyncError, isNull);
+      final callsAfterSuccess = api.fetchMyReviewsCalls;
+
+      await collection.autoSyncFavorites();
+      expect(
+        api.fetchMyReviewsCalls,
+        callsAfterSuccess,
+        reason: '冷却期内自动同步应跳过',
+      );
+
+      await collection.autoSyncFavorites(force: true);
+      expect(api.fetchMyReviewsCalls, callsAfterSuccess + 1);
     });
 
     test('单条推送失败不阻塞整体同步，下次重试成功', () async {

@@ -5,10 +5,11 @@ import 'package:flutter/material.dart';
 /// 单行自动横向滚动文本（跑马灯）。
 ///
 /// 适用场景：**纵向空间无法拓展**、标题又绝不能截断/换行的地方
-/// （如迷你播放器的灰字作品名、播放页顶部作品标题）。
+/// （如迷你播放器的曲目名/灰字作品名、播放页顶部作品标题）。
 ///
 /// - 文本宽度不超过可用宽度时：普通静态单行文本，不滚动；
-/// - 超出时：停顿 [pauseDuration] 后向左匀速滚动，循环无缝衔接；
+/// - 超出时：停顿 [pauseDuration] 后向左匀速滚动，循环无缝衔接，并在
+///   左右两侧做淡入淡出过渡（[edgeFadeWidth]），避免文字被生硬切断；
 /// - 文本 / 样式变化时重新测量并从起点开始。
 ///
 /// 说明：刻意不使用 `LayoutBuilder`，以保证可安全放在 `IntrinsicHeight`
@@ -22,6 +23,7 @@ class MarqueeText extends StatefulWidget {
     this.velocity = 26,
     this.gap = 56,
     this.pauseDuration = const Duration(seconds: 2),
+    this.edgeFadeWidth = 18,
   });
 
   final String text;
@@ -36,6 +38,9 @@ class MarqueeText extends StatefulWidget {
 
   /// 每轮滚动开始前的停顿时间。
   final Duration pauseDuration;
+
+  /// 左右边缘淡出/淡入过渡的宽度（逻辑像素）；0 表示不做边缘渐隐。
+  final double edgeFadeWidth;
 
   @override
   State<MarqueeText> createState() => _MarqueeTextState();
@@ -145,10 +150,11 @@ class _MarqueeTextState extends State<MarqueeText>
     if (!_needsScroll || controller == null) {
       content = Align(alignment: alignment, child: textWidget);
     } else {
-      final pauseFraction = widget.pauseDuration.inMilliseconds /
+      final pauseFraction =
+          widget.pauseDuration.inMilliseconds /
           controller.duration!.inMilliseconds;
       final distance = _textWidth + widget.gap;
-      content = ClipRect(
+      final scrolling = ClipRect(
         child: AnimatedBuilder(
           animation: controller,
           builder: (context, _) {
@@ -174,11 +180,49 @@ class _MarqueeTextState extends State<MarqueeText>
           },
         ),
       );
+      content = _withEdgeFade(scrolling);
     }
     return SizedBox(
       width: double.infinity,
       height: _textHeight,
       child: content,
+    );
+  }
+
+  /// 左右边缘淡出淡入：滚动文字进出视口时平滑过渡，不再生硬截断。
+  ///
+  /// 用 [ShaderMask] + 水平 [LinearGradient]（`dstIn`）实现，仅影响滚动状态；
+  /// 静态短文本保持原样，避免边缘发灰。
+  Widget _withEdgeFade(Widget child) {
+    final fadeWidth = widget.edgeFadeWidth;
+    if (fadeWidth <= 0) return child;
+    return ShaderMask(
+      key: const Key('marquee-edge-fade'),
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) {
+        final width = rect.width;
+        // 宽度未知 / 过窄时退化为不做边缘渐隐，避免整段文字被裁没。
+        final fadeFraction = width <= 0
+            ? 0.0
+            : (fadeWidth / width).clamp(0.0, 0.4);
+        if (fadeFraction <= 0) {
+          return const LinearGradient(
+            colors: [Colors.white, Colors.white],
+          ).createShader(rect);
+        }
+        return LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: const [
+            Colors.transparent,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
+          ],
+          stops: [0, fadeFraction, 1 - fadeFraction, 1],
+        ).createShader(rect);
+      },
+      child: child,
     );
   }
 }

@@ -12,7 +12,7 @@ import '../common/states.dart';
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器，因此不套 Card / Scaffold。
 ///
 /// 两种服务提供方：
-/// - 阿里云百炼（默认）：非实时文件转写，支持模型选择、识别语言、内置敏感词表开关；
+/// - 阿里云百炼（默认）：非实时文件转写，支持模型选择与识别语言；
 /// - OpenAI 兼容：保留旧配置（分段时长 / 并发转写数），标注为旧配置。
 class AsrSettingsSection extends StatelessWidget {
   const AsrSettingsSection({super.key});
@@ -163,7 +163,7 @@ class AsrSettingsSection extends StatelessWidget {
       ListTile(
         leading: const Icon(Icons.translate_rounded),
         title: const Text('识别语言'),
-        subtitle: const Text('ASMR 场景建议选择日语；自动检测可能降低识别准确率'),
+        subtitle: const Text('ASMR 场景建议日语，自动检测可能降低准确率'),
       ),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -175,41 +175,27 @@ class AsrSettingsSection extends StatelessWidget {
               ChoiceChip(
                 label: Text(option.label),
                 selected: asr.languageHint == option.code,
+                visualDensity: VisualDensity.compact,
                 onSelected: (_) => asr.setLanguageHint(option.code),
               ),
           ],
         ),
       ),
       SwitchListTile(
-        secondary: const Icon(Icons.filter_alt_off_outlined),
-        title: const Text('使用百炼内置敏感词表'),
-        subtitle: const Text(
-          '实测可关闭；官方词表仅中英文，日语不受影响；'
-          '关闭后保留原词（默认关闭）',
-        ),
-        value: asr.useSystemSensitiveWordFilter,
-        onChanged: (value) => asr.setUseSystemSensitiveWordFilter(value),
-      ),
-      SwitchListTile(
         secondary: const Icon(Icons.save_outlined),
         title: const Text('自动保存生成结果'),
-        subtitle: const Text('生成完成后写入本地歌词缓存（LRC + SRT），可在播放器中显示'),
+        subtitle: const Text('写入本地歌词缓存（LRC + SRT）'),
         value: asr.autoSave,
         onChanged: asr.setAutoSave,
       ),
 
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
         child: Text(
-          '阿里云百炼非实时文件转写：音频先上传到临时存储，再提交异步任务识别，'
-          '支持最长 12 小时 / 2GB 的音频，输出句级时间戳并自动生成 LRC + SRT。'
-          '任务在应用后台会继续；若系统结束进程，回到应用会自动恢复已提交的识别任务。'
-          '生成进度与历史可在「档案 → ASR 任务」查看。'
-          '生成后可对单份歌词手动翻译（播放页 选择字幕 或 ASR 完成弹窗）。'
-          'API Key 仅保存在本机安全存储中，不会上传到其他地方。',
+          '音频先上传到阿里云临时存储再异步识别，最长 12 小时 / 2GB；'
+          '生成后可在播放页手动翻译单份歌词，进度见「档案 → ASR 任务」。',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
-            height: 1.5,
           ),
         ),
       ),
@@ -241,7 +227,7 @@ class AsrSettingsSection extends StatelessWidget {
                     Text('选择识别模型', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 2),
                     Text(
-                      '百炼非实时文件转写模型，均支持最长 12 小时 / 2GB 与句级时间戳',
+                      '百炼非实时文件转写模型，均支持 12 小时 / 2GB 与句级时间戳',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -363,7 +349,7 @@ class AsrSettingsSection extends StatelessWidget {
       _SliderSetting(
         icon: Icons.timer_outlined,
         title: '分段时长',
-        subtitle: '旧配置：长音频会按该时长切分后并发转写',
+        subtitle: '长音频按该时长切分后并发转写',
         valueLabel: '${asr.chunkSeconds} 秒',
         value: asr.chunkSeconds.toDouble(),
         min: 60,
@@ -375,7 +361,7 @@ class AsrSettingsSection extends StatelessWidget {
       _SliderSetting(
         icon: Icons.speed_rounded,
         title: '并发转写数',
-        subtitle: '旧配置：同时上传的分段数量，过高可能触发服务端限流',
+        subtitle: '同时上传的分段数，过高可能限流',
         valueLabel: '${asr.concurrency} 个',
         value: asr.concurrency.toDouble(),
         min: 1,
@@ -386,22 +372,18 @@ class AsrSettingsSection extends StatelessWidget {
       SwitchListTile(
         secondary: const Icon(Icons.save_outlined),
         title: const Text('自动保存生成结果'),
-        subtitle: const Text('生成完成后写入本地歌词缓存，可在播放器中显示'),
+        subtitle: const Text('写入本地歌词缓存'),
         value: asr.autoSave,
         onChanged: asr.setAutoSave,
       ),
 
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
         child: Text(
-          '旧配置：需要自备 OpenAI 兼容的语音识别服务（如 OpenAI Whisper API、'
-          'faster-whisper-server、各类兼容网关）。音频会分段发送到所配置的服务进行识别。'
-          '新流程建议改用阿里云百炼非实时文件转写（支持超长音频、句级时间戳与任务进度）。'
-          '生成后可对单份歌词手动翻译（播放页 选择字幕 或 ASR 完成弹窗）。'
-          'API Key 仅保存在本机安全存储中，不会上传到其他地方。',
+          '旧配置：需自备 OpenAI 兼容语音识别服务（Whisper API、'
+          'faster-whisper-server 等）；建议改用上面的百炼流程。',
           style: theme.textTheme.bodySmall?.copyWith(
             color: scheme.onSurfaceVariant,
-            height: 1.5,
           ),
         ),
       ),

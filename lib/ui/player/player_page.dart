@@ -679,11 +679,10 @@ class _PlayerPageState extends State<PlayerPage>
   // 顶栏
   // ---------------------------------------------------------------------------
 
+  /// 封面模式顶栏：仅保留操作按钮（返回 / 更多），不再显示标题。
+  ///
+  /// 标题信息由封面区下方的标题行与歌词页顶部的两行标题承担。
   Widget _buildTopBar(BuildContext context, PlaybackController controller) {
-    final theme = Theme.of(context);
-    final title = cleanPlayerWorkTitle(
-      controller.currentWork?.title ?? controller.current?.workTitle ?? '',
-    );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 46),
       child: Row(
@@ -698,15 +697,7 @@ class _PlayerPageState extends State<PlayerPage>
               size: 30,
             ),
           ),
-          Expanded(
-            child: _PlayerTopTitle(
-              workTitle: title,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
+          const Spacer(),
           IconButton(
             key: const Key('player-more'),
             tooltip: '更多',
@@ -718,16 +709,14 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  /// 歌词模式顶栏：退出播放页 / 缩略封面 + 标题 / 更多。
+  /// 歌词模式顶栏：仅保留操作按钮（退出播放页 / 更多）。
+  ///
+  /// 歌词页顶部的封面缩略图与两行标题已下移到歌词内容层，随歌词页一起
+  /// 参与左右切换/跟手滑动（见 [_buildLyricsMiddle]）。
   Widget _buildLyricsTopBar(
     BuildContext context,
     PlaybackController controller,
   ) {
-    final theme = Theme.of(context);
-    final track = controller.current;
-    final workTitle = cleanPlayerWorkTitle(
-      controller.currentWork?.title ?? track?.workTitle ?? '',
-    );
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 46),
       child: Row(
@@ -743,39 +732,7 @@ class _PlayerPageState extends State<PlayerPage>
               size: 30,
             ),
           ),
-          const SizedBox(width: 2),
-          PlayerCoverThumb(
-            url: track == null ? null : trackCoverUrl(context, track),
-            size: 34,
-            borderRadius: 6,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                PlayerTranslatedText(
-                  text: track?.trackTitle ?? '歌词',
-                  scene: TranslationScene.fileName,
-                  textAlign: TextAlign.left,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (workTitle.isNotEmpty)
-                  PlayerTranslatedText(
-                    text: workTitle,
-                    scene: TranslationScene.title,
-                    textAlign: TextAlign.left,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: Colors.white54,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          const Spacer(),
           IconButton(
             key: const Key('player-more'),
             tooltip: '更多',
@@ -872,7 +829,7 @@ class _PlayerPageState extends State<PlayerPage>
     ];
   }
 
-  /// 沉浸式更多菜单：高斯模糊遮罩 + 暗色圆角面板（替代原生 PopupMenu）。
+  /// 沉浸式更多菜单：暗色圆角面板 + 普通遮罩（不做全屏模糊）。
   Future<void> _showMoreMenu(
     BuildContext context,
     PlaybackController controller,
@@ -882,73 +839,56 @@ class _PlayerPageState extends State<PlayerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '更多',
-      barrierColor: Colors.black.withValues(alpha: 0.22),
+      barrierColor: Colors.black.withValues(alpha: 0.32),
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (dialogContext, _, __) {
-        return Stack(
-          children: [
-            Positioned.fill(
-              child: IgnorePointer(
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                  child: const ColoredBox(color: Color(0x22000000)),
-                ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.topRight,
-              child: SafeArea(
+        return Align(
+          alignment: Alignment.topRight,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 50, right: 12),
+              child: Material(
+                key: const Key('player-more-menu'),
+                color: Colors.black.withValues(alpha: 0.86),
+                elevation: 0,
+                borderRadius: BorderRadius.circular(18),
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 50, right: 12),
-                  child: Material(
-                    color: Colors.black.withValues(alpha: 0.86),
-                    elevation: 0,
-                    borderRadius: BorderRadius.circular(18),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final item in _moreMenuItems(controller))
-                            InkWell(
-                              key: Key('player-more-${item.$3.name}'),
-                              onTap: () =>
-                                  Navigator.of(dialogContext).pop(item.$3),
-                              borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                  vertical: 11,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      item.$1,
-                                      size: 19,
-                                      color: Colors.white70,
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Text(
-                                      item.$2,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                            color: Colors.white,
-                                            fontSize: 14,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final item in _moreMenuItems(controller))
+                        InkWell(
+                          key: Key('player-more-${item.$3.name}'),
+                          onTap: () => Navigator.of(dialogContext).pop(item.$3),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
                             ),
-                        ],
-                      ),
-                    ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(item.$1, size: 19, color: Colors.white70),
+                                const SizedBox(width: 10),
+                                Text(
+                                  item.$2,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: Colors.white,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
             ),
-          ],
+          ),
         );
       },
       transitionBuilder: (context, animation, _, child) {
@@ -994,7 +934,11 @@ class _PlayerPageState extends State<PlayerPage>
 
   /// 封面模式的中间内容区（仅此区域参与歌词切换滑动）。
   ///
-  /// 封面（真实比例，有字幕时略缩小）→ 曲目标题 → 字幕预览。
+  /// 用自定义布局先量出标题行高度，再按真实比例确定封面的高度与宽度：
+  /// 有/无歌词使用同一宽度上限与同一高度计算方式，因此封面宽度一致（取
+  /// 无歌词时较大的那个宽度）。有歌词时封面与标题行之间留出固定间距；
+  /// 无歌词时剩余空间按 1:1:1 分配（封面之上 : 封面与标题行之间 : 标题行
+  /// 之下），标题行上下 padding 相同、整体视觉居中。
   /// 底部控制栏由 [_buildFixedBottomControls] 单独固定渲染。
   Widget _buildCoverMiddle(
     BuildContext context,
@@ -1004,55 +948,60 @@ class _PlayerPageState extends State<PlayerPage>
     final lyric = controller.lyric;
     final hasLyric = lyric != null && lyric.cues.isNotEmpty;
     final track = controller.current;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18),
-      child: Column(
-        children: [
-          Expanded(
-            flex: hasLyric ? 4 : 7,
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: hasLyric ? (compact ? 6 : 12) : 0,
-                vertical: compact ? 0 : 2,
-              ),
+    // 有歌词时：封面与标题行之间 / 标题行与歌词预览之间的间距。
+    final headingTopGap = compact ? 8.0 : 12.0;
+    final headingBottomGap = compact ? 4.0 : 6.0;
+    final coverUrl = track == null ? null : trackCoverUrl(context, track);
+    final heading = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      switchInCurve: Curves.easeOutCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.06),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: KeyedSubtree(
+        key: ValueKey<String>(track?.trackKey ?? 'none'),
+        child: _TrackHeading(controller: controller, compact: compact),
+      ),
+    );
+
+    return PlayerAspectCover(
+      url: coverUrl,
+      builder: (context, ratio) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: CustomMultiChildLayout(
+          delegate: _CoverPageLayout(
+            hasLyric: hasLyric,
+            headingTopGap: headingTopGap,
+            headingBottomGap: headingBottomGap,
+            aspectRatio: ratio,
+          ),
+          children: [
+            LayoutId(
+              id: _CoverPageLayout.coverId,
               child: _buildCoverWindow(context, controller),
             ),
-          ),
-          SizedBox(height: compact ? 4 : 6),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOutCubic,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.06),
-                  end: Offset.zero,
-                ).animate(animation),
-                child: child,
-              ),
-            ),
-            child: KeyedSubtree(
-              key: ValueKey<String>(track?.trackKey ?? 'none'),
-              child: _TrackHeading(controller: controller, compact: compact),
-            ),
-          ),
-          if (hasLyric) ...[
-            SizedBox(height: compact ? 2 : 4),
-            Expanded(
-              flex: 5,
-              child: Container(
-                key: const Key('player-lyrics-preview-area'),
-                alignment: Alignment.center,
-                child: PlayerLyricsPreview(
-                  controller: controller,
-                  onTap: _openLyrics,
+            LayoutId(id: _CoverPageLayout.headingId, child: heading),
+            if (hasLyric)
+              LayoutId(
+                id: _CoverPageLayout.previewId,
+                child: Container(
+                  key: const Key('player-lyrics-preview-area'),
+                  alignment: Alignment.center,
+                  child: PlayerLyricsPreview(
+                    controller: controller,
+                    onTap: _openLyrics,
+                  ),
                 ),
               ),
-            ),
-          ] else
-            SizedBox(height: compact ? 6 : 10),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1120,6 +1069,9 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   /// 歌词模式的中间内容区（仅此区域参与歌词切换滑动）。
+  ///
+  /// 顶部两行标题（作品名 / 文件名）属于歌词页内容，与歌词控件一起作为
+  /// 一个页面参与左右切换/跟手滑动；歌词页不再显示封面缩略图。
   Widget _buildLyricsMiddle(
     BuildContext context,
     PlaybackController controller, {
@@ -1127,7 +1079,14 @@ class _PlayerPageState extends State<PlayerPage>
   }) {
     return Padding(
       padding: EdgeInsets.fromLTRB(18, 0, 18, compact ? 2 : 4),
-      child: FullLyricsView(controller: controller),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _LyricsHeading(controller: controller, compact: compact),
+          SizedBox(height: compact ? 4 : 6),
+          Expanded(child: FullLyricsView(controller: controller)),
+        ],
+      ),
     );
   }
 
@@ -1182,15 +1141,14 @@ class _PlayerPageState extends State<PlayerPage>
                 child: PlayerQueueList(
                   queue: controller.queue,
                   currentIndex: controller.currentIndex,
-                  onPlay: (index) =>
-                      unawaited(controller.playAt(index)),
-                  onRemove: (index) =>
-                      unawaited(controller.removeAt(index)),
-                  onMenu: (index) => unawaited(
-                    _showQueueItemMenu(context, controller, index),
-                  ),
-                  onClear: () =>
-                      unawaited(_confirmClearQueue(context, controller)),
+                  onPlay: (index) => unawaited(controller.playAt(index)),
+                  onRemove: (index) => unawaited(controller.removeAt(index)),
+                  onMenu: (index) =>
+                      unawaited(_showQueueItemMenu(context, controller, index)),
+                  // ReorderableListView 的 newIndex 是「移除前」的插入位；
+                  // PlaybackController.move 内部负责向下移动时减 1。
+                  onReorder: (oldIndex, newIndex) =>
+                      unawaited(controller.move(oldIndex, newIndex)),
                 ),
               ),
               SizedBox(height: compact ? 2 : 6),
@@ -1344,32 +1302,6 @@ class _PlayerPageState extends State<PlayerPage>
     }
   }
 
-  Future<void> _confirmClearQueue(
-    BuildContext context,
-    PlaybackController controller,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.black.withValues(alpha: 0.9),
-        title: const Text('清空播放队列'),
-        content: const Text('将停止播放并移除队列中的全部曲目，确定继续吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('player-queue-clear-confirm'),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) await controller.clearQueue();
-  }
-
   // ---------------------------------------------------------------------------
   // 沉浸式标记列表（替换主体界面，非弹窗）
   // ---------------------------------------------------------------------------
@@ -1519,14 +1451,19 @@ String cleanPlayerWorkTitle(String title) {
   return cleaned.isEmpty ? title.trim() : cleaned;
 }
 
-/// 播放页顶栏标题：播放列表名优先（来自专门播放列表时），否则作品标题。
+/// 歌词页顶部第一行标题：播放列表名优先（来自专门播放列表时），否则作品标题。
 ///
 /// 单行自动横向滚动（纵向空间固定，不换行、不截断）。
 class _PlayerTopTitle extends StatelessWidget {
-  const _PlayerTopTitle({required this.workTitle, this.style});
+  const _PlayerTopTitle({
+    required this.workTitle,
+    this.style,
+    this.textAlign = TextAlign.center,
+  });
 
   final String workTitle;
   final TextStyle? style;
+  final TextAlign textAlign;
 
   @override
   Widget build(BuildContext context) {
@@ -1536,18 +1473,144 @@ class _PlayerTopTitle extends StatelessWidget {
         key: const Key('player-playlist-title'),
         text: source.playlistName!,
         style: style,
-        textAlign: TextAlign.center,
+        textAlign: textAlign,
       );
     }
     return PlayerTranslatedText(
       key: const Key('player-work-title-bar'),
       text: workTitle,
       scene: TranslationScene.title,
-      textAlign: TextAlign.center,
+      textAlign: textAlign,
       marquee: true,
       style: style,
     );
   }
+}
+
+/// 歌词页顶部的两行标题：作品名（播放列表来源时为列表名）在文件名上方。
+///
+/// 与歌词列表同属歌词页内容层，随页面左右切换一起移动。
+class _LyricsHeading extends StatelessWidget {
+  const _LyricsHeading({required this.controller, required this.compact});
+
+  final PlaybackController controller;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final track = controller.current;
+    final workTitle = cleanPlayerWorkTitle(
+      controller.currentWork?.title ?? track?.workTitle ?? '',
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (workTitle.isNotEmpty)
+          _PlayerTopTitle(
+            workTitle: workTitle,
+            textAlign: TextAlign.left,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: Colors.white54,
+              height: 1.3,
+            ),
+          ),
+        const SizedBox(height: 1),
+        PlayerTranslatedText(
+          key: const Key('lyrics-track-title'),
+          text: track?.trackTitle ?? '歌词',
+          scene: TranslationScene.fileName,
+          textAlign: TextAlign.left,
+          marquee: true,
+          style: (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 封面页中间内容的布局：先量标题行，再据此决定封面可用高度。
+///
+/// 有歌词：封面 → 间距 → 标题行 → 间距 → 歌词预览（占满剩余）。
+/// 无歌词：封面之上、封面与标题行之间、标题行之下按 1:1:1 分配剩余空间，
+/// 标题行上下 padding 相同、整体视觉居中。
+class _CoverPageLayout extends MultiChildLayoutDelegate {
+  _CoverPageLayout({
+    required this.hasLyric,
+    required this.headingTopGap,
+    required this.headingBottomGap,
+    required this.aspectRatio,
+  });
+
+  final bool hasLyric;
+  final double headingTopGap;
+  final double headingBottomGap;
+
+  /// 封面真实宽高比（宽 / 高）。
+  final double aspectRatio;
+
+  static const int coverId = 0;
+  static const int headingId = 1;
+  static const int previewId = 2;
+
+  @override
+  void performLayout(Size size) {
+    final width = size.width;
+    // 先量标题行：宽度撑满、高度自适应（长标题可换行）。
+    final headingSize = layoutChild(
+      headingId,
+      BoxConstraints.tightFor(width: width),
+    );
+
+    // 封面：按真实比例由完整宽度算出理想高度；高度不足时整体等比收窄。
+    // 有/无歌词使用同一高度上限（预留同一份标题行间距），因此宽度一致。
+    final gapReserve = headingTopGap + headingBottomGap;
+    final maxCoverHeight = math.max(
+      0.0,
+      size.height - headingSize.height - gapReserve,
+    );
+    final coverHeight = math.min(width / aspectRatio, maxCoverHeight);
+    layoutChild(
+      coverId,
+      BoxConstraints(minWidth: width, maxWidth: width, maxHeight: coverHeight),
+    );
+
+    if (hasLyric) {
+      positionChild(coverId, Offset.zero);
+      final headingTop = coverHeight + headingTopGap;
+      positionChild(headingId, Offset(0, headingTop));
+      final previewTop = headingTop + headingSize.height + headingBottomGap;
+      final previewHeight = math.max(0.0, size.height - previewTop);
+      layoutChild(
+        previewId,
+        BoxConstraints.tightFor(width: width, height: previewHeight),
+      );
+      positionChild(previewId, Offset(0, previewTop));
+      return;
+    }
+
+    // 无歌词：剩余空间按 1:1:1 分配（封面之上 : 封面与标题行之间 : 标题行
+    // 之下），标题行上下 padding 相同、整体视觉居中。
+    final leftover = math.max(
+      0.0,
+      size.height - coverHeight - headingSize.height,
+    );
+    final unit = leftover / 3;
+    positionChild(coverId, Offset(0, unit));
+    positionChild(headingId, Offset(0, unit + coverHeight + unit));
+  }
+
+  @override
+  bool shouldRelayout(covariant _CoverPageLayout oldDelegate) =>
+      oldDelegate.hasLyric != hasLyric ||
+      oldDelegate.headingTopGap != headingTopGap ||
+      oldDelegate.headingBottomGap != headingBottomGap ||
+      oldDelegate.aspectRatio != aspectRatio;
 }
 
 class _TrackHeading extends StatelessWidget {

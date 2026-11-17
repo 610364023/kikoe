@@ -183,7 +183,18 @@ void main() {
       expect(WorkOrder.release.label, '发售日期');
       expect(WorkOrder.dlCount.value, 'dl_count');
       expect(WorkOrder.rate.value, 'rate_average_2dp');
-      expect(WorkOrder.values.length, 6);
+      expect(WorkOrder.values.length, 8);
+      // 随机排序：random / betterRandom 不是列排序，且与升降序无关。
+      expect(WorkOrder.random.value, 'random');
+      expect(WorkOrder.random.label, '随机');
+      expect(WorkOrder.betterRandom.value, 'betterRandom');
+      expect(WorkOrder.betterRandom.label, '更好随机');
+      expect(WorkOrder.random.isRandom, isTrue);
+      expect(WorkOrder.betterRandom.isRandom, isTrue);
+      expect(WorkOrder.release.isRandom, isFalse);
+      expect(WorkOrder.random.supportsDirection, isFalse);
+      expect(WorkOrder.betterRandom.supportsDirection, isFalse);
+      expect(WorkOrder.release.supportsDirection, isTrue);
       expect(SortDirection.desc.value, 'desc');
       expect(SortDirection.asc.label, '升序');
       expect(CoverSize.thumbnail.queryValue, '240x240');

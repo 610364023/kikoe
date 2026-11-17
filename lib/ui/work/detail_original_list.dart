@@ -1,32 +1,27 @@
-import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
-
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../app_services.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
 import '../../data/models/track.dart';
-import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/work/work_file_plan.dart';
 import '../../state/downloads_state.dart';
 import '../translation/translated_text.dart';
 
-/// 原始模式文件列表：完整文件树、统一行样式。
+/// 原始模式文件列表：完整文件树、统一文件行样式。
 ///
+/// - 层级只用左侧缩进表达：不再绘制树形引导线/连接线；
+/// - 文件行（音频/字幕/文本/图片）文件名前不显示大的类型图标，图片与普通文件同样式；
+/// - 文件行副行（大小/时长/字幕后缀）保留小类型图标：音频音符、字幕图标等；
 /// - 文件名/文件夹名默认显示译文（[TranslationScene.fileName]），可切原文；
 /// - 默认只展开「偏好版本目录」（[WorkFilePlan.preferredPath]）路径上的文件夹；
-/// - 树形引导线由 [_TreeGuidePainter] 自绘（竖线 + 圆角肘形），每层 18px；
-/// - 每个目录渲染顺序：普通文件 → 图片卡片组 → 子目录；
-/// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行；
-/// - 文件夹行显示子项概览（按类型统计）与「播放该目录音频」按钮（有直接音频时）。
+/// - 每个目录渲染顺序：普通文件（含图片）→ 子目录；
+/// - 文件夹行保留展开/收起 chevron 与子项概览，可播放该目录直接音频；
+/// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行。
 class OriginalFileList extends StatefulWidget {
   const OriginalFileList({
     super.key,
-    required this.work,
     required this.plan,
     required this.showOriginalNames,
     required this.selectionMode,
@@ -38,7 +33,6 @@ class OriginalFileList extends StatefulWidget {
     required this.onOpenImage,
   });
 
-  final Work work;
   final WorkFilePlan plan;
   final bool showOriginalNames;
   final bool selectionMode;
@@ -49,6 +43,8 @@ class OriginalFileList extends StatefulWidget {
   /// 播放某个目录的「直接音频子项」（按显示顺序）。
   final ValueChanged<List<PlayableTrack>> onPlayFolder;
   final ValueChanged<TrackNode> onOpenDocument;
+
+  /// 点击图片行（与普通文件行同样式，仅行为上仍打开图集）。
   final ValueChanged<TrackNode> onOpenImage;
 
   @override
@@ -98,13 +94,7 @@ class _OriginalFileListState extends State<OriginalFileList> {
   Widget build(BuildContext context) {
     _ensureInitialized();
     final rows = <_TreeRow>[];
-    _flatten(
-      widget.plan.nodes,
-      depth: 0,
-      path: const <String>[],
-      ancestorContinues: const <bool>[],
-      rows: rows,
-    );
+    _flatten(widget.plan.nodes, depth: 0, path: const <String>[], rows: rows);
     return SliverList.builder(
       itemCount: rows.length,
       itemBuilder: (context, index) => switch (rows[index]) {
@@ -112,8 +102,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
           rowKey: row.key,
           node: row.node,
           depth: row.depth,
-          ancestorContinues: row.ancestorContinues,
-          hasNextSibling: row.hasNextSibling,
           expanded: _expanded.contains(row.key),
           showOriginalNames: widget.showOriginalNames,
           directAudioTracks: row.directAudioTracks,
@@ -124,8 +112,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
           node: row.node,
           track: widget.plan.tracksByKey[row.node.key],
           depth: row.depth,
-          ancestorContinues: row.ancestorContinues,
-          hasNextSibling: row.hasNextSibling,
           showOriginalNames: widget.showOriginalNames,
           selectionMode: widget.selectionMode,
           selected: widget.selectedKeys.contains(row.node.key),
@@ -133,13 +119,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
           onToggleSelection: widget.onToggleSelection,
           onPlayTrack: widget.onPlayTrack,
           onOpenDocument: widget.onOpenDocument,
-        ),
-        _ImageGroupTreeRow row => _ImageGrid(
-          work: widget.work,
-          nodes: row.nodes,
-          depth: row.depth,
-          ancestorContinues: row.ancestorContinues,
-          hasNextSibling: row.hasNextSibling,
           onOpenImage: widget.onOpenImage,
         ),
       },
@@ -154,44 +133,23 @@ class _OriginalFileListState extends State<OriginalFileList> {
     List<TrackNode> nodes, {
     required int depth,
     required List<String> path,
-    required List<bool> ancestorContinues,
     required List<_TreeRow> rows,
   }) {
     if (nodes.isEmpty) return;
     final merges = _matchSubtitles(nodes);
     final files = <TrackNode>[];
     final folders = <TrackNode>[];
-    final images = <TrackNode>[];
     for (final node in nodes) {
       if (node.isFolder) {
         folders.add(node);
-      } else if (node.isImage) {
-        images.add(node);
       } else {
         if (merges.consumedKeys.contains(node.key)) continue;
+        // 图片与音频/文本同样作为普通文件行参与排序，不再单独成组。
         files.add(node);
       }
     }
-    final entries = <Object>[
-      ...files,
-      if (images.isNotEmpty) images,
-      ...folders,
-    ];
-    for (var i = 0; i < entries.length; i++) {
-      final hasNext = i < entries.length - 1;
-      final entry = entries[i];
-      if (entry is List<TrackNode>) {
-        rows.add(
-          _ImageGroupTreeRow(
-            nodes: entry,
-            depth: depth,
-            ancestorContinues: ancestorContinues,
-            hasNextSibling: hasNext,
-          ),
-        );
-        continue;
-      }
-      final node = entry as TrackNode;
+    final entries = <TrackNode>[...files, ...folders];
+    for (final node in entries) {
       if (node.isFolder) {
         final folderPath = [...path, node.title];
         final key = folderPath.join('\u0000');
@@ -205,8 +163,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
             key: key,
             node: node,
             depth: depth,
-            ancestorContinues: ancestorContinues,
-            hasNextSibling: hasNext,
             directAudioTracks: directAudio,
           ),
         );
@@ -215,7 +171,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
             node.children,
             depth: depth + 1,
             path: folderPath,
-            ancestorContinues: <bool>[...ancestorContinues, hasNext],
             rows: rows,
           );
         }
@@ -224,8 +179,6 @@ class _OriginalFileListState extends State<OriginalFileList> {
           _FileTreeRow(
             node: node,
             depth: depth,
-            ancestorContinues: ancestorContinues,
-            hasNextSibling: hasNext,
             subtitleExt: merges.audioSuffixes[node.key],
           ),
         );
@@ -357,19 +310,9 @@ class _SubtitleMergeResult {
 // ---------------------------------------------------------------------------
 
 sealed class _TreeRow {
-  const _TreeRow({
-    required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
-  });
+  const _TreeRow({required this.depth});
 
   final int depth;
-
-  /// 每个祖先层级（index=祖先深度）是否有后续兄弟。
-  final List<bool> ancestorContinues;
-
-  /// 当前节点是否是同层最后一个。
-  final bool hasNextSibling;
 }
 
 class _FolderTreeRow extends _TreeRow {
@@ -377,8 +320,6 @@ class _FolderTreeRow extends _TreeRow {
     required this.key,
     required this.node,
     required super.depth,
-    required super.ancestorContinues,
-    required super.hasNextSibling,
     required this.directAudioTracks,
   });
 
@@ -391,8 +332,6 @@ class _FileTreeRow extends _TreeRow {
   const _FileTreeRow({
     required this.node,
     required super.depth,
-    required super.ancestorContinues,
-    required super.hasNextSibling,
     this.subtitleExt,
   });
 
@@ -402,150 +341,52 @@ class _FileTreeRow extends _TreeRow {
   final String? subtitleExt;
 }
 
-class _ImageGroupTreeRow extends _TreeRow {
-  const _ImageGroupTreeRow({
-    required this.nodes,
-    required super.depth,
-    required super.ancestorContinues,
-    required super.hasNextSibling,
-  });
-
-  final List<TrackNode> nodes;
-}
-
 // ---------------------------------------------------------------------------
-// 树形引导线
+// 缩进：目录层级只由左侧缩进表达（无树形引导线）
 // ---------------------------------------------------------------------------
 
-const double _baseIndent = 12;
-const double _indentStep = 18;
-const int _maxGuideDepth = 6;
+const double _baseIndent = 16;
 
-double _visualDepth(int depth) =>
-    depth <= 0 ? 0 : math.min(depth, _maxGuideDepth).toDouble();
+/// 每层缩进步长 = 文件夹行 chevron 宽 20 + 间距 4，
+/// 使子项文字与父文件夹名左对齐。
+const double _indentStep = 24;
+const int _maxIndentDepth = 6;
 
-double _contentIndent(int depth) =>
-    _baseIndent + _visualDepth(depth) * _indentStep;
-
-/// 自绘圆滑树形引导线：祖先竖线 + 当前行圆角肘形。
-class _TreeGuidePainter extends CustomPainter {
-  const _TreeGuidePainter({
-    required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
-    required this.color,
-    this.showElbow = true,
-  });
-
-  final int depth;
-  final List<bool> ancestorContinues;
-  final bool hasNextSibling;
-  final Color color;
-
-  /// 是否为当前行绘制「转向内容」的肘形；图片卡片组等非单行内容关闭。
-  final bool showElbow;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final visual = _visualDepth(depth).toInt();
-    if (visual <= 0) return;
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = 1.1
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    // 祖先竖线：index l（1..visual-1）对应祖先是否有后续兄弟。
-    for (var level = 1; level < visual; level++) {
-      if (level < ancestorContinues.length && ancestorContinues[level]) {
-        final x = 3 + _indentStep * level;
-        canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      }
-    }
-    final x = 3 + _indentStep * visual;
-    const centerY = 20.0;
-    if (hasNextSibling) {
-      // 非末尾兄弟：竖线贯穿整行，保证子树与后续兄弟相连。
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
-      if (showElbow) {
-        canvas.drawLine(
-          Offset(x, centerY),
-          Offset(_contentIndent(depth), centerY),
-          paint,
-        );
-      }
-      return;
-    }
-    if (!showElbow) {
-      // 非单行内容（如图片卡片组）且无后续兄弟：画半截竖线收口，避免悬空。
-      canvas.drawLine(Offset(x, 0), Offset(x, centerY), paint);
-      return;
-    }
-    // 末尾兄弟：竖线到内容垂直中心附近后圆角转向水平指向内容。
-    final path = Path()..moveTo(x, 0);
-    if (centerY > 5) path.lineTo(x, centerY - 5);
-    path.quadraticBezierTo(x, centerY, x + 5, centerY);
-    path.lineTo(_contentIndent(depth), centerY);
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TreeGuidePainter oldDelegate) =>
-      oldDelegate.depth != depth ||
-      oldDelegate.hasNextSibling != hasNextSibling ||
-      oldDelegate.showElbow != showElbow ||
-      oldDelegate.color != color ||
-      !_listEquals(oldDelegate.ancestorContinues, ancestorContinues);
-
-  static bool _listEquals(List<bool> a, List<bool> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
-    }
-    return true;
-  }
+double _contentIndent(int depth) {
+  final visual = depth <= 0
+      ? 0
+      : (depth > _maxIndentDepth ? _maxIndentDepth : depth);
+  return _baseIndent + visual * _indentStep;
 }
 
-/// 行外壳：自绘引导线 + 行内容 + 自适应缩进的分割线。
+/// 行外壳：行内容 + 与缩进对齐的细分隔线。
 class _TreeRowShell extends StatelessWidget {
   const _TreeRowShell({
     required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
     required this.child,
     this.dividerKey,
   });
 
   final int depth;
-  final List<bool> ancestorContinues;
-  final bool hasNextSibling;
   final Widget child;
   final Key? dividerKey;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CustomPaint(
-      painter: _TreeGuidePainter(
-        depth: depth,
-        ancestorContinues: ancestorContinues,
-        hasNextSibling: hasNextSibling,
-        color: scheme.outlineVariant.withValues(alpha: 0.45),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          child,
-          Divider(
-            key: dividerKey,
-            height: 0.6,
-            thickness: 0.6,
-            indent: depth == 0 ? 16 : _contentIndent(depth),
-            endIndent: 12,
-            color: scheme.outlineVariant.withValues(alpha: 0.35),
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        child,
+        Divider(
+          key: dividerKey,
+          height: 0.6,
+          thickness: 0.6,
+          indent: _contentIndent(depth),
+          endIndent: 12,
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ],
     );
   }
 }
@@ -585,8 +426,6 @@ class _FolderRow extends StatelessWidget {
     required this.rowKey,
     required this.node,
     required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
     required this.expanded,
     required this.showOriginalNames,
     required this.directAudioTracks,
@@ -597,8 +436,6 @@ class _FolderRow extends StatelessWidget {
   final String rowKey;
   final TrackNode node;
   final int depth;
-  final List<bool> ancestorContinues;
-  final bool hasNextSibling;
   final bool expanded;
   final bool showOriginalNames;
   final List<PlayableTrack> directAudioTracks;
@@ -614,8 +451,6 @@ class _FolderRow extends StatelessWidget {
     );
     return _TreeRowShell(
       depth: depth,
-      ancestorContinues: ancestorContinues,
-      hasNextSibling: hasNextSibling,
       dividerKey: ValueKey<String>('detail-row-divider-$rowKey'),
       child: InkWell(
         key: ValueKey<String>('detail-folder-row-$rowKey'),
@@ -625,13 +460,19 @@ class _FolderRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(
-                key: ValueKey<String>('detail-folder-icon-$rowKey'),
-                expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-                size: 22,
-                color: theme.colorScheme.onSurfaceVariant,
+              // 层级只由缩进表达；chevron 仅提示该行可展开/收起。
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  key: ValueKey<String>('detail-folder-chevron-$rowKey'),
+                  expanded
+                      ? Icons.expand_more_rounded
+                      : Icons.chevron_right_rounded,
+                  size: 20,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -719,10 +560,8 @@ class _FolderOverview extends StatelessWidget {
         _OverviewEntry(icon: Icons.music_note_rounded, count: audios),
       if (subtitles > 0)
         _OverviewEntry(icon: Icons.subtitles_rounded, count: subtitles),
-      if (videos > 0)
-        _OverviewEntry(icon: Icons.movie_rounded, count: videos),
-      if (images > 0)
-        _OverviewEntry(icon: Icons.image_rounded, count: images),
+      if (videos > 0) _OverviewEntry(icon: Icons.movie_rounded, count: videos),
+      if (images > 0) _OverviewEntry(icon: Icons.image_rounded, count: images),
       if (texts > 0)
         _OverviewEntry(icon: Icons.description_rounded, count: texts),
     ];
@@ -786,8 +625,6 @@ class _FileRow extends StatelessWidget {
     required this.node,
     required this.track,
     required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
     required this.showOriginalNames,
     required this.selectionMode,
     required this.selected,
@@ -795,13 +632,12 @@ class _FileRow extends StatelessWidget {
     required this.onToggleSelection,
     required this.onPlayTrack,
     required this.onOpenDocument,
+    required this.onOpenImage,
   });
 
   final TrackNode node;
   final PlayableTrack? track;
   final int depth;
-  final List<bool> ancestorContinues;
-  final bool hasNextSibling;
   final bool showOriginalNames;
   final bool selectionMode;
   final bool selected;
@@ -809,6 +645,7 @@ class _FileRow extends StatelessWidget {
   final ValueChanged<String> onToggleSelection;
   final ValueChanged<PlayableTrack> onPlayTrack;
   final ValueChanged<TrackNode> onOpenDocument;
+  final ValueChanged<TrackNode> onOpenImage;
 
   bool get _selectable => track != null || node.isScriptFile;
 
@@ -819,6 +656,9 @@ class _FileRow extends StatelessWidget {
     }
     if (track != null) {
       onPlayTrack(track!);
+    } else if (node.isImage) {
+      // 图片与普通文件同样式，仅点击行为仍打开图集。
+      onOpenImage(node);
     } else if (node.isScriptFile) {
       onOpenDocument(node);
     }
@@ -833,8 +673,6 @@ class _FileRow extends StatelessWidget {
     );
     return _TreeRowShell(
       depth: depth,
-      ancestorContinues: ancestorContinues,
-      hasNextSibling: hasNextSibling,
       dividerKey: ValueKey<String>('detail-row-divider-${node.key}'),
       child: Material(
         color: selected
@@ -862,19 +700,6 @@ class _FileRow extends StatelessWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Icon(
-                    node.isAudio
-                        ? Icons.music_note_rounded
-                        : _fileTypeIcon(node),
-                    size: 22,
-                    color: node.isAudio
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -903,7 +728,10 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-/// 文件灰字元信息行：类型图标 + 大小 + 时长（音频）+ 合并字幕后缀 + 下载状态。
+/// 文件灰字元信息行：小类型图标 + 大小 + 时长（音频）+ 合并字幕后缀 + 下载状态。
+///
+/// 小图标只出现在副行（约 12px、onSurfaceVariant），文件名前不再放大类型图标；
+/// 合并字幕时 `.vtt` 前额外显示字幕小图标。图片/文本/音频均由副行图标区分类型。
 class _FileMetaLine extends StatelessWidget {
   const _FileMetaLine({
     super.key,
@@ -925,47 +753,46 @@ class _FileMetaLine extends StatelessWidget {
         ? FormatUtils.bytes(sizeBytes)
         : '—';
     final duration = track?.duration ?? Duration.zero;
+    final ext = subtitleExt;
     final parts = <String>[
       sizeLabel,
       if (duration.inSeconds > 0) FormatUtils.duration(duration),
     ];
-    final ext = subtitleExt;
+    final metaStyle = theme.textTheme.labelSmall?.copyWith(
+      color: color,
+      fontSize: 11,
+      height: 1.2,
+    );
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(
-          _fileTypeIcon(node),
-          size: 12,
-          color: color.withValues(alpha: 0.8),
-        ),
-        const SizedBox(width: 5),
-        Flexible(
-          child: Text(
-            parts.join(' · '),
-            softWrap: true,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: color,
-              fontSize: 11,
-              height: 1.2,
-            ),
+        Expanded(
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Icon(
+                _fileTypeIcon(node),
+                key: ValueKey<String>('detail-file-meta-type-${node.key}'),
+                size: 12,
+                color: color,
+              ),
+              Text(parts.join(' · '), softWrap: true, style: metaStyle),
+              if (ext != null && ext.isNotEmpty) ...[
+                Icon(
+                  Icons.subtitles_rounded,
+                  key: ValueKey<String>(
+                    'detail-file-meta-subtitle-${node.key}',
+                  ),
+                  size: 12,
+                  color: color,
+                ),
+                Text(ext, softWrap: true, style: metaStyle),
+              ],
+            ],
           ),
         ),
-        if (ext != null && ext.isNotEmpty) ...[
-          const SizedBox(width: 5),
-          Icon(
-            Icons.subtitles_rounded,
-            size: 12,
-            color: color.withValues(alpha: 0.8),
-          ),
-          const SizedBox(width: 2),
-          Text(
-            ext,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: color,
-              fontSize: 11,
-              height: 1.2,
-            ),
-          ),
-        ],
         if (track != null) ...[
           const SizedBox(width: 6),
           _MetaDownloadStatus(track: track!),
@@ -975,6 +802,7 @@ class _FileMetaLine extends StatelessWidget {
   }
 }
 
+/// 副行小类型图标：音频音符 / 字幕 / 文本 / 图片 / 视频 / 普通文件。
 IconData _fileTypeIcon(TrackNode node) {
   final lower = node.title.toLowerCase();
   const audioExt = <String>[
@@ -985,6 +813,7 @@ IconData _fileTypeIcon(TrackNode node) {
     '.ogg',
     '.opus',
     '.aac',
+    '.wma',
   ];
   const videoExt = <String>['.mp4', '.mkv', '.webm', '.avi', '.mov', '.m4v'];
   const imageExt = <String>['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp'];
@@ -999,148 +828,6 @@ IconData _fileTypeIcon(TrackNode node) {
   }
   if (node.isText || has(textExt)) return Icons.description_rounded;
   return Icons.insert_drive_file_rounded;
-}
-
-// ---------------------------------------------------------------------------
-// 图片卡片流
-// ---------------------------------------------------------------------------
-
-/// 同一目录的图片文件收拢为卡片流（放在普通文件之后、子目录之前）。
-class _ImageGrid extends StatelessWidget {
-  const _ImageGrid({
-    required this.work,
-    required this.nodes,
-    required this.depth,
-    required this.ancestorContinues,
-    required this.hasNextSibling,
-    required this.onOpenImage,
-  });
-
-  final Work work;
-  final List<TrackNode> nodes;
-  final int depth;
-  final List<bool> ancestorContinues;
-  final bool hasNextSibling;
-  final ValueChanged<TrackNode> onOpenImage;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return CustomPaint(
-      painter: _TreeGuidePainter(
-        depth: depth,
-        ancestorContinues: ancestorContinues,
-        hasNextSibling: hasNextSibling,
-        showElbow: false,
-        color: scheme.outlineVariant.withValues(alpha: 0.45),
-      ),
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(_contentIndent(depth), 4, 16, 8),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            const spacing = 8.0;
-            final width = constraints.maxWidth;
-            final columns = width >= 720 ? 4 : 3;
-            final cardWidth = math.max(
-              64.0,
-              (width - spacing * (columns - 1)) / columns,
-            );
-            return Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: [
-                for (final node in nodes)
-                  _ImageCard(
-                    key: ValueKey<String>('detail-image-card-${node.key}'),
-                    work: work,
-                    node: node,
-                    width: cardWidth,
-                    onTap: () => onOpenImage(node),
-                  ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _ImageCard extends StatelessWidget {
-  const _ImageCard({
-    super.key,
-    required this.work,
-    required this.node,
-    required this.width,
-    required this.onTap,
-  });
-
-  final Work work;
-  final TrackNode node;
-  final double width;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final services = context.read<AppServices>();
-    final raw = node.mediaStreamUrl ?? node.mediaDownloadUrl ?? '';
-    final url = raw.trim().isEmpty ? '' : services.api.resolveMediaUrl(raw);
-    final blur = work.nsfw && services.settings.blurNsfwCovers;
-    final image = Container(
-      height: math.max(96.0, width * 0.75),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: url.isEmpty
-          ? Icon(
-              Icons.image_not_supported_outlined,
-              color: theme.colorScheme.onSurfaceVariant,
-            )
-          : CachedNetworkImage(
-              imageUrl: url,
-              httpHeaders: services.api.authHeadersFor(url),
-              fit: BoxFit.contain,
-              placeholder: (_, __) => const SizedBox.shrink(),
-              errorWidget: (_, __, ___) => Icon(
-                Icons.broken_image_outlined,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-    );
-    return SizedBox(
-      width: width,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (blur)
-              ImageFiltered(
-                imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                child: image,
-              )
-            else
-              image,
-            const SizedBox(height: 5),
-            Text(
-              node.title,
-              softWrap: true,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                fontSize: 11,
-                height: 1.25,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 // ---------------------------------------------------------------------------

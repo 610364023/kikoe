@@ -107,7 +107,6 @@ class TrackListSection extends StatelessWidget {
           )
         else
           OriginalFileList(
-            work: work,
             plan: plan,
             showOriginalNames: showOriginalNames,
             selectionMode: selectionMode,

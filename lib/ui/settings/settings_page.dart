@@ -20,7 +20,49 @@ import '../translation/translation_settings_section.dart';
 import 'server_setup_page.dart';
 
 /// 设置项统一的左右 padding（卡片内控件）。
-const EdgeInsets _controlPadding = EdgeInsets.fromLTRB(16, 0, 16, 14);
+const EdgeInsets _controlPadding = EdgeInsets.fromLTRB(16, 0, 16, 10);
+
+/// 设置页密度：整体字号略减、列表行更紧凑，降低长页面拥挤感。
+///
+/// 只作用于设置页（AppBar 与其它页面不受影响）；Material 3 色板、
+/// 16 圆角卡片与分组结构保持不变。
+ThemeData _compactSettingsTheme(ThemeData base) {
+  final text = base.textTheme;
+  final compactText = text.copyWith(
+    titleMedium: text.titleMedium?.copyWith(fontSize: 15, height: 1.25),
+    titleSmall: text.titleSmall?.copyWith(
+      fontSize: 13,
+      height: 1.25,
+      letterSpacing: 0.2,
+    ),
+    bodyMedium: text.bodyMedium?.copyWith(fontSize: 13, height: 1.35),
+    bodySmall: text.bodySmall?.copyWith(fontSize: 11.5, height: 1.3),
+    labelLarge: text.labelLarge?.copyWith(fontSize: 13),
+    labelMedium: text.labelMedium?.copyWith(fontSize: 11.5),
+    labelSmall: text.labelSmall?.copyWith(fontSize: 10.5, height: 1.25),
+  );
+  return base.copyWith(
+    textTheme: compactText,
+    iconTheme: base.iconTheme.copyWith(size: 22),
+    listTileTheme: base.listTileTheme.copyWith(
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      // 上下留白对称，标题块垂直居中（避免行内内容整体偏下/偏上）。
+      minVerticalPadding: 8,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      titleAlignment: ListTileTitleAlignment.center,
+      horizontalTitleGap: 12,
+      minLeadingWidth: 22,
+    ),
+    // 设置卡片内不再逐行画分割线：用分组卡片 + 行间距区分条目，避免
+    // 部分区块有分割线、部分没有造成的视觉杂乱。
+    dividerTheme: base.dividerTheme.copyWith(
+      color: base.colorScheme.outlineVariant.withValues(alpha: 0.28),
+      space: 1,
+      thickness: 1,
+    ),
+  );
+}
 
 /// 设置页：账号与服务器、外观、播放、歌词、翻译、下载、ASR、存储、关于。
 ///
@@ -196,7 +238,7 @@ class _SettingsPageState extends State<SettingsPage> {
       case AuthStatus.initializing:
         return (
           title: '正在连接…',
-          subtitle: '正在校验服务器地址与登录状态',
+          subtitle: '校验服务器与登录状态',
           icon: Icons.sync_rounded,
         );
       case AuthStatus.authenticated:
@@ -208,13 +250,13 @@ class _SettingsPageState extends State<SettingsPage> {
       case AuthStatus.guest:
         return (
           title: '游客登录',
-          subtitle: '共享游客账号，评分 / 收藏等数据不独立',
+          subtitle: '共享游客账号，评分 / 收藏数据不独立',
           icon: Icons.person_outline_rounded,
         );
       case AuthStatus.unauthenticated:
         return (
           title: '未登录 · 匿名浏览',
-          subtitle: '可浏览与播放，登录后可使用评分、收藏等账号功能',
+          subtitle: '可浏览与播放，登录后可使用账号功能',
           icon: Icons.public_rounded,
         );
     }
@@ -334,42 +376,45 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ],
       ),
-      body: Container(
-        decoration: BoxDecoration(gradient: AppSurfaces.pageGradient(scheme)),
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            AppRadius.pagePadding,
-            glassAppBarInset(context) + 8,
-            AppRadius.pagePadding,
-            32,
+      body: Theme(
+        data: _compactSettingsTheme(Theme.of(context)),
+        child: Container(
+          decoration: BoxDecoration(gradient: AppSurfaces.pageGradient(scheme)),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              AppRadius.pagePadding,
+              glassAppBarInset(context) + 4,
+              AppRadius.pagePadding,
+              24,
+            ),
+            children: [
+              _buildAccountSection(context, auth),
+              _buildAppearanceSection(context, settings),
+              _buildPlaybackSection(context, settings),
+              _buildLyricSection(context, settings),
+              _SettingsSection(
+                title: '翻译',
+                subtitle: 'AI 翻译标题 / 文件名 / 台本 / 歌词',
+                icon: Icons.translate_rounded,
+                children: [TranslationSettingsSection()],
+              ),
+              // 下载 / ASR 区块由对应模块实现，返回设置卡片内的 tile 片段。
+              _SettingsSection(
+                title: '下载',
+                subtitle: '下载队列、并发与缓存策略',
+                icon: Icons.download_outlined,
+                children: [DownloadSettingsSection()],
+              ),
+              _SettingsSection(
+                title: 'ASR 歌词',
+                subtitle: '为无字幕音轨生成歌词',
+                icon: Icons.graphic_eq_rounded,
+                children: [AsrSettingsSection()],
+              ),
+              _buildStorageSection(context),
+              _buildAboutSection(context, auth),
+            ],
           ),
-          children: [
-            _buildAccountSection(context, auth),
-            _buildAppearanceSection(context, settings),
-            _buildPlaybackSection(context, settings),
-            _buildLyricSection(context, settings),
-            _SettingsSection(
-              title: '翻译',
-              subtitle: 'AI 翻译标题 / 文件名 / 台本 / 歌词（DeepSeek 或 Bing 免费）',
-              icon: Icons.translate_rounded,
-              children: [TranslationSettingsSection()],
-            ),
-            // 下载 / ASR 区块由对应模块实现，返回设置卡片内的 tile 片段。
-            _SettingsSection(
-              title: '下载',
-              subtitle: '下载队列、并发与缓存策略',
-              icon: Icons.download_outlined,
-              children: [DownloadSettingsSection()],
-            ),
-            _SettingsSection(
-              title: 'ASR 歌词',
-              subtitle: '用语音识别为无字幕音轨生成歌词',
-              icon: Icons.graphic_eq_rounded,
-              children: [AsrSettingsSection()],
-            ),
-            _buildStorageSection(context),
-            _buildAboutSection(context, auth),
-          ],
         ),
       ),
     );
@@ -404,7 +449,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.speed_rounded),
           title: const Text('测试连接'),
-          subtitle: const Text('检测当前服务器的响应延迟'),
+          subtitle: const Text('检测当前服务器延迟'),
           trailing: _testingConnection
               ? const SizedBox(
                   width: 20,
@@ -433,7 +478,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.login_rounded),
             title: const Text('登录账号'),
-            subtitle: const Text('评分、收藏、播放列表等功能需要登录'),
+            subtitle: const Text('评分、收藏、播放列表需要登录'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: _openServerSetup,
           ),
@@ -450,7 +495,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.contrast_rounded),
           title: const Text('主题模式'),
-          subtitle: Text(_themeModeLabel(settings.themeMode)),
         ),
         Padding(
           padding: _controlPadding,
@@ -470,10 +514,9 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.palette_outlined),
-          title: const Text('主题色'),
-          subtitle: const Text('选择喜欢的色调，影响整个应用的配色'),
+        const ListTile(
+          leading: Icon(Icons.palette_outlined),
+          title: Text('主题色'),
         ),
         Padding(
           padding: _controlPadding,
@@ -504,21 +547,21 @@ class _SettingsPageState extends State<SettingsPage> {
         SwitchListTile(
           secondary: const Icon(Icons.visibility_off_outlined),
           title: const Text('模糊 NSFW 封面'),
-          subtitle: const Text('在公共场合浏览时遮挡成人作品封面'),
+          subtitle: const Text('公共场合遮挡成人作品封面'),
           value: settings.blurNsfwCovers,
           onChanged: (value) => settings.blurNsfwCovers = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.filter_alt_outlined),
           title: const Text('首页隐藏 R18'),
-          subtitle: const Text('首页只展示全年龄作品'),
+          subtitle: const Text('只展示全年龄作品'),
           value: settings.hideNsfwInHome,
           onChanged: (value) => settings.hideNsfwInHome = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.translate_rounded),
           title: const Text('详情页标题默认显示原文'),
-          subtitle: const Text('关闭时默认显示译文；单击详情页标题可临时切换语言'),
+          subtitle: const Text('关闭时显示译文，单击标题可切换'),
           value: settings.detailTitleShowOriginal,
           onChanged: (value) => settings.detailTitleShowOriginal = value,
         ),
@@ -538,9 +581,6 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.graphic_eq_rounded),
           title: const Text('音质偏好'),
-          subtitle: Text(
-            settings.preferLowQuality ? '压缩音质，更省流量（适合移动网络）' : '原声音质，音质最佳但流量更大',
-          ),
         ),
         Padding(
           padding: _controlPadding,
@@ -566,35 +606,35 @@ class _SettingsPageState extends State<SettingsPage> {
         SwitchListTile(
           secondary: const Icon(Icons.skip_next_rounded),
           title: const Text('自动连播'),
-          subtitle: const Text('当前曲目播放结束后自动播放下一首'),
+          subtitle: const Text('播完后自动播放下一首'),
           value: settings.autoPlayNext,
           onChanged: (value) => settings.autoPlayNext = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.translate_rounded),
           title: const Text('播放页标题显示译文'),
-          subtitle: const Text('曲目名与作品名优先显示翻译后的文本'),
+          subtitle: const Text('曲目与作品名优先显示译文'),
           value: settings.playerTitleTranslation,
           onChanged: (value) => settings.playerTitleTranslation = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.notifications_active_outlined),
           title: const Text('通知栏歌词'),
-          subtitle: const Text('在系统通知中显示当前播放的歌词'),
+          subtitle: const Text('在系统通知中显示歌词'),
           value: settings.showLyricInNotification,
           onChanged: (value) => settings.showLyricInNotification = value,
         ),
         SwitchListTile(
           secondary: const Icon(Icons.screen_lock_portrait_outlined),
           title: const Text('保持屏幕常亮'),
-          subtitle: const Text('播放时防止屏幕自动熄灭'),
+          subtitle: const Text('播放时防止息屏'),
           value: settings.keepScreenOn,
           onChanged: (value) => settings.keepScreenOn = value,
         ),
         ListTile(
           leading: const Icon(Icons.speed_rounded),
           title: const Text('播放速度'),
-          subtitle: const Text('打开播放器时使用的默认倍速'),
+          subtitle: const Text('默认倍速'),
           trailing: DropdownButton<double>(
             value: speed,
             isDense: true,
@@ -612,7 +652,7 @@ class _SettingsPageState extends State<SettingsPage> {
         SwitchListTile(
           secondary: const Icon(Icons.bedtime_outlined),
           title: const Text('定时淡出'),
-          subtitle: const Text('定时关闭时让音量逐渐降低，避免突然中断'),
+          subtitle: const Text('定时关闭时音量渐弱'),
           value: settings.sleepFadeOut,
           onChanged: (value) => settings.sleepFadeOut = value,
         ),
@@ -630,7 +670,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ListTile(
           leading: const Icon(Icons.format_size_rounded),
           title: const Text('歌词字号'),
-          subtitle: const Text('播放页与全屏歌词的字号，12 – 28'),
+          subtitle: const Text('播放页与全屏歌词，12 – 28'),
           trailing: Text(
             '${fontSize.round()}',
             style: TextStyle(
@@ -756,7 +796,7 @@ class _SettingsPageState extends State<SettingsPage> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '清理缓存不会删除已下载的作品；下载管理请前往「下载」页。',
+                  '清理缓存不会删除已下载作品；下载管理在「下载」页。',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
@@ -780,12 +820,12 @@ class _SettingsPageState extends State<SettingsPage> {
       icon: Icons.info_outline_rounded,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
           child: Row(
             children: [
               Container(
-                width: 56,
-                height: 56,
+                width: 48,
+                height: 48,
                 decoration: BoxDecoration(
                   borderRadius: AppRadius.radiusLg,
                   gradient: const LinearGradient(
@@ -797,10 +837,10 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: const Icon(
                   Icons.headphones_rounded,
                   color: Colors.white,
-                  size: 30,
+                  size: 26,
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -874,17 +914,6 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  String _themeModeLabel(ThemeMode mode) {
-    switch (mode) {
-      case ThemeMode.system:
-        return '跟随系统（默认）';
-      case ThemeMode.light:
-        return '始终使用浅色主题';
-      case ThemeMode.dark:
-        return '始终使用深色主题';
-    }
-  }
-
   double _nearestSpeed(double value) {
     for (final speed in _playbackSpeeds) {
       if ((speed.$1 - value).abs() < 0.001) return speed.$1;
@@ -914,22 +943,22 @@ class _SettingsSection extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(top: 18),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
             child: Row(
               children: [
                 Container(
-                  width: 26,
-                  height: 26,
+                  width: 24,
+                  height: 24,
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.12),
                     borderRadius: AppRadius.radiusSm,
                   ),
-                  child: Icon(icon, size: 15, color: scheme.primary),
+                  child: Icon(icon, size: 14, color: scheme.primary),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -958,23 +987,11 @@ class _SettingsSection extends StatelessWidget {
           ),
           Card(
             clipBehavior: Clip.antiAlias,
-            child: Column(children: _withDividers(children)),
+            child: Column(children: children),
           ),
         ],
       ),
     );
-  }
-
-  List<Widget> _withDividers(List<Widget> items) {
-    if (items.length <= 1) return items;
-    final result = <Widget>[];
-    for (var i = 0; i < items.length; i++) {
-      if (i > 0) {
-        result.add(const Divider(height: 1, indent: 16, endIndent: 16));
-      }
-      result.add(items[i]);
-    }
-    return result;
   }
 }
 
@@ -1001,20 +1018,20 @@ class _ColorChoice extends StatelessWidget {
         onTap: onTap,
         customBorder: const CircleBorder(),
         child: Container(
-          width: 36,
-          height: 36,
+          width: 32,
+          height: 32,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: color,
             border: Border.all(
               color: selected ? scheme.onSurface : Colors.transparent,
-              width: 2.4,
+              width: 2.2,
             ),
           ),
           child: selected
               ? Icon(
                   Icons.check_rounded,
-                  size: 20,
+                  size: 18,
                   // 浅色圆点用深色勾、深色圆点用白色勾：默认主题色是淡粉，
                   // 白勾在淡粉上对比度不足。
                   color:

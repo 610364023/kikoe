@@ -486,7 +486,12 @@ class FakePlaybackController extends PlaybackController {
   Future<void> move(int oldIndex, int newIndex) async {
     calls.add('move:$oldIndex->$newIndex');
     if (oldIndex < 0 || oldIndex >= _queue.length) return;
-    final target = newIndex.clamp(0, _queue.length - 1);
+    // 与真实 KikoPlaybackController.move 一致：ReorderableListView 的
+    // newIndex 是「移除前」的插入位，向下拖动时需要先 -1。
+    var target = newIndex;
+    if (target > oldIndex) target -= 1;
+    target = target.clamp(0, _queue.length - 1);
+    if (target == oldIndex) return;
     final track = _queue.removeAt(oldIndex);
     _queue.insert(target, track);
     final currentKey = _current?.trackKey;

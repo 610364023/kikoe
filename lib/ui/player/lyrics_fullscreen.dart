@@ -12,14 +12,17 @@ import '../../state/playback/playback_controller.dart';
 ///
 /// - 进入歌词模式后**立即跟随滚动**到当前行（列表懒加载时自动向下扫描）；
 /// - 点击歌词行 → seek；
-/// - 自由滑动后停止跟随，行末显示结束时间，最底部出现不显眼的
-///   「回到跟随滚动」灰色小按钮；恢复播放时自动回到跟随；
+/// - 自由滑动后停止跟随，行末显示结束时间；**4 秒无任何操作自动恢复跟随**
+///   （不再显示「回到跟随滚动」按钮）；
 /// - 当前行下方细进度条展示「当前行 → 下一行」的时间进度；
 /// - 无歌词时只显示极简空态，不提供生成 ASR 的入口。
 class FullLyricsView extends StatefulWidget {
   const FullLyricsView({super.key, required this.controller});
 
   final PlaybackController controller;
+
+  /// 用户停止操作后自动恢复跟随的等待时长。
+  static const Duration followResumeDelay = Duration(seconds: 4);
 
   @override
   State<FullLyricsView> createState() => _FullLyricsViewState();
@@ -34,10 +37,14 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   int _pendingFollowIndex = -1;
   int _followRetries = 0;
   Object? _lastLyric;
-  bool _lastPlaying = false;
+
+  /// 自由滚动后「无操作 4 秒自动恢复跟随」的计时器。
+  Timer? _followResumeTimer;
 
   @override
   void dispose() {
+    _followResumeTimer?.cancel();
+    _followResumeTimer = null;
     _scrollController.dispose();
     super.dispose();
   }
@@ -120,6 +127,8 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   }
 
   void _enableFollow() {
+    _followResumeTimer?.cancel();
+    _followResumeTimer = null;
     if (_following) return;
     setState(() {
       _following = true;
@@ -130,8 +139,27 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   }
 
   void _stopFollow() {
-    if (!_following) return;
-    setState(() => _following = false);
+    if (_following) {
+      setState(() => _following = false);
+    }
+    // 无论是否刚开始停止跟随，都重置「无操作自动恢复」计时。
+    _scheduleFollowResume();
+  }
+
+  /// 重新计时：用户停止操作 [FullLyricsView.followResumeDelay] 后恢复跟随。
+  void _scheduleFollowResume() {
+    _followResumeTimer?.cancel();
+    _followResumeTimer = Timer(FullLyricsView.followResumeDelay, () {
+      _followResumeTimer = null;
+      if (!mounted) return;
+      _enableFollow();
+    });
+  }
+
+  /// 任何用户交互（滚动 / 点击歌词等）都视为活动并重置自动恢复计时。
+  void _onUserActivity() {
+    if (_following) return;
+    _scheduleFollowResume();
   }
 
   // ---------------------------------------------------------------------------
@@ -144,15 +172,6 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     final lyric = controller.lyric;
     final hasLyric = lyric != null && lyric.cues.isNotEmpty;
 
-    // 恢复播放时自动回到跟随。
-    final playing = controller.isPlaying;
-    if (playing && !_lastPlaying && !_following) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.controller.isPlaying) _enableFollow();
-      });
-    }
-    _lastPlaying = playing;
-
     if (!identical(_lastLyric, lyric)) {
       _lastLyric = lyric;
       _lastFollowIndex = -2;
@@ -160,49 +179,29 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       _followRetries = 0;
     }
 
-    return Container(
-      key: const Key('lyrics-fullscreen'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: Stack(
-              children: [
-                if (!hasLyric)
-                  _buildEmpty(context)
-                else if (lyric.isSynced)
-                  _withEdgeFade(_buildSynced(context, controller, lyric))
-                else
-                  _withEdgeFade(_buildPlain(context, controller, lyric)),
-                if (!_following)
-                  Positioned(
-                    right: 12,
-                    bottom: 8,
-                    child: Material(
-                      // 不透明暗色圆底：避免下方歌词文字透出影响可读性。
-                      color: const Color(0xF2000000),
-                      shape: CircleBorder(
-                        side: BorderSide(
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
-                      ),
-                      elevation: 2,
-                      child: IconButton(
-                        key: const Key('lyrics-follow-button'),
-                        tooltip: '回到跟随滚动',
-                        onPressed: _enableFollow,
-                        icon: Icon(
-                          Icons.vertical_align_center_rounded,
-                          size: 20,
-                          color: Colors.white.withValues(alpha: 0.92),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
+    // 任何触摸（滚动 / 点击歌词 / seek）都重置「4 秒后自动恢复跟随」计时。
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _onUserActivity(),
+      child: Container(
+        key: const Key('lyrics-fullscreen'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                children: [
+                  if (!hasLyric)
+                    _buildEmpty(context)
+                  else if (lyric.isSynced)
+                    _withEdgeFade(_buildSynced(context, controller, lyric))
+                  else
+                    _withEdgeFade(_buildPlain(context, controller, lyric)),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -242,22 +241,18 @@ class _FullLyricsViewState extends State<FullLyricsView> {
       onNotification: (notification) {
         if (notification is ScrollStartNotification &&
             notification.dragDetails != null) {
-          if (_following) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _stopFollow();
-            });
-          }
+          // 用户拖动歌词：停止跟随，并开始 4 秒无操作自动恢复计时。
+          _stopFollow();
+        } else if (notification is ScrollUpdateNotification &&
+            notification.dragDetails != null) {
+          // 拖动过程中的任何滚动都算活动，重置计时。
+          _onUserActivity();
         }
         return false;
       },
       child: ListView.builder(
         controller: _scrollController,
-        padding: EdgeInsets.only(
-          left: 2,
-          right: 4,
-          top: 8,
-          bottom: _following ? 16 : 46,
-        ),
+        padding: const EdgeInsets.only(left: 2, right: 4, top: 8, bottom: 16),
         itemCount: lyric.cues.length,
         itemBuilder: (context, index) => KeyedSubtree(
           key: _keyFor(index),
@@ -328,6 +323,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
                     padding: const EdgeInsets.only(top: 3),
                     child: Text(
                       FormatUtils.duration(cue.end),
+                      key: ValueKey<String>('lyrics-cue-time-$index'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: Colors.white.withValues(alpha: 0.32),
                         fontFeatures: const [FontFeature.tabularFigures()],

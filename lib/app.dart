@@ -58,7 +58,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
     _services.auth.addListener(_handleAuthChanged);
     if (_services.auth.isLoggedIn) {
       _favoritesAutoSynced = true;
-      unawaited(_collection.syncFavorites());
+      unawaited(_collection.autoSyncFavorites());
     }
     _search = SearchState(
       api: _services.api,
@@ -102,6 +102,9 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
         state == AppLifecycleState.detached) {
       unawaited(_services.settings.flush());
       unawaited(_downloads.flush());
+    } else if (state == AppLifecycleState.resumed) {
+      // 回到前台时静默补一次云端收藏同步（失败由右上角离线图标提示）。
+      unawaited(_collection.autoSyncFavorites());
     }
   }
 
@@ -109,7 +112,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
     final auth = _services.auth;
     if (auth.isLoggedIn && !_favoritesAutoSynced) {
       _favoritesAutoSynced = true;
-      unawaited(_collection.syncFavorites());
+      unawaited(_collection.autoSyncFavorites(force: true));
     } else if (!auth.isLoggedIn) {
       _favoritesAutoSynced = false;
     }

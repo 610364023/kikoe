@@ -162,25 +162,36 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                 },
               ),
               const SizedBox(height: 10),
-              Center(
-                child: PillSegmented<SortDirection>(
-                  dense: true,
-                  segments: const [
-                    PillSegment<SortDirection>(
-                      value: SortDirection.desc,
-                      label: '降序',
-                      icon: Icons.south_rounded,
+              // 随机排序与升/降序无关，隐藏方向选择避免误导。
+              if (_order.supportsDirection)
+                Center(
+                  child: PillSegmented<SortDirection>(
+                    dense: true,
+                    segments: const [
+                      PillSegment<SortDirection>(
+                        value: SortDirection.desc,
+                        label: '降序',
+                        icon: Icons.south_rounded,
+                      ),
+                      PillSegment<SortDirection>(
+                        value: SortDirection.asc,
+                        label: '升序',
+                        icon: Icons.north_rounded,
+                      ),
+                    ],
+                    selected: _sort,
+                    onChanged: (value) => setState(() => _sort = value),
+                  ),
+                )
+              else
+                Center(
+                  child: Text(
+                    '随机排序不使用升序 / 降序',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    PillSegment<SortDirection>(
-                      value: SortDirection.asc,
-                      label: '升序',
-                      icon: Icons.north_rounded,
-                    ),
-                  ],
-                  selected: _sort,
-                  onChanged: (value) => setState(() => _sort = value),
+                  ),
                 ),
-              ),
               const SizedBox(height: 6),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
@@ -261,6 +272,8 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
     WorkOrder.rate => '评分',
     WorkOrder.reviewCount => '评价数',
     WorkOrder.price => '价格',
+    WorkOrder.random => '随机',
+    WorkOrder.betterRandom => '更好随机',
   };
 }
 

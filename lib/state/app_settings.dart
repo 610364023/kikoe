@@ -496,15 +496,8 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 是否启用百炼内置敏感词表（默认关闭，保留原文歌词）。
-  bool get asrUseSystemSensitiveWordFilter =>
-      extra<bool>('asrUseSystemSensitiveWordFilter', false);
-
-  set asrUseSystemSensitiveWordFilter(bool value) {
-    _values['asrUseSystemSensitiveWordFilter'] = value;
-    _scheduleSave();
-    notifyListeners();
-  }
+  // 注：旧版本曾有 `asrUseSystemSensitiveWordFilter` 敏感词开关，现已固定关闭并
+  // 从设置页移除；旧存储键不做迁移，读取时直接忽略（存在也不影响运行）。
 
   @override
   void dispose() {

@@ -8,7 +8,7 @@ import 'translation_models.dart';
 ///
 /// - 非敏感配置（总开关、场景开关、目标语言、Base URL、模型、思考等级）保存在
 ///   `LocalJsonStore('translation_settings')`，键名与 [TranslationScene.value] /
-///   [TranslationLanguage.code] / [TranslationThinking.apiValue] 保持一致；
+///   [TranslationLanguage.code] 保持一致；思考等级保存用户填写的原始字符串；
 /// - API Key 只保存在系统安全存储（[secureApiKeyKey]），并支持编译期
 ///   `--dart-define=DEEPSEEK_API_KEY=...` 作为 debug 环境的兜底默认值；
 /// - [TranslationSettings.memory] 提供纯内存实例，供单元测试与异常降级使用。
@@ -33,10 +33,16 @@ class TranslationSettings {
   static const String envApiKey = String.fromEnvironment('DEEPSEEK_API_KEY');
 
   /// 默认 Base URL（DeepSeek 官方端点，OpenAI 兼容）。
+  ///
+  /// 实际请求地址由客户端拼接为 `https://api.deepseek.com/chat/completions`；
+  /// 用户可改成任意 OpenAI Chat Completions 兼容服务的 Base URL（可带 `/v1`）。
   static const String defaultBaseUrl = 'https://api.deepseek.com';
 
-  /// 默认模型：V4.1-Flash，上下文 1M。
+  /// 默认模型：V4.1-Flash，上下文 1M（DeepSeek 官方模型名）。
   static const String defaultModel = 'deepseek-flash';
+
+  /// 默认思考等级：`none`（不产生思考过程，速度最快）。
+  static const String defaultThinking = defaultThinkingLevel;
 
   /// 可选模型（设置页下拉展示，仍允许自定义）。
   static const List<String> presetModels = [
@@ -57,7 +63,7 @@ class TranslationSettings {
     TranslationLanguage? targetLanguage,
     String? baseUrl,
     String? model,
-    TranslationThinking? thinking,
+    String? thinking,
     String? apiKey,
   }) {
     final values = <String, dynamic>{};
@@ -78,7 +84,7 @@ class TranslationSettings {
     }
     if (baseUrl != null) values['baseUrl'] = normalizeBaseUrl(baseUrl);
     if (model != null) values['model'] = model;
-    if (thinking != null) values['thinking'] = thinking.apiValue;
+    if (thinking != null) values['thinking'] = normalizeThinking(thinking);
     return TranslationSettings._(values: values, memory: true, apiKey: apiKey);
   }
 
@@ -133,7 +139,7 @@ class TranslationSettings {
     _save();
   }
 
-  /// 场景使用的翻译渠道，默认 DeepSeek。
+  /// 场景使用的翻译渠道，默认 LLM（内部持久化值 `deepseek`）。
   TranslationProvider providerFor(TranslationScene scene) {
     final providers = _values['sceneProviders'];
     if (providers is Map) {
@@ -166,7 +172,8 @@ class TranslationSettings {
     _save();
   }
 
-  /// 服务 Base URL（自动补协议、去末尾斜杠）。
+  /// 服务 Base URL（自动补协议、去末尾斜杠；若填了完整
+  /// `/chat/completions` 端点会自动回退为 Base URL）。
   String get baseUrl {
     final raw = _values['baseUrl']?.toString() ?? '';
     return normalizeBaseUrl(raw.isEmpty ? defaultBaseUrl : raw);
@@ -189,12 +196,17 @@ class TranslationSettings {
     _save();
   }
 
-  /// 思考等级（对应 `reasoning_effort`），默认关闭（`none`）。
-  TranslationThinking get thinking =>
-      TranslationThinking.fromValue(_values['thinking']?.toString());
+  /// 思考等级（自由文本，对应请求体 `reasoning_effort`）。
+  ///
+  /// 默认 `none`（关闭思考）；DeepSeek 支持 none / low / high / max，
+  /// 其他 OpenAI 兼容服务可填写其自定义取值。旧版本保存的字符串原样兼容。
+  String get thinking {
+    final raw = _values['thinking']?.toString() ?? '';
+    return normalizeThinking(raw);
+  }
 
-  set thinking(TranslationThinking value) {
-    _values['thinking'] = value.apiValue;
+  set thinking(String value) {
+    _values['thinking'] = normalizeThinking(value);
     _save();
   }
 
@@ -255,15 +267,38 @@ class TranslationSettings {
   // 工具
   // ---------------------------------------------------------------------------
 
-  /// 归一化 Base URL：补全协议、去掉末尾斜杠与空白。
+  /// 归一化 Base URL：补全协议、去掉末尾斜杠与空白；
+  /// 若用户填写的是完整 `/chat/completions` 端点，则回退为 Base URL，
+  /// 避免客户端拼接 chat 端点时重复。
   static String normalizeBaseUrl(String input) {
     var value = input.trim();
     if (value.isEmpty) return defaultBaseUrl;
     if (!value.contains('://')) value = 'https://$value';
-    while (value.endsWith('/')) {
-      value = value.substring(0, value.length - 1);
+    value = _stripTrailingSlashes(value);
+    final lower = value.toLowerCase();
+    const completionsSuffix = '/chat/completions';
+    if (lower.endsWith(completionsSuffix)) {
+      final base = _stripTrailingSlashes(
+        value.substring(0, value.length - completionsSuffix.length),
+      );
+      final uri = Uri.tryParse(base);
+      if (uri != null && uri.host.isNotEmpty) value = base;
     }
     return value.isEmpty ? defaultBaseUrl : value;
+  }
+
+  /// 归一化思考等级：去空白，空字符串回退默认值 `none`。
+  static String normalizeThinking(String? input) {
+    final value = (input ?? '').trim();
+    return value.isEmpty ? defaultThinking : value;
+  }
+
+  static String _stripTrailingSlashes(String value) {
+    var result = value;
+    while (result.endsWith('/')) {
+      result = result.substring(0, result.length - 1);
+    }
+    return result;
   }
 
   void _save() {

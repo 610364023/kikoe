@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
 import '../../core/constants.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../state/work_list_controller.dart';
 import '../common/states.dart';
@@ -35,6 +36,9 @@ class _CategoryListPageState extends State<CategoryListPage> {
     WorkOrder.rate,
     WorkOrder.reviewCount,
     WorkOrder.createDate,
+    // 随机排序：random 分页洗牌 / betterRandom 单条更好随机。
+    WorkOrder.random,
+    WorkOrder.betterRandom,
   ];
 
   late final AppServices _services;
@@ -63,6 +67,8 @@ class _CategoryListPageState extends State<CategoryListPage> {
 
   void _onScroll() {
     if (!_scrollController.hasClients) return;
+    // betterRandom 只返回 1 条且不支持分页，避免触底后反复请求。
+    if (_query.order == WorkOrder.betterRandom) return;
     if (_scrollController.position.extentAfter < 600) {
       _controller.loadMore();
     }
@@ -151,16 +157,28 @@ class _CategoryListPageState extends State<CategoryListPage> {
             ),
             const SizedBox(width: AppSpacing.sm),
           ],
-          TextButton.icon(
-            onPressed: _toggleDirection,
-            icon: Icon(
-              _query.sort == SortDirection.desc
-                  ? Icons.arrow_downward_rounded
-                  : Icons.arrow_upward_rounded,
-              size: 16,
+          // 随机排序与升/降序无关，隐藏方向切换。
+          if (_query.order.supportsDirection)
+            TextButton.icon(
+              onPressed: _toggleDirection,
+              icon: Icon(
+                _query.sort == SortDirection.desc
+                    ? Icons.arrow_downward_rounded
+                    : Icons.arrow_upward_rounded,
+                size: 16,
+              ),
+              label: Text(_query.sort.label),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.sm),
+              child: Text(
+                '随机排序无方向',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
             ),
-            label: Text(_query.sort.label),
-          ),
           FilterChip(
             label: const Text('仅字幕'),
             selected: _query.subtitleOnly,
@@ -239,37 +257,36 @@ class _CategoryListPageState extends State<CategoryListPage> {
   }
 }
 
-/// 分类页首屏骨架：masonry 双列卡片占位（封面 4:3）。
+/// 分类页首屏骨架：masonry 双列卡片占位（封面 4:3），与真实卡片同款
+/// 淡描边 / 圆角 / 间距（无阴影）。
 class _CategoryGridSkeleton extends StatelessWidget {
   const _CategoryGridSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(
-      context,
-    ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
     return SliverToBoxAdapter(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, AppSpacing.lg),
+        // 与 WorkSliverGrid 默认 padding 一致：上下左右等宽。
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: _skeletonColumn(base, 3)),
-            const SizedBox(width: 10),
-            Expanded(child: _skeletonColumn(base, 3)),
+            Expanded(child: _skeletonColumn(3)),
+            const SizedBox(width: AppSpacing.md),
+            Expanded(child: _skeletonColumn(3)),
           ],
         ),
       ),
     );
   }
 
-  Widget _skeletonColumn(Color base, int count) {
+  Widget _skeletonColumn(int count) {
     return Column(
       children: [
         for (var i = 0; i < count; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: _CategoryCardSkeleton(color: base),
+          const Padding(
+            padding: EdgeInsets.only(bottom: AppSpacing.md),
+            child: _CategoryCardSkeleton(),
           ),
       ],
     );
@@ -278,12 +295,12 @@ class _CategoryGridSkeleton extends StatelessWidget {
 
 /// 分类页卡片骨架：4:3 封面占位 + 文字条。
 class _CategoryCardSkeleton extends StatelessWidget {
-  const _CategoryCardSkeleton({required this.color});
-
-  final Color color;
+  const _CategoryCardSkeleton();
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = scheme.surfaceContainerHighest.withValues(alpha: 0.55);
     Widget bar(double height, {double widthFactor = 1}) {
       return FractionallySizedBox(
         alignment: Alignment.centerLeft,
@@ -292,33 +309,46 @@ class _CategoryCardSkeleton extends StatelessWidget {
           height: height,
           decoration: BoxDecoration(
             color: color,
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: BorderRadius.circular(3),
           ),
         ),
       );
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: 4 / 3,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(6),
+    return Container(
+      decoration: BoxDecoration(
+        color: AppSurfaces.cardElevated(scheme),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.55),
+          width: 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 4 / 3,
+            child: ColoredBox(color: color),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(9, widthFactor: 0.45),
+                const SizedBox(height: 5),
+                bar(12),
+                const SizedBox(height: 5),
+                bar(12, widthFactor: 0.8),
+                const SizedBox(height: 5),
+                bar(9, widthFactor: 0.55),
+              ],
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        bar(12),
-        const SizedBox(height: 6),
-        bar(12, widthFactor: 0.7),
-        const SizedBox(height: 8),
-        bar(10, widthFactor: 0.5),
-        const SizedBox(height: 6),
-        bar(10, widthFactor: 0.8),
-      ],
+        ],
+      ),
     );
   }
 }

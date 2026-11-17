@@ -163,7 +163,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     if (!controller.isSceneAvailable(TranslationScene.document)) {
       setState(
         () => _notice =
-            '「台本正文」当前渠道不可用（DeepSeek 未配置 API Key），'
+            '「台本正文」当前渠道不可用（LLM 未配置 API Key），'
             '可在「设置 → 翻译」中切换为 Bing 免费渠道',
       );
       return;

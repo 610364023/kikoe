@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart' show Key, Scaffold;
+import 'package:flutter/material.dart'
+    show AnimatedBuilder, Key, Scaffold, ShaderMask, Text;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/player/mini_player.dart';
 import 'package:kikoe/ui/player/player_page.dart';
@@ -41,6 +42,7 @@ void main() {
 
     expect(find.byKey(const Key('mini-player')), findsOneWidget);
     expect(find.text('Track1 第1轨'), findsOneWidget);
+    expect(find.byKey(const Key('mini-track-title')), findsOneWidget);
     // 第六轮：灰字行改为作品标题（可横向滚动），不再显示歌词。
     expect(find.byKey(const Key('mini-work-title')), findsOneWidget);
     expect(find.textContaining('雨夜咖啡馆'), findsOneWidget);
@@ -54,7 +56,38 @@ void main() {
     expect(harness.playback.calls, contains('togglePlay'));
   });
 
-  testWidgets('MiniPlayer 播放来源列表名优先，长标题不截断且高度自适应', (tester) async {
+  testWidgets('MiniPlayer 第一行曲目名强制单行滚动（长标题不换行、不撑高）', (tester) async {
+    final longTitle = '这是一个非常长的曲目标题用来验证迷你播放器第一行强制单行滚动显示' * 2;
+    harness.playback.seedPlayingTrack(
+      track: TestData.playbackTrack(title: longTitle),
+    );
+    await pumpMini(tester);
+
+    final titleFinder = find.byKey(const Key('mini-track-title'));
+    expect(titleFinder, findsOneWidget);
+    // 单行：softWrap=false / maxLines=1，长标题不会把播放器撑高。
+    final titleText = tester.widget<Text>(
+      find.descendant(of: titleFinder, matching: find.byType(Text)).first,
+    );
+    expect(titleText.maxLines, 1);
+    expect(titleText.softWrap, isFalse);
+    // 长标题超宽 → 启用横向滚动动画 + 左右边缘淡出淡入。
+    expect(
+      find.descendant(of: titleFinder, matching: find.byType(AnimatedBuilder)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: titleFinder, matching: find.byType(ShaderMask)),
+      findsOneWidget,
+    );
+    // 播放器高度保持固定（封面 62 + 进度条 2），不再随长标题自适应变高。
+    final size = tester.getSize(find.byKey(const Key('mini-player')));
+    expect(size.height, closeTo(64, 0.5));
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
+  testWidgets('MiniPlayer 播放来源列表名优先，长标题单行滚动且高度固定', (tester) async {
     harness.playbackSource.setPlaylistName('我的播放列表');
     harness.playback.seedPlayingTrack(
       track: TestData.playbackTrack(title: '这是一个非常长的曲目标题，用来验证迷你播放器不会截断'),
@@ -63,9 +96,8 @@ void main() {
 
     expect(find.byKey(const Key('mini-work-title')), findsOneWidget);
     expect(find.text('我的播放列表'), findsOneWidget);
-    // 高度自适应（封面基准 62，长标题可更高），不应写死 62。
     final size = tester.getSize(find.byKey(const Key('mini-player')));
-    expect(size.height, greaterThanOrEqualTo(62));
+    expect(size.height, closeTo(64, 0.5));
     expect(tester.takeException(), isNull);
     await flushTimers(tester);
   });

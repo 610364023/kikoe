@@ -5,6 +5,9 @@ import '../../data/models/playback_track.dart';
 import '../common/marquee_text.dart';
 
 /// 播放队列中的单行曲目：点击播放、左滑移除、更多菜单。
+///
+/// [showWorkTitle] 为 false 时不显示作品名副标题（整条队列都来自同一作品时，
+/// 逐行重复的作品名没有信息量）。
 class PlayerQueueItem extends StatelessWidget {
   const PlayerQueueItem({
     super.key,
@@ -14,6 +17,7 @@ class PlayerQueueItem extends StatelessWidget {
     required this.onPlay,
     required this.onRemove,
     required this.onMenu,
+    this.showWorkTitle = true,
   });
 
   final PlaybackTrack track;
@@ -22,6 +26,7 @@ class PlayerQueueItem extends StatelessWidget {
   final VoidCallback onPlay;
   final VoidCallback onRemove;
   final VoidCallback onMenu;
+  final bool showWorkTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +49,9 @@ class PlayerQueueItem extends StatelessWidget {
         onTap: onPlay,
         contentPadding: const EdgeInsets.only(left: 6, right: 0),
         visualDensity: VisualDensity.compact,
-        titleAlignment: ListTileTitleAlignment.top,
+        titleAlignment: showWorkTitle
+            ? ListTileTitleAlignment.top
+            : ListTileTitleAlignment.center,
         leading: SizedBox(
           width: 24,
           child: Center(
@@ -72,15 +79,17 @@ class PlayerQueueItem extends StatelessWidget {
             height: 1.3,
           ),
         ),
-        subtitle: MarqueeText(
-          key: Key('player-queue-work-title-$index'),
-          text: track.workTitle,
-          velocity: 20,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: Colors.white38,
-            height: 1.3,
-          ),
-        ),
+        subtitle: showWorkTitle
+            ? MarqueeText(
+                key: Key('player-queue-work-title-$index'),
+                text: track.workTitle,
+                velocity: 20,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: Colors.white38,
+                  height: 1.3,
+                ),
+              )
+            : null,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

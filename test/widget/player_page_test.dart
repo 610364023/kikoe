@@ -7,7 +7,9 @@ import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/state/playback/playback_controller.dart';
 import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
+import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
+import 'package:kikoe/ui/player/player_common.dart';
 import 'package:kikoe/ui/player/player_page.dart';
 import 'package:kikoe/ui/shell/app_shell.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
@@ -103,6 +105,32 @@ void main() {
     await tester.pump();
   }
 
+  /// 长按拖动队列曲目行（移动端默认长按约 500ms 后进入拖动）。
+  ///
+  /// 松手后悬浮代理需先回位（250ms）才会回调 onReorder，随后 controller
+  /// 通知重建；全程手动 pump（跑马灯 / 自动跟随等无限动画下禁用 settle）。
+  Future<void> longPressDragQueueItem(
+    WidgetTester tester,
+    int fromIndex,
+    Offset target,
+  ) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(Key('player-queue-item-$fromIndex'))),
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(
+      find.byKey(const Key('player-queue-drag-proxy')),
+      findsOneWidget,
+      reason: '长按后应进入拖动状态并出现悬浮代理',
+    );
+    await gesture.moveTo(target);
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 320));
+    await pumpFrames(tester, count: 4);
+  }
+
   testWidgets('无播放内容时显示空状态', (tester) async {
     await pumpPlayer(tester);
 
@@ -121,6 +149,9 @@ void main() {
     expect(find.textContaining('CV：'), findsNothing);
     expect(find.byKey(const Key('player-share')), findsNothing);
     expect(find.textContaining('【'), findsNothing);
+    // 封面页顶栏不再显示标题（标题行只属于歌词页）。
+    expect(find.byKey(const Key('player-work-title-bar')), findsNothing);
+    expect(find.byKey(const Key('player-playlist-title')), findsNothing);
     // 第五轮：标题区三行（曲目名 / 作品名 / 路径）各自独立。
     expect(find.byKey(const Key('player-track-title')), findsOneWidget);
     expect(find.byKey(const Key('player-work-title')), findsOneWidget);
@@ -161,12 +192,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('360x640 / 393x852 / 800x1280 封面与歌词模式均无 overflow', (
+  testWidgets('360x640 / 375x667 / 393x852 / 800x1280 封面与歌词模式均无 overflow', (
     tester,
   ) async {
     harness.playback.seedPlayingTrack();
     for (final size in [
       const Size(360, 640),
+      const Size(375, 667),
       const Size(393, 852),
       const Size(800, 1280),
     ]) {
@@ -292,9 +324,7 @@ void main() {
     expect(find.byIcon(Icons.repeat_rounded), findsOneWidget);
   });
 
-  testWidgets('「作品详情」按钮关闭播放页，并在主框架内打开详情（保留底栏与迷你播放器）', (
-    tester,
-  ) async {
+  testWidgets('「作品详情」按钮关闭播放页，并在主框架内打开详情（保留底栏与迷你播放器）', (tester) async {
     harness.playback.seedPlayingTrack();
     await setPhoneSurface(tester);
     await drainImageCacheTimers(tester);
@@ -514,6 +544,61 @@ void main() {
     },
   );
 
+  test(
+    'PlayerController.move：ReorderableListView 索引语义（向下减 1），当前曲目不变',
+    () async {
+      final controller = createPlaybackController(
+        harness.services,
+        mediaResolver: harness.mediaResolver,
+      );
+      try {
+        // 控制器构造时会异步恢复上次播放状态，先让这次恢复落定；全新测试
+        // 目录下为空，不会覆盖下面构造的队列。
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        // 用 addToQueue 构造队列：不触发加载音频 / 记录持久播放列表等
+        // 一次性异步，专注于 move 的索引语义。
+        final tracks = TestData.playbackQueue();
+        for (final track in tracks) {
+          await controller.addToQueue(track);
+        }
+        expect(controller.queue.length, 3);
+        expect(controller.current!.trackKey, tracks[0].trackKey);
+
+        // 向下拖动：列表给出「移除前」的插入位 2，真实实现内部减 1 → index 1。
+        await controller.move(0, 2);
+        expect(controller.queue.map((track) => track.trackKey).toList(), [
+          tracks[1].trackKey,
+          tracks[0].trackKey,
+          tracks[2].trackKey,
+        ]);
+        expect(controller.current!.trackKey, tracks[0].trackKey);
+        expect(controller.currentIndex, 1);
+
+        // 拖到队尾：newIndex == 队列长度 3 → 落点 index 2。
+        await controller.move(1, 3);
+        expect(controller.queue.map((track) => track.trackKey).toList(), [
+          tracks[1].trackKey,
+          tracks[2].trackKey,
+          tracks[0].trackKey,
+        ]);
+        expect(controller.current!.trackKey, tracks[0].trackKey);
+        expect(controller.currentIndex, 2);
+
+        // 向上拖动：newIndex 即最终位置 0。
+        await controller.move(2, 0);
+        expect(controller.queue.map((track) => track.trackKey).toList(), [
+          tracks[0].trackKey,
+          tracks[1].trackKey,
+          tracks[2].trackKey,
+        ]);
+        expect(controller.current!.trackKey, tracks[0].trackKey);
+        expect(controller.currentIndex, 0);
+      } finally {
+        controller.dispose();
+      }
+    },
+  );
+
   testWidgets('A-B 单击三态循环，并在进度条显示 A/B 标记', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
@@ -602,6 +687,10 @@ void main() {
     expect(find.byKey(const Key('lyrics-close')), findsOneWidget);
     expect(find.byKey(const Key('lyrics-source')), findsNothing);
     expect(find.byKey(const Key('lyrics-back-to-cover')), findsNothing);
+    // 歌词页顶部两行标题（作品名 / 文件名），且不再有封面缩略图。
+    expect(find.byKey(const Key('player-work-title-bar')), findsOneWidget);
+    expect(find.byKey(const Key('lyrics-track-title')), findsOneWidget);
+    expect(find.byType(PlayerCoverThumb), findsNothing);
     expect(find.byType(ListView), findsOneWidget);
     expect(find.byKey(const ValueKey('lyrics-line-0')), findsOneWidget);
     expect(find.byKey(const Key('player-cover')), findsNothing);
@@ -684,7 +773,7 @@ void main() {
     expect(find.byKey(const Key('open-player')), findsOneWidget);
   });
 
-  testWidgets('无歌词封面模式：不渲染歌词预览区，也无生成 ASR 文案', (tester) async {
+  testWidgets('无歌词封面模式：不渲染歌词预览区，标题行正常显示', (tester) async {
     harness.playback.seedPlayingTrack(withLyric: false);
     await pumpPlayer(tester);
 
@@ -694,6 +783,9 @@ void main() {
     expect(find.textContaining('生成 ASR'), findsNothing);
     expect(find.text('暂无歌词'), findsNothing);
     expect(find.byKey(const Key('player-cover')), findsOneWidget);
+    // 无歌词时标题行（曲目名 / 作品名 / 路径）仍在。
+    expect(find.byKey(const Key('player-track-title')), findsOneWidget);
+    expect(find.byKey(const Key('player-work-title')), findsOneWidget);
   });
 
   testWidgets('歌词模式空态：选择关闭字幕后仅显示暂无歌词', (tester) async {
@@ -729,12 +821,14 @@ void main() {
     );
   });
 
-  testWidgets('歌词模式默认跟随（跟随时不显示恢复按钮）', (tester) async {
+  testWidgets('歌词模式默认跟随（不显示每行结束时间）', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
     await enterLyricsMode(tester);
 
+    // 恢复跟随按钮已删除；跟随时不显示行末结束时间。
     expect(find.byKey(const Key('lyrics-follow-button')), findsNothing);
+    expect(find.byKey(const ValueKey('lyrics-cue-time-0')), findsNothing);
     expect(find.byKey(const ValueKey('lyrics-line-0')), findsOneWidget);
   });
 
@@ -839,24 +933,80 @@ void main() {
     expect(harness.playback.calls, contains('move:1->0'));
   });
 
-  testWidgets('清空播放队列：确认后保留队列页并显示空态', (tester) async {
+  testWidgets('队列长按拖动：向上拖动调整播放顺序，当前播放项与进度不变', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+    final originalCurrent = harness.playback.current!;
+    final originalPosition = harness.playback.position;
+    await tester.tap(find.byKey(const Key('player-queue')));
+    await pumpFrames(tester, count: 6);
+
+    // 把第 3 首拖到列表最上方：向上拖动时 newIndex 即最终位置 0。
+    final dropAt = tester.getCenter(
+      find.byKey(const Key('player-queue-item-0')),
+    );
+    await longPressDragQueueItem(tester, 2, dropAt);
+
+    expect(harness.playback.calls, contains('move:2->0'));
+    expect(harness.playback.queue.map((track) => track.trackTitle).toList(), [
+      'Track3 第3轨',
+      'Track1 第1轨',
+      'Track2 第2轨',
+    ]);
+    // 正在播放的曲目不变，仅当前索引跟随队列位置移动。
+    expect(harness.playback.current?.trackKey, originalCurrent.trackKey);
+    expect(harness.playback.currentIndex, 1);
+    expect(harness.playback.position, originalPosition);
+    expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
+  });
+
+  testWidgets('队列长按拖动：拖到队尾时 newIndex = 队列长度，真实 move 减 1', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+    final originalCurrent = harness.playback.current!;
+    await tester.tap(find.byKey(const Key('player-queue')));
+    await pumpFrames(tester, count: 6);
+
+    // 把第 1 首拖到列表靠下位置：ReorderableListView 松手给出的 newIndex
+    // 等于队列长度（3），由 PlaybackController.move 内部减 1 落到末尾。
+    final dropAt = tester.getCenter(find.byKey(const Key('player-queue-list')));
+    await longPressDragQueueItem(tester, 0, dropAt);
+
+    expect(harness.playback.calls, contains('move:0->3'));
+    expect(harness.playback.queue.map((track) => track.trackTitle).toList(), [
+      'Track2 第2轨',
+      'Track3 第3轨',
+      'Track1 第1轨',
+    ]);
+    expect(harness.playback.current?.trackKey, originalCurrent.trackKey);
+    expect(harness.playback.currentIndex, 2);
+
+    // 拖动后曲目行点击播放等原有行为不受影响。
+    harness.playback.calls.clear();
+    await tester.tap(find.byKey(const Key('player-queue-item-0')));
+    await tester.pump();
+    expect(harness.playback.calls, contains('playAt:0'));
+  });
+
+  testWidgets('队列页不再有「清空」入口；clearQueue API 保留且空态布局不变', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
     await tester.tap(find.byKey(const Key('player-queue')));
     await pumpFrames(tester, count: 6);
 
-    await tester.tap(find.byKey(const Key('player-queue-clear')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('清空播放队列'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('player-queue-clear-confirm')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 4);
+    // 列表标题右侧按钮 / 菜单项 / 确认弹窗均已移除。
+    expect(find.byKey(const Key('player-queue-clear')), findsNothing);
+    expect(find.byKey(const Key('player-queue-clear-confirm')), findsNothing);
+    expect(find.text('清空'), findsNothing);
+    expect(find.text('清空播放队列'), findsNothing);
 
-    expect(harness.playback.calls, contains('clearQueue'));
+    // controller.clearQueue 仍保留（供其它逻辑使用）：清空后队列页空态照常，
+    // 且空态下依然没有清空入口。
+    await harness.playback.clearQueue();
+    await pumpFrames(tester, count: 4);
     expect(harness.playback.queue, isEmpty);
     expect(find.textContaining('队列是空的'), findsOneWidget);
+    expect(find.byKey(const Key('player-queue-clear')), findsNothing);
     expect(find.byKey(const Key('player-queue-close')), findsOneWidget);
   });
 
@@ -971,45 +1121,6 @@ void main() {
     expect(tester.getRect(bottomFinder), bottomRect);
   });
 
-  testWidgets('跟随按钮为不透明暗色圆底（Material alpha >= 0.8）', (tester) async {
-    harness.playback.seedPlayingTrack(lyric: TestData.longLyric());
-    await pumpPlayer(tester);
-    await enterLyricsMode(tester);
-    expect(find.byKey(const Key('lyrics-fullscreen')), findsOneWidget);
-
-    // 长歌词列表滚动后退出跟随。
-    await tester.fling(
-      find.byType(ListView).first,
-      const Offset(0, -600),
-      1200,
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 6);
-
-    final followKey = find.byKey(const Key('lyrics-follow-button'));
-    expect(followKey, findsOneWidget);
-    final materials = find.ancestor(
-      of: followKey,
-      matching: find.byType(Material),
-    );
-    final colors = tester
-        .widgetList<Material>(materials)
-        .map((m) => m.color)
-        .whereType<Color>();
-    expect(
-      colors.any((color) => color.a >= 0.8),
-      isTrue,
-      reason: '跟随按钮应使用不透明暗色圆底',
-    );
-    expect(
-      find.descendant(
-        of: followKey,
-        matching: find.byIcon(Icons.vertical_align_center_rounded),
-      ),
-      findsOneWidget,
-    );
-  });
   testWidgets('标题/队列文本不截断；超长标题三尺寸无 overflow', (tester) async {
     final longTitle = '这是一个非常长的曲目标题用来验证不截断与跑马灯' * 3;
     harness.playback.seedPlayingTrack(
@@ -1137,10 +1248,15 @@ void main() {
     }
   });
 
-  testWidgets('播放来源列表名显示在播放页顶栏', (tester) async {
+  testWidgets('播放列表名显示在歌词页顶部第一行标题（封面页顶栏不再显示标题）', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
 
+    // 封面页顶栏已去掉标题；标题只属于歌词页。
+    expect(find.byKey(const Key('player-work-title-bar')), findsNothing);
+    expect(find.byKey(const Key('player-playlist-title')), findsNothing);
+
+    await enterLyricsMode(tester);
     expect(find.byKey(const Key('player-work-title-bar')), findsOneWidget);
     expect(find.byKey(const Key('player-playlist-title')), findsNothing);
 
@@ -1149,6 +1265,7 @@ void main() {
     await pumpFrames(tester, count: 4);
     expect(find.byKey(const Key('player-playlist-title')), findsOneWidget);
     expect(find.text('我的播放列表'), findsWidgets);
+    expect(find.byKey(const Key('player-work-title-bar')), findsNothing);
 
     harness.playbackSource.clear();
     await tester.pump();
@@ -1174,5 +1291,341 @@ void main() {
     await pumpPlayer(tester);
 
     expect(find.textContaining('网络连接失败'), findsWidgets);
+  });
+
+  testWidgets('封面宽度有/无歌词一致（取较大的无歌词宽度），标题行间距符合预期', (tester) async {
+    for (final size in [
+      const Size(390, 844),
+      const Size(360, 640),
+      const Size(375, 667),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      harness.playback.seedPlayingTrack();
+      await tester.pumpWidget(
+        harness.app(PlayerPage(key: ValueKey<String>('lyric-${size.width}'))),
+      );
+      await pumpFrames(tester, count: 8);
+      await settleRealAsync(tester, ms: 40);
+      await pumpFrames(tester, count: 4);
+      await drainImageCacheTimers(tester);
+      final withLyric = tester.getSize(
+        find.byKey(const Key('player-cover-box')),
+      );
+      final lyricCoverBottom = tester
+          .getRect(find.byKey(const Key('player-cover-box')))
+          .bottom;
+      final lyricTitleTop = tester
+          .getRect(find.byKey(const Key('player-track-title')))
+          .top;
+      // 有歌词：封面与标题行之间应有固定间距（非紧贴）。
+      expect(
+        lyricTitleTop - lyricCoverBottom,
+        inInclusiveRange(6, 18),
+        reason: '$size 有歌词时封面与标题行之间应有 padding',
+      );
+
+      harness.playback.seedPlayingTrack(withLyric: false);
+      await tester.pumpWidget(
+        harness.app(PlayerPage(key: ValueKey<String>('no-${size.width}'))),
+      );
+      await pumpFrames(tester, count: 8);
+      await settleRealAsync(tester, ms: 40);
+      await pumpFrames(tester, count: 4);
+      await drainImageCacheTimers(tester);
+      final withoutLyric = tester.getSize(
+        find.byKey(const Key('player-cover-box')),
+      );
+
+      expect(
+        withLyric.width,
+        closeTo(withoutLyric.width, 0.5),
+        reason: '$size 有/无歌词封面宽度应一致',
+      );
+      expect(withLyric.height, closeTo(withoutLyric.height, 0.5));
+      // 取「无歌词时较大的宽度」：左右各 18 的页面 padding 之后占满。
+      expect(withoutLyric.width, closeTo(size.width - 36, 0.5));
+
+      // 无歌词：标题行上下留出接近的 padding。
+      final coverBottom = tester
+          .getRect(find.byKey(const Key('player-cover-box')))
+          .bottom;
+      final titleTop = tester
+          .getRect(find.byKey(const Key('player-track-title')))
+          .top;
+      final pathBottom = tester
+          .getRect(find.byKey(const Key('player-path')))
+          .bottom;
+      final controlsTop = tester
+          .getRect(find.byKey(const Key('player-bottom-controls')))
+          .top;
+      final gapAbove = titleTop - coverBottom;
+      final gapBelow = controlsTop - pathBottom;
+      expect(
+        (gapBelow - gapAbove).abs(),
+        lessThan(6),
+        reason: '$size 无歌词时标题行上下 padding 应接近（$gapAbove vs $gapBelow）',
+      );
+      expect(tester.takeException(), isNull, reason: '$size 布局异常');
+    }
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+  });
+
+  testWidgets('方形封面（1:1）有/无歌词封面宽度仍一致', (tester) async {
+    final coverUrl = TestData.playbackTrack().coverUrl!;
+    WorkCover.debugSetAspectRatio(coverUrl, 1.0);
+    addTearDown(WorkCover.debugClearAspectCache);
+    for (final size in [
+      const Size(390, 844),
+      const Size(360, 640),
+      const Size(375, 667),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+
+      harness.playback.seedPlayingTrack();
+      await tester.pumpWidget(
+        harness.app(
+          PlayerPage(key: ValueKey<String>('sq-lyric-${size.width}')),
+        ),
+      );
+      await pumpFrames(tester, count: 8);
+      await settleRealAsync(tester, ms: 40);
+      await pumpFrames(tester, count: 4);
+      await drainImageCacheTimers(tester);
+      final withLyric = tester.getSize(
+        find.byKey(const Key('player-cover-box')),
+      );
+      expect(withLyric.aspectRatio, closeTo(1.0, 0.01));
+
+      harness.playback.seedPlayingTrack(withLyric: false);
+      await tester.pumpWidget(
+        harness.app(PlayerPage(key: ValueKey<String>('sq-no-${size.width}'))),
+      );
+      await pumpFrames(tester, count: 8);
+      await settleRealAsync(tester, ms: 40);
+      await pumpFrames(tester, count: 4);
+      await drainImageCacheTimers(tester);
+      final withoutLyric = tester.getSize(
+        find.byKey(const Key('player-cover-box')),
+      );
+
+      expect(
+        withLyric.width,
+        closeTo(withoutLyric.width, 0.5),
+        reason: '$size 方形封面有/无歌词宽度应一致',
+      );
+      expect(withoutLyric.width, closeTo(size.width - 36, 0.5));
+      expect(tester.takeException(), isNull, reason: '$size 布局异常');
+    }
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+  });
+
+  testWidgets('封面页顶栏无标题；歌词页顶部两行标题（作品名在文件名上方）随歌词层移动', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+
+    // 封面页顶栏只有返回/更多，不再显示标题。
+    expect(find.byKey(const Key('player-back')), findsOneWidget);
+    expect(find.byKey(const Key('player-more')), findsOneWidget);
+    expect(find.byKey(const Key('player-work-title-bar')), findsNothing);
+    expect(find.byKey(const Key('lyrics-track-title')), findsNothing);
+
+    await enterLyricsMode(tester);
+    // 歌词页不再显示封面缩略图。
+    expect(find.byType(PlayerCoverThumb), findsNothing);
+    final workFinder = find.byKey(const Key('player-work-title-bar'));
+    final fileFinder = find.byKey(const Key('lyrics-track-title'));
+    expect(workFinder, findsOneWidget);
+    expect(fileFinder, findsOneWidget);
+    // 作品名在文件名上方。
+    final workRect = tester.getRect(workFinder);
+    final fileRect = tester.getRect(fileFinder);
+    expect(workRect.top, lessThan(fileRect.top));
+
+    // 右滑返回封面：标题行属于歌词层，跟手一起移动。
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('lyrics-fullscreen'))),
+    );
+    await tester.pump();
+    // 首个 move 只触发 drag start，后续 move 才产生跟手位移。
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    await gesture.moveBy(const Offset(60, 0));
+    await tester.pump();
+    final movedRect = tester.getRect(fileFinder);
+    expect(movedRect.left, greaterThan(fileRect.left + 60));
+    expect(find.byKey(const Key('player-cover')), findsOneWidget);
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('更多菜单不再全屏模糊（无 BackdropFilter）', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+
+    await tester.tap(find.byKey(const Key('player-more')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(find.byKey(const Key('player-more-menu')), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.text('定时关闭'), findsWidgets);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('队列全部来自同一作品时不重复显示作品名；混合作品时保留', (tester) async {
+    // 默认队列 3 首均来自 workId=1707990。
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+    await tester.tap(find.byKey(const Key('player-queue')));
+    await pumpFrames(tester, count: 6);
+
+    final queueList = find.byKey(const Key('player-queue-list'));
+    for (var i = 0; i < 3; i++) {
+      expect(
+        find.byKey(Key('player-queue-work-title-$i')),
+        findsNothing,
+        reason: '同作品队列不应逐行重复作品名',
+      );
+      final tile = tester.widget<ListTile>(
+        find.byKey(Key('player-queue-item-$i')),
+      );
+      expect(tile.subtitle, isNull);
+    }
+    await tester.tap(find.byKey(const Key('player-queue-close')));
+    await pumpFrames(tester, count: 6);
+
+    // 混合作品：保留每条作品名。
+    final otherWorkTrack = PlaybackTrack(
+      workId: 1800000,
+      workTitle: '另一部作品',
+      workNo: 'RJ01800000',
+      trackKey: '1800000/2001',
+      trackTitle: '另一作品的曲目',
+      url: 'https://example.com/other.mp3',
+      duration: const Duration(minutes: 3),
+      index: 0,
+      trackCount: 1,
+    );
+    harness.playback.seed(
+      queue: [TestData.playbackTrack(), otherWorkTrack],
+      currentIndex: 0,
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('player-queue')));
+    await pumpFrames(tester, count: 6);
+    expect(
+      find.descendant(
+        of: queueList,
+        matching: find.byKey(const Key('player-queue-work-title-0')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: queueList,
+        matching: find.byKey(const Key('player-queue-work-title-1')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('另一部作品'), findsWidgets);
+  });
+
+  testWidgets('歌词自由滚动后 4 秒无操作自动恢复跟随（恢复按钮已删除）', (tester) async {
+    harness.playback.seedPlayingTrack(lyric: TestData.longLyric());
+    await pumpPlayer(tester);
+    await enterLyricsMode(tester);
+
+    expect(find.byKey(const Key('lyrics-follow-button')), findsNothing);
+    // 跟随时不显示每行末尾的结束时间（非跟随状态才会出现，作为跟随状态探针）。
+    final cueTimes = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'lyrics-cue-time-',
+          ),
+    );
+    expect(cueTimes, findsNothing);
+
+    // 自由滚动 → 停止跟随（行末时间出现）。
+    await tester.fling(
+      find.byType(ListView).first,
+      const Offset(0, -600),
+      1200,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+    expect(find.byKey(const Key('lyrics-follow-button')), findsNothing);
+    expect(cueTimes, findsWidgets);
+
+    // 3.5 秒未到 4 秒：仍不跟随。
+    await tester.pump(const Duration(milliseconds: 3500));
+    expect(cueTimes, findsWidgets);
+
+    // 超过 4 秒无操作：自动恢复跟随。
+    await tester.pump(const Duration(milliseconds: 900));
+    await pumpFrames(tester, count: 10);
+    expect(cueTimes, findsNothing);
+    // 等待恢复跟随的滚动动画结束。
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('歌词滚动后继续操作会重置 4 秒自动恢复计时', (tester) async {
+    harness.playback.seedPlayingTrack(lyric: TestData.longLyric());
+    await pumpPlayer(tester);
+    await enterLyricsMode(tester);
+
+    final cueTimes = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'lyrics-cue-time-',
+          ),
+    );
+    await tester.fling(
+      find.byType(ListView).first,
+      const Offset(0, -600),
+      1200,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+    expect(cueTimes, findsWidgets);
+
+    // 3 秒后再次拖动歌词：计时重置。
+    await tester.pump(const Duration(seconds: 3));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('lyrics-fullscreen'))),
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, -40));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+
+    // 距上一次操作 3.5 秒：仍不跟随。
+    await tester.pump(const Duration(milliseconds: 3500));
+    expect(cueTimes, findsWidgets);
+    // 超过 4 秒：恢复跟随。
+    await tester.pump(const Duration(milliseconds: 900));
+    await pumpFrames(tester, count: 10);
+    expect(cueTimes, findsNothing);
+    await tester.pump(const Duration(milliseconds: 500));
   });
 }

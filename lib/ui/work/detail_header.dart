@@ -21,25 +21,46 @@ import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'work_actions.dart';
 
-/// 固定常驻头部：返回/更多 + 封面与完整标题 + 播放操作行 + 评分/标签。
+/// 详情页顶部操作行：返回 + 更多菜单。
 ///
-/// - 位于滚动区之外（页面 Column 顶部），不随文件列表滚动折叠；
-/// - 顺序：返回行 → 封面/标题 → 播放全部/下载/收藏 → 评分销量 → 标签；
-/// - 内容极高时（极长标题 + 小屏）头部内部可滚动，避免 overflow。
-class WorkDetailFixedHeader extends StatelessWidget {
-  const WorkDetailFixedHeader({
-    super.key,
-    required this.work,
-    required this.tracks,
-    required this.onEditionTap,
-    this.showLanguageEditions = true,
-    this.onReload,
-  });
+/// 随页面内容一起滚动（不再作为固定头部），返回与更多按钮在滚动前均可正常使用。
+class WorkDetailTopBar extends StatelessWidget {
+  const WorkDetailTopBar({super.key, required this.work, this.onReload});
 
   final Work work;
 
-  /// 播放全部 / 下载全部使用的曲目（偏好版本主列表）。
-  final List<PlayableTrack> tracks;
+  final VoidCallback? onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        IconButton(
+          tooltip: '返回',
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: const Icon(Icons.arrow_back_rounded),
+        ),
+        const Spacer(),
+        _HeaderMenuButton(work: work, onReload: onReload),
+        const SizedBox(width: 4),
+      ],
+    );
+  }
+}
+
+/// 基本信息区：评分销量 + 全部标签。
+///
+/// 位于封面/标题之后、播放操作行（[WorkDetailActions]）之前，属于页面同一个
+/// 滚动视图，不与下方文件列表分层。
+class WorkDetailMetaSection extends StatelessWidget {
+  const WorkDetailMetaSection({
+    super.key,
+    required this.work,
+    required this.onEditionTap,
+    this.showLanguageEditions = true,
+  });
+
+  final Work work;
 
   /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
   final void Function(String workno, String label) onEditionTap;
@@ -47,89 +68,17 @@ class WorkDetailFixedHeader extends StatelessWidget {
   /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
   final bool showLanguageEditions;
 
-  final VoidCallback? onReload;
-
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final editions = showLanguageEditions
         ? _collectEditions(work)
         : const <_EditionEntry>[];
-    final maxHeight = (MediaQuery.sizeOf(context).height * 0.52).clamp(
-      200.0,
-      440.0,
-    );
-    return Material(
-      color: theme.colorScheme.surface,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxHeight),
-            child: SingleChildScrollView(
-              physics: const ClampingScrollPhysics(),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: '返回',
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Icons.arrow_back_rounded),
-                      ),
-                      const Spacer(),
-                      _HeaderMenuButton(work: work, onReload: onReload),
-                      const SizedBox(width: 4),
-                    ],
-                  ),
-                  WorkDetailHeader(work: work),
-                  _DetailHeaderInfo(
-                    work: work,
-                    tracks: tracks,
-                    editions: editions,
-                    onEditionTap: onEditionTap,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Divider(
-            height: 0.6,
-            thickness: 0.6,
-            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 头部信息区：播放操作行 → 评分销量 → 标签列表。
-class _DetailHeaderInfo extends StatelessWidget {
-  const _DetailHeaderInfo({
-    required this.work,
-    required this.tracks,
-    required this.editions,
-    required this.onEditionTap,
-  });
-
-  final Work work;
-  final List<PlayableTrack> tracks;
-  final List<_EditionEntry> editions;
-  final void Function(String workno, String label) onEditionTap;
-
-  @override
-  Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          WorkDetailActions(work: work, tracks: tracks),
-          const SizedBox(height: 10),
           _RatingSalesRow(work: work),
           const SizedBox(height: 8),
           WorkMetaPills(
@@ -311,7 +260,7 @@ class _DetailTitleState extends State<_DetailTitle> {
     final style = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
       color: theme.colorScheme.onSurface,
       fontWeight: FontWeight.w600,
-      fontSize: 14,
+      fontSize: 17,
       height: 1.35,
     );
     return GestureDetector(

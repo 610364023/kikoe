@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart'
+    show
+        BorderRadius,
+        BoxDecoration,
+        Center,
+        Container,
+        Icons,
+        Scaffold,
+        SingleChildScrollView,
+        SizedBox,
+        Text,
+        TextAlign,
+        Theme,
+        ValueKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/app_theme.dart';
+import 'package:kikoe/data/models/work.dart';
+import 'package:kikoe/ui/common/work_card.dart';
+import 'package:kikoe/ui/common/work_cover.dart';
+
+import '../helpers/settle.dart';
+import '../helpers/test_app.dart';
+import '../helpers/test_data.dart';
+
+void main() {
+  late TestHarness harness;
+
+  setUp(() async {
+    harness = await TestHarness.create();
+  });
+
+  tearDown(() {
+    harness.dispose();
+  });
+
+  /// 以手机网格列宽（约 177）渲染单张卡片，避免桌面宽度下的布局差异。
+  Future<void> pumpCard(WidgetTester tester, Work work) async {
+    await setPhoneSurface(tester);
+    await drainImageCacheTimers(tester);
+    await tester.pumpWidget(
+      harness.app(
+        Scaffold(
+          body: SingleChildScrollView(
+            child: Center(
+              child: SizedBox(width: 177, child: WorkCard(work: work)),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 40);
+    await pumpFrames(tester, count: 2);
+    await drainImageCacheTimers(tester);
+  }
+
+  Finder cardFinder() => find.byType(WorkCard);
+
+  testWidgets('卡片：无阴影、淡描边、圆角 12，封面不叠加编号/日期徽章', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work);
+
+    final card = cardFinder();
+    expect(card, findsOneWidget);
+
+    final decorations = tester
+        .widgetList<Container>(
+          find.descendant(of: card, matching: find.byType(Container)),
+        )
+        .map((container) => container.decoration)
+        .whereType<BoxDecoration>()
+        .toList();
+    expect(
+      decorations.any(
+        (decoration) => decoration.boxShadow?.isNotEmpty ?? false,
+      ),
+      isFalse,
+      reason: '第十五轮起卡片不再使用阴影',
+    );
+    final cardDecoration = decorations.firstWhere(
+      (decoration) =>
+          decoration.border != null &&
+          decoration.borderRadius == BorderRadius.circular(AppRadius.md),
+    );
+    expect(cardDecoration.border!.top.width, 1);
+    expect(
+      cardDecoration.border!.top.color.a,
+      closeTo(0.55, 0.01),
+      reason: '淡描边使用 outlineVariant 约 0.55 alpha',
+    );
+
+    // 封面徽章关闭，编号/日期已移到信息区；封面本身不包含任何文字。
+    final cover = tester.widget<WorkCover>(find.byType(WorkCover));
+    expect(cover.showRjBadge, isFalse);
+    expect(cover.showDateBadge, isFalse);
+    expect(cover.borderRadius, 0);
+    expect(
+      find.descendant(of: find.byType(WorkCover), matching: find.byType(Text)),
+      findsNothing,
+    );
+  });
+
+  testWidgets('卡片：编号与日期同行（左右对齐），社团灰字在标题下方带小图标', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work);
+
+    final titleFinder = find.text(work.title);
+    final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
+    final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
+    final circleFinder = find.byKey(ValueKey('work-card-circle-${work.id}'));
+    expect(titleFinder, findsOneWidget);
+    expect(workNoFinder, findsOneWidget);
+    expect(dateFinder, findsOneWidget);
+    expect(circleFinder, findsOneWidget);
+
+    final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
+    final cardRect = tester.getRect(cardFinder());
+    final titleRect = tester.getRect(titleFinder);
+    final workNoRect = tester.getRect(workNoFinder);
+    final dateRect = tester.getRect(dateFinder);
+    final circleRect = tester.getRect(circleFinder);
+
+    // 编号与日期同一行（垂直中心一致），均在标题上方。
+    expect((workNoRect.center.dy - dateRect.center.dy).abs(), lessThan(2));
+    expect(workNoRect.bottom, lessThanOrEqualTo(titleRect.top + 0.5));
+    expect(dateRect.bottom, lessThanOrEqualTo(titleRect.top + 0.5));
+    // 编号左对齐、日期右对齐（贴卡片内容区左右边缘）。
+    expect(
+      (workNoRect.left - cardRect.left).abs(),
+      lessThanOrEqualTo(12),
+      reason: '编号应左对齐（卡片内边距 8）',
+    );
+    expect(
+      (cardRect.right - dateRect.right).abs(),
+      lessThanOrEqualTo(12),
+      reason: '日期应右对齐（卡片内边距 8）',
+    );
+    expect(dateRect.left, greaterThanOrEqualTo(workNoRect.left));
+    expect(
+      tester.widget<Text>(workNoFinder).textAlign,
+      TextAlign.left,
+      reason: '编号左对齐',
+    );
+    expect(
+      tester.widget<Text>(dateFinder).textAlign,
+      TextAlign.right,
+      reason: '日期右对齐',
+    );
+    // 社团灰字在标题下方，且前面有小图标。
+    expect(circleRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
+    expect(
+      find.descendant(
+        of: cardFinder(),
+        matching: find.byIcon(Icons.groups_rounded),
+      ),
+      findsOneWidget,
+      reason: '社团名前的组/社团小图标',
+    );
+
+    // 编号 / 日期 / 社团统一为浅灰小字（labelSmall + onSurfaceVariant）。
+    for (final finder in [workNoFinder, dateFinder, circleFinder]) {
+      final text = tester.widget<Text>(finder);
+      expect(text.style?.fontSize, 11);
+      expect(text.style?.color, scheme.onSurfaceVariant);
+    }
+
+    expect(find.text(work.workNo), findsOneWidget);
+    expect(find.text('2026-10-01'), findsOneWidget);
+    expect(find.text(work.displayCircle), findsOneWidget);
+
+    // 标题字号缩小（bodyMedium 14 → 13）。
+    final titleText = tester.widget<Text>(titleFinder);
+    expect(titleText.style?.fontSize, 13);
+  });
+
+  testWidgets('卡片：不再展示评分与销量，社团不再作为 pill', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work);
+
+    expect(find.byIcon(Icons.star_rounded), findsNothing);
+    expect(find.textContaining('销量'), findsNothing);
+    expect(find.text('4.62'), findsNothing);
+
+    // 社团为标题下方灰字，而不是 WorkMetaPills 里的 pill。
+    expect(find.text(work.displayCircle), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(WorkMetaPills),
+        matching: find.text(work.displayCircle),
+      ),
+      findsNothing,
+    );
+    // 其它 pill 保持不变：年龄分级与中文字幕仍在。
+    expect(
+      find.descendant(
+        of: find.byType(WorkMetaPills),
+        matching: find.text('全年龄'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(WorkMetaPills),
+        matching: find.text('中文字幕'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('卡片：发布日期缺失时不显示日期灰字', (tester) async {
+    const work = Work(
+      id: 424242,
+      title: '无日期作品',
+      circleName: '无糖可乐',
+      nsfw: false,
+      sourceId: 'RJ0999999',
+    );
+    await pumpCard(tester, work);
+
+    expect(find.byKey(const ValueKey('work-card-date-424242')), findsNothing);
+    expect(find.text('无日期作品'), findsOneWidget);
+    expect(find.text('RJ0999999'), findsOneWidget);
+    expect(find.text('无糖可乐'), findsOneWidget);
+  });
+}

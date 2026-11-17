@@ -343,6 +343,7 @@ class FakeKikoeruApi extends KikoeruApi {
   bool putReviewFails = false;
 
   int fetchMyReviewsCalls = 0;
+  final List<String?> fetchMyReviewsFilters = [];
   final List<PutReviewCall> putReviewCalls = [];
   final List<int> deleteReviewCalls = [];
 
@@ -353,21 +354,27 @@ class FakeKikoeruApi extends KikoeruApi {
     String? filter,
   }) async {
     fetchMyReviewsCalls++;
+    fetchMyReviewsFilters.add(filter);
     await _maybeDelay();
     _maybeFail();
+    final source = filter == null || filter.isEmpty
+        ? myReviews
+        : myReviews
+            .where((review) => review.progress == filter)
+            .toList(growable: false);
     final start = (page - 1) * pageSize;
-    final slice = start >= myReviews.length
+    final slice = start >= source.length
         ? <RemoteReview>[]
-        : myReviews.sublist(
+        : source.sublist(
             start,
-            (start + pageSize).clamp(0, myReviews.length),
+            (start + pageSize).clamp(0, source.length),
           );
     return ReviewPage(
       reviews: slice,
       pagination: Pagination(
         currentPage: page,
         pageSize: pageSize,
-        totalCount: myReviews.length,
+        totalCount: source.length,
       ),
     );
   }

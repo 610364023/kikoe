@@ -50,7 +50,7 @@ TranslationSettings _settings({
   bool enabled = true,
   String? apiKey = 'sk-test-key',
   TranslationLanguage language = TranslationLanguage.zhCN,
-  TranslationThinking thinking = TranslationThinking.off,
+  String thinking = 'none',
   String? model,
   Map<TranslationScene, bool>? scenes,
   Map<TranslationScene, TranslationProvider>? sceneProviders,
@@ -89,7 +89,7 @@ void main() {
       expect(controller.configured, isTrue);
       expect(controller.enabled, isTrue);
       expect(controller.targetLanguage, TranslationLanguage.zhCN);
-      expect(controller.thinking, TranslationThinking.off);
+      expect(controller.thinking, 'none');
       expect(controller.baseUrl, TranslationSettings.defaultBaseUrl);
       expect(controller.model, TranslationSettings.defaultModel);
       for (final scene in TranslationScene.values) {
@@ -384,7 +384,7 @@ void main() {
       final controller = await _build(deepseekApi: deepseek, bingApi: bing);
       expect(await controller.testConnection(), isTrue);
       expect(controller.testOk, isTrue);
-      expect(controller.testMessage, contains('DeepSeek 连接成功'));
+      expect(controller.testMessage, contains('LLM 连接成功'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
       expect(deepseek.pingCalls, 1);
       expect(bing.pingCalls, 1);
@@ -396,7 +396,7 @@ void main() {
       final bing = _FakeApi()..pingResult = true;
       final controller = await _build(deepseekApi: deepseek, bingApi: bing);
       expect(await controller.testConnection(), isFalse);
-      expect(controller.testMessage, contains('DeepSeek 连接失败'));
+      expect(controller.testMessage, contains('LLM 连接失败'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
       controller.dispose();
     });
@@ -410,7 +410,7 @@ void main() {
         bingApi: bing,
       );
       expect(await controller.testConnection(), isTrue);
-      expect(controller.testMessage, contains('DeepSeek 未配置 API Key'));
+      expect(controller.testMessage, contains('LLM 未配置 API Key'));
       expect(deepseek.pingCalls, 0);
       expect(bing.pingCalls, 1);
       controller.dispose();
@@ -441,10 +441,16 @@ void main() {
       controller.setTargetLanguage(TranslationLanguage.zhTW);
       expect(controller.targetLanguage, TranslationLanguage.zhTW);
 
-      controller.setThinking(TranslationThinking.max);
-      expect(controller.thinking, TranslationThinking.max);
+      // 思考等级是自由文本，读写原样保留（旧配置 none/low/high/max 也兼容）。
+      controller.setThinking('max');
+      expect(controller.thinking, 'max');
+      controller.setThinking('medium');
+      expect(controller.thinking, 'medium');
 
       controller.setBaseUrl('api.example.com/v1/');
+      expect(controller.baseUrl, 'https://api.example.com/v1');
+      // 用户填写完整 chat completions 端点时归一化为 Base URL，避免重复拼接。
+      controller.setBaseUrl('https://api.example.com/v1/chat/completions');
       expect(controller.baseUrl, 'https://api.example.com/v1');
 
       controller.setModel('deepseek-v4-pro');

@@ -13,10 +13,13 @@ import 'work_cover.dart';
 
 /// 作品卡片（唯一布局：信息流卡片）。
 ///
-/// 视觉约定（第十四轮）：
-/// - 无描边、轻阴影，圆角容器；
-/// - 封面**顶/左/右三边直接贴满**卡片（无 padding）；
-/// - 封面下方信息区使用与页面底色略有差异的表面色（浅色模式为白色）；
+/// 视觉约定（第十五轮）：
+/// - 无阴影，改用淡描边（outlineVariant 低透明度）区分层次，深浅色通用；
+/// - 圆角 [AppRadius.md]、标题字号 13，四周内边距等宽（8）；
+/// - 封面**顶/左/右三边直接贴满**卡片（无 padding），且不再叠加编号/日期徽章；
+/// - 编号（RJ/displayId）以浅灰小字放在标题上方，发售日期与社团以同样的
+///   浅灰小字放在标题下方（日期缺失则不显示）；
+/// - 不再展示评分与销量；社团不再用 pill 表示；
 /// - 标题完整显示、绝不截断（不设 maxLines、不使用省略号）。
 class WorkCard extends StatelessWidget {
   const WorkCard({
@@ -45,21 +48,26 @@ class WorkCard extends StatelessWidget {
       );
     }
     final progress = history?.progressRatio ?? 0;
-    final isDark = theme.brightness == Brightness.dark;
+    // 编号 / 日期 / 社团：统一的浅灰小字。
+    final metaStyle = theme.textTheme.labelSmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+      fontSize: 11,
+      height: 1.2,
+    );
+    final workNo = work.workNo;
+    final release = work.release?.trim() ?? '';
+    final circle = work.displayCircle;
     return KeyedSubtree(
       key: ValueKey('work-card-${work.id}'),
       child: Container(
         decoration: BoxDecoration(
           color: AppSurfaces.cardElevated(scheme),
           borderRadius: BorderRadius.circular(AppRadius.md),
-          // 轻阴影：让卡片从信息流底色中浮起；深色模式加重以保持层次。
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.10),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          // 淡描边替代阴影：层次更轻，且深浅色模式下都保持克制。
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.55),
+            width: 1,
+          ),
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -69,8 +77,14 @@ class WorkCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              // 封面顶/左/右三边贴满卡片，不保留任何内边距。
-              WorkCover(work: work, borderRadius: 0),
+              // 封面顶/左/右三边贴满卡片，不保留任何内边距；编号与日期
+              // 移到信息区，不再叠在封面上。
+              WorkCover(
+                work: work,
+                borderRadius: 0,
+                showRjBadge: false,
+                showDateBadge: false,
+              ),
               if (progress > 0.01)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
@@ -84,62 +98,86 @@ class WorkCard extends StatelessWidget {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+                // 上下左右间距等宽。
+                padding: const EdgeInsets.all(8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AutoTranslatedText(
-                      text: work.title,
-                      scene: TranslationScene.title,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                      ),
-                    ),
-                    if (work.rating > 0 || work.dlCount > 0) ...[
-                      const SizedBox(height: 3),
+                    // 编号与日期同一行：编号左对齐、日期右对齐（小灰字）。
+                    if (workNo.isNotEmpty || release.isNotEmpty) ...[
                       Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (work.rating > 0) ...[
-                            Icon(
-                              Icons.star_rounded,
-                              size: 13,
-                              color: Colors.amber.shade600,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              FormatUtils.rating(work.rating),
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
+                          if (workNo.isNotEmpty)
+                            Expanded(
+                              child: Text(
+                                workNo,
+                                key: ValueKey('work-card-workno-${work.id}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.left,
+                                style: metaStyle,
                               ),
-                            ),
-                          ],
-                          if (work.rating > 0 && work.dlCount > 0)
+                            )
+                          else
+                            const Spacer(),
+                          if (release.isNotEmpty)
                             Text(
-                              '  ·  ',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          if (work.dlCount > 0)
-                            Text(
-                              '${FormatUtils.count(work.dlCount)} 销量',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              FormatUtils.date(work.release),
+                              key: ValueKey('work-card-date-${work.id}'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.right,
+                              style: metaStyle,
                             ),
                         ],
                       ),
+                      const SizedBox(height: 2),
                     ],
+                    AutoTranslatedText(
+                      key: ValueKey('work-card-title-${work.id}'),
+                      text: work.title,
+                      scene: TranslationScene.title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (circle.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.groups_rounded,
+                              size: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 3),
+                            Flexible(
+                              child: Text(
+                                circle,
+                                key: ValueKey('work-card-circle-${work.id}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: metaStyle,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    // 社团改为灰字后仍参与「是否展示其他 pill」的判断，
+                    // 保证 R18 / 全年龄 / 字幕 / 声优 / 普通标签的展示与之前一致。
                     if (work.tags.isNotEmpty ||
                         work.hasSubtitle ||
                         work.nsfw ||
                         work.displayCircle.isNotEmpty ||
                         work.vas.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      WorkMetaPills(work: work),
+                      // 社团不再以 pill 展示（改为标题下方的浅灰小字）。
+                      WorkMetaPills(work: work, showCircle: false),
                     ],
                   ],
                 ),
@@ -284,10 +322,7 @@ class WorkListRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (trailing != null) ...[
-                  const SizedBox(width: 6),
-                  trailing!,
-                ],
+                if (trailing != null) ...[const SizedBox(width: 6), trailing!],
               ],
             ),
           ),
@@ -305,12 +340,16 @@ class WorkMetaPills extends StatelessWidget {
     this.maxCv = 0,
     this.multilingualLabel,
     this.onMultilingualTap,
+    this.showCircle = true,
   });
 
   final Work work;
 
   /// 兼容旧参数（CV 不再以徽章展示）。
   final int maxCv;
+
+  /// 是否用 pill 展示社团名。作品卡片已改为标题下方浅灰小字，传 `false`。
+  final bool showCircle;
 
   /// 多语言 pill 文案（如「多语言」）；非空时插在年龄/字幕之后、普通标签之前。
   final String? multilingualLabel;
@@ -322,8 +361,8 @@ class WorkMetaPills extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final badges = <Widget>[
-      // 社团标签放在最前（年龄分级之前）。
-      if (work.displayCircle.isNotEmpty)
+      // 社团标签放在最前（年龄分级之前）；作品卡片不再使用 pill。
+      if (showCircle && work.displayCircle.isNotEmpty)
         _Pill(
           text: work.displayCircle,
           background: theme.colorScheme.secondaryContainer,
@@ -361,11 +400,13 @@ class WorkMetaPills extends StatelessWidget {
       );
     }
     final tags = work.tags
-        .map((tag) => _Pill(
-              text: tag.localizedName('zh'),
-              background: theme.colorScheme.surfaceContainerHighest,
-              foreground: theme.colorScheme.onSurfaceVariant,
-            ))
+        .map(
+          (tag) => _Pill(
+            text: tag.localizedName('zh'),
+            background: theme.colorScheme.surfaceContainerHighest,
+            foreground: theme.colorScheme.onSurfaceVariant,
+          ),
+        )
         .toList();
     final vaPills = [
       for (final va in work.vas)
@@ -475,6 +516,7 @@ class WorkRelationPills extends StatelessWidget {
     return Wrap(spacing: 5, runSpacing: 5, children: pills);
   }
 }
+
 /// 兼容旧代码：列表行别名。
 @Deprecated('请使用 WorkListRow')
 class WorkListTile extends StatelessWidget {
@@ -514,10 +556,3 @@ class WorkListTile extends StatelessWidget {
     );
   }
 }
-
-
-
-
-
-
-

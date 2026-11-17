@@ -13,7 +13,7 @@ import 'translation_settings.dart';
 ///
 /// 职责：
 /// - 持有翻译设置（[TranslationSettings]）、本地缓存（[TranslationCache]）与
-///   各渠道客户端（DeepSeek / Bing 免费）；
+///   各渠道客户端（LLM / Bing 免费）；
 /// - 每个场景（标题 / 文件名 / 台本 / 歌词）独立配置「启用开关 + 使用渠道」；
 /// - 翻译前本地检测「已是目标语言」→ 直接返回 null（不发起请求）；
 /// - 所有失败（未配置、网络异常、模型拒答）统一返回 `null` / 原文，绝不抛错；
@@ -78,7 +78,7 @@ class TranslationController extends ChangeNotifier {
   /// 总开关。
   bool get enabled => _s.enabled;
 
-  /// DeepSeek API Key 是否已配置（Bing 免费渠道不需要 Key）。
+  /// LLM API Key 是否已配置（Bing 免费渠道不需要 Key）。
   bool get configured => (_apiKey?.trim().isNotEmpty ?? false);
 
   /// 是否至少有一个启用场景具备可用的翻译渠道。
@@ -96,13 +96,13 @@ class TranslationController extends ChangeNotifier {
   /// 目标语言。
   TranslationLanguage get targetLanguage => _s.targetLanguage;
 
-  /// 思考等级（映射 `reasoning_effort`，仅 DeepSeek 渠道使用）。
-  TranslationThinking get thinking => _s.thinking;
+  /// 思考等级（自由文本，映射请求体 `reasoning_effort`，仅 LLM 渠道使用）。
+  String get thinking => _s.thinking;
 
-  /// DeepSeek 服务 Base URL（Bing 使用内置地址）。
+  /// LLM 服务 Base URL（Bing 使用内置地址）。
   String get baseUrl => _s.baseUrl;
 
-  /// DeepSeek 模型名。
+  /// LLM 模型名。
   String get model => _s.model;
 
   /// 场景开关。
@@ -113,7 +113,7 @@ class TranslationController extends ChangeNotifier {
       _s.providerFor(scene);
 
   /// 场景当前是否可翻译：总开关开启、场景开启，且渠道可用
-  /// （Bing 恒定可用；DeepSeek 需要已配置 API Key）。
+  /// （Bing 恒定可用；LLM 需要已配置 API Key）。
   bool isSceneAvailable(TranslationScene scene) {
     if (!_ready || !enabled || !isSceneEnabled(scene)) return false;
     final provider = providerFor(scene);
@@ -135,7 +135,7 @@ class TranslationController extends ChangeNotifier {
     return '${key.substring(0, 4)}••••${key.substring(key.length - 4)}';
   }
 
-  /// 最近一次「测试连接」结果文案（可能多行，覆盖 DeepSeek 与 Bing）。
+  /// 最近一次「测试连接」结果文案（可能多行，覆盖 LLM 与 Bing）。
   String? get testMessage => _testMessage;
 
   /// 最近一次「测试连接」是否成功。
@@ -342,7 +342,7 @@ class TranslationController extends ChangeNotifier {
   Future<String?> translatePlaylistTrack(String name) =>
       translate(name, TranslationScene.playlistTrack);
 
-  /// 测试连接：DeepSeek（若已配置 Key）与 Bing 免费通道都会各自探测一次。
+  /// 测试连接：LLM（若已配置 Key）与 Bing 免费通道都会各自探测一次。
   ///
   /// 返回是否所有「已配置 / 可测」渠道都成功；详细结果见 [testMessage]。
   Future<bool> testConnection() async {
@@ -356,21 +356,21 @@ class TranslationController extends ChangeNotifier {
     var ok = true;
     if (configured) {
       final watch = Stopwatch()..start();
-      var deepseekOk = false;
+      var llmOk = false;
       try {
-        deepseekOk = await _deepseekClient().ping();
+        llmOk = await _deepseekClient().ping();
       } catch (_) {
-        deepseekOk = false;
+        llmOk = false;
       }
       watch.stop();
       messages.add(
-        deepseekOk
-            ? 'DeepSeek 连接成功 · ${watch.elapsedMilliseconds} ms'
-            : 'DeepSeek 连接失败（检查 Key / 模型 / 网络）',
+        llmOk
+            ? 'LLM 连接成功 · ${watch.elapsedMilliseconds} ms'
+            : 'LLM 连接失败（检查 Endpoint / Key / 模型 / 网络）',
       );
-      if (!deepseekOk) ok = false;
+      if (!llmOk) ok = false;
     } else {
-      messages.add('DeepSeek 未配置 API Key');
+      messages.add('LLM 未配置 API Key');
     }
     final bingWatch = Stopwatch()..start();
     var bingOk = false;
@@ -416,7 +416,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 设置场景渠道（DeepSeek / Bing 免费）。
+  /// 设置场景渠道（LLM / Bing 免费）。
   void setSceneProvider(TranslationScene scene, TranslationProvider provider) {
     _s.setSceneProvider(scene, provider);
     _notify();
@@ -428,7 +428,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  void setThinking(TranslationThinking value) {
+  void setThinking(String value) {
     _s.thinking = value;
     _invalidateClient();
     _notify();
@@ -446,7 +446,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 保存 DeepSeek API Key（写入系统安全存储）。
+  /// 保存 LLM API Key（写入系统安全存储）。
   Future<void> setApiKey(String value) async {
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
@@ -459,7 +459,7 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 清除 DeepSeek API Key。
+  /// 清除 LLM API Key。
   Future<void> clearApiKey() async {
     await _s.clearApiKey();
     _apiKey = null;
@@ -491,7 +491,7 @@ class TranslationController extends ChangeNotifier {
     final override = _deepseekApiOverride;
     if (override != null) return override;
     final signature =
-        '$baseUrl|${_apiKey ?? ''}|$model|${thinking.apiValue}|${targetLanguage.code}';
+        '$baseUrl|${_apiKey ?? ''}|$model|$thinking|${targetLanguage.code}';
     final existing = _cachedDeepseekClient;
     if (existing != null && _deepseekClientSignature == signature) {
       return existing;

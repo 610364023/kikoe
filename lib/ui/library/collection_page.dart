@@ -9,6 +9,7 @@ import '../../data/models/work.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playlist_state.dart';
 import '../../state/search_state.dart';
+import '../common/cloud_sync_status_icon.dart';
 import '../common/pill_widgets.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
@@ -80,8 +81,8 @@ class _CollectionPageState extends State<CollectionPage>
       appBar: AppBar(
         title: const Text('资料库'),
         actions: [
-          // 收藏 Tab：云端收藏同步入口（未登录时隐藏，不做登录提示）。
-          if (_index == 0) const _FavoritesSyncButton(),
+          // 收藏 Tab：云端同步状态（仅离线/失败时显示图标，不提供显式同步）。
+          if (_index == 0) const CloudSyncStatusIcon(),
           // 下载管理二级入口（带进行中数量角标）。
           const _DownloadsEntryButton(),
           const SizedBox(width: 4),
@@ -153,7 +154,7 @@ class _CollectionPageState extends State<CollectionPage>
             onLongPressWork: (work) =>
                 _showFavoriteActions(context, work, selected),
             onRefresh: collection.canSyncFavorites
-                ? () => _syncFavorites(context)
+                ? () => collection.autoSyncFavorites(force: true)
                 : null,
             emptyState: EmptyState(
               title: selected == null ? '还没有收藏' : '收藏夹还是空的',
@@ -239,19 +240,6 @@ class _CollectionPageState extends State<CollectionPage>
         ],
       ),
     );
-  }
-
-  Future<void> _syncFavorites(BuildContext context) async {
-    final state = context.read<CollectionState>();
-    if (!state.canSyncFavorites) return;
-    await state.syncFavorites();
-    if (!context.mounted) return;
-    final error = state.favoritesSyncError;
-    if (error != null && error.isNotEmpty) {
-      showSnack(context, error, error: true);
-    } else {
-      showSnack(context, '云端收藏已同步');
-    }
   }
 
   Future<void> _showFavoriteActions(
@@ -947,45 +935,6 @@ class _CloudBadge extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // 云端收藏同步 / 下载管理入口
 // ---------------------------------------------------------------------------
-
-/// AppBar 里的云端收藏同步按钮（未登录时隐藏，不做登录提示）。
-class _FavoritesSyncButton extends StatelessWidget {
-  const _FavoritesSyncButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final canSync = context.select<CollectionState, bool>(
-      (state) => state.canSyncFavorites,
-    );
-    if (!canSync) return const SizedBox.shrink();
-    final syncing = context.select<CollectionState, bool>(
-      (state) => state.isSyncingFavorites,
-    );
-    return IconButton(
-      tooltip: syncing ? '正在同步收藏' : '同步收藏',
-      onPressed: syncing ? null : () => _sync(context),
-      icon: syncing
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
-            )
-          : const Icon(Icons.sync_rounded),
-    );
-  }
-
-  Future<void> _sync(BuildContext context) async {
-    final state = context.read<CollectionState>();
-    await state.syncFavorites();
-    if (!context.mounted) return;
-    final error = state.favoritesSyncError;
-    if (error != null && error.isNotEmpty) {
-      showSnack(context, error, error: true);
-    } else {
-      showSnack(context, '云端收藏已同步');
-    }
-  }
-}
 
 /// AppBar 下载管理二级入口：进行中任务数量以角标显示。
 class _DownloadsEntryButton extends StatelessWidget {

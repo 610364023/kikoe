@@ -11,6 +11,7 @@ import 'package:flutter/material.dart'
         ValueKey;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 
@@ -216,9 +217,9 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
-    // 回到首页信息流（作品卡片 + 底部悬浮分段恢复）。
+    // 回到首页信息流（作品卡片；热门/推荐信息流与悬浮分段已移除）。
     expect(find.byKey(ValueKey('work-card-${work.id}')), findsWidgets);
-    expect(find.byKey(const ValueKey('home-tab-latest')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
   });
 
   testWidgets('全屏预选框覆盖信息流：点击空白区域不收起', (tester) async {
@@ -312,7 +313,10 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
     expect(inputText(tester), isEmpty);
-    expect(find.text('最新'), findsOneWidget);
+    // 热门/推荐信息流与底部悬浮分段已移除，回到首页只看到最新流卡片。
+    expect(find.text('最新'), findsNothing);
+    expect(find.text('热门'), findsNothing);
+    expect(find.byKey(const ValueKey('work-card-1707990')), findsWidgets);
   });
 
   testWidgets('内嵌标签可点击删除，历史 DSL 点击转标签并搜索', (tester) async {
@@ -412,6 +416,48 @@ void main() {
     expect(find.text('仅中文字幕'), findsNothing);
   });
 
+  testWidgets('筛选面板支持随机排序：选中后隐藏升降序，应用后随搜索生效', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    // 先发起一次搜索，应用筛选时才会重新提交查询。
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '雨',
+    );
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(search.lastQuery, isNotNull);
+
+    await tester.tap(find.byKey(const ValueKey('home-search-filter')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('筛选'), findsWidgets);
+
+    // 排序下拉里提供「随机 / 更好随机」。
+    await tester.tap(find.text('发售日期').first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('随机'), findsWidgets);
+    expect(find.text('更好随机'), findsOneWidget);
+    await tester.tap(find.text('随机').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 随机排序与方向无关：升/降序分段隐藏，改为提示文案。
+    expect(find.text('降序'), findsNothing);
+    expect(find.text('升序'), findsNothing);
+    expect(find.text('随机排序不使用升序 / 降序'), findsOneWidget);
+
+    await tester.tap(find.text('应用'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 8);
+    expect(search.lastQuery?.order, WorkOrder.random);
+  });
+
   testWidgets('高级搜索面板可打开并取消', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
@@ -422,6 +468,20 @@ void main() {
     expect(find.text('高级搜索'), findsWidgets);
     expect(find.text('应用并搜索'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
+
+    // 高级搜索同样提供随机排序，且随机时隐藏升降序。
+    await tester.ensureVisible(find.text('发布日期'));
+    await tester.pump();
+    await tester.tap(find.text('发布日期'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('随机'), findsWidgets);
+    expect(find.text('更好随机'), findsOneWidget);
+    await tester.tap(find.text('更好随机'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('随机排序不使用升序 / 降序'), findsOneWidget);
+    expect(find.text('降序'), findsNothing);
 
     await tester.tap(find.text('取消'));
     await tester.pump();

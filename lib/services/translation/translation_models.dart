@@ -1,7 +1,7 @@
 /// AI 翻译子系统的基础枚举与常量。
 ///
 /// 设计原则：
-/// - 枚举 `value` / `apiValue` / `code` 是持久化与接口传输使用的稳定字符串，
+/// - 枚举 `value` / `code` 是持久化与接口传输使用的稳定字符串，
 ///   修改枚举名不会破坏已保存的设置与缓存 key；
 /// - 所有 label / description 为中文 UI 文案，可直接用于设置页与提示。
 library;
@@ -59,42 +59,22 @@ enum TranslationScene {
   }
 }
 
-/// 思考等级：映射 DeepSeek `reasoning_effort` 参数。
+/// 默认思考等级（映射 `reasoning_effort`），等同 DeepSeek 的 `none`。
 ///
-/// 官方实测有效值：`none` / `low` / `high` / `max`；
-/// `none` 时响应 usage 中不会出现 reasoning_tokens，速度最快。
-enum TranslationThinking {
-  off('none', '关闭', '不产生思考过程，速度最快，适合标题与字幕'),
-  low('low', '低', '轻度思考，兼顾速度与质量'),
-  high('high', '高', '充分思考，翻译质量更好但更慢、更贵'),
-  max('max', '最高', '最充分的思考，耗时最长，仅建议用于台本长文');
-
-  const TranslationThinking(this.apiValue, this.label, this.description);
-
-  /// `reasoning_effort` 取值的稳定字符串。
-  final String apiValue;
-  final String label;
-  final String description;
-
-  /// 是否会产生 reasoning tokens（用于设置页费用提示）。
-  bool get usesReasoning => this != TranslationThinking.off;
-
-  static TranslationThinking fromValue(String? raw) {
-    final value = (raw ?? '').trim();
-    for (final thinking in TranslationThinking.values) {
-      if (thinking.apiValue == value || thinking.name == value) return thinking;
-    }
-    return TranslationThinking.off;
-  }
-}
+/// 思考等级由用户以自由文本填写（deepseek 官方值：none / low / high / max，
+/// 其他 OpenAI 兼容服务也可填自己的取值），这里只保留默认值。
+const String defaultThinkingLevel = 'none';
 
 /// 翻译渠道：每个场景可独立选择。
 enum TranslationProvider {
-  /// DeepSeek：需要 API Key，质量更好，可调思考等级。
+  /// LLM：任意 OpenAI Chat Completions 兼容 API（默认 DeepSeek），
+  /// 需要 API Key，可调思考等级。
+  ///
+  /// 持久化的 [value] 保持 `deepseek` 不变，旧配置切换后仍然有效。
   deepseek(
     'deepseek',
-    'DeepSeek',
-    '需要 API Key，质量更好，可调节思考等级',
+    'LLM',
+    'OpenAI Chat Completions 兼容 API（默认 DeepSeek），需要 Key',
     requiresApiKey: true,
   ),
 
@@ -139,7 +119,7 @@ enum TranslationLanguage {
     this.englishName,
   );
 
-  /// BCP-47 语言代码（持久化 / 缓存 key / DeepSeek 提示词使用）。
+  /// BCP-47 语言代码（持久化 / 缓存 key / LLM 提示词使用）。
   final String code;
 
   /// Bing 翻译接口使用的语言码（zh-Hans / zh-Hant / en / ja）。

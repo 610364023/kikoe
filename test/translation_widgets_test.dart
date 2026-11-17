@@ -303,9 +303,12 @@ void main() {
       expect(find.text('启用 AI 翻译'), findsOneWidget);
       expect(find.text('目标语言'), findsOneWidget);
       expect(find.text('思考等级'), findsOneWidget);
-      expect(find.text('DeepSeek API Key'), findsOneWidget);
+      expect(find.text('LLM Endpoint'), findsOneWidget);
+      expect(find.text('LLM API Key'), findsOneWidget);
       expect(find.text('Bing 免费通道'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
+      // 渠道名统一显示 LLM（不再出现 DeepSeek 用户可见文案）。
+      expect(find.textContaining('DeepSeek'), findsNothing);
       for (final scene in TranslationScene.values) {
         expect(find.text(scene.label), findsOneWidget);
       }
@@ -324,12 +327,98 @@ void main() {
       // 把第一个场景（标题）切到 Bing。
       await tester.tap(find.byType(DropdownButton<TranslationProvider>).first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Bing 免费').last);
+      await tester.tap(find.text('Bing').last);
       await tester.pumpAndSettle();
       expect(
         controller.providerFor(TranslationScene.title),
         TranslationProvider.bing,
       );
+      controller.dispose();
+    });
+
+    testWidgets('思考等级为文本框：默认 none，可自由填写并保存', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      final field = find.byKey(const Key('translation-thinking-field'));
+      expect(field, findsOneWidget);
+      expect(
+        (tester.widget<TextField>(field).controller?.text),
+        'none',
+      );
+
+      await tester.enterText(field, 'medium');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(controller.thinking, 'medium');
+
+      // 留空提交回退默认 none。
+      await tester.enterText(field, '   ');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(controller.thinking, 'none');
+      controller.dispose();
+    });
+
+    testWidgets('LLM Endpoint 弹窗可填写任意兼容地址并归一化', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      await tester.ensureVisible(find.widgetWithText(TextButton, '编辑'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '编辑'));
+      await tester.pumpAndSettle();
+      expect(find.text('LLM Endpoint'), findsWidgets);
+      expect(find.textContaining('OpenAI Chat Completions'), findsWidgets);
+
+      final dialogField = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(
+        dialogField,
+        'https://llm.example.com/v1/chat/completions',
+      );
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(controller.baseUrl, 'https://llm.example.com/v1');
+      // 让 SnackBar 的 2s 计时器走完，避免用例结束时有挂起定时器。
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      controller.dispose();
+    });
+
+    testWidgets('Endpoint 校验：非法地址拒绝保存', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      await tester.ensureVisible(find.widgetWithText(TextButton, '编辑'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, '编辑'));
+      await tester.pumpAndSettle();
+      final dialogField = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(dialogField, 'not a url');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('请输入 http'), findsOneWidget);
+      expect(controller.baseUrl, TranslationSettings.defaultBaseUrl);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
       controller.dispose();
     });
 

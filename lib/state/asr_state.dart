@@ -168,15 +168,6 @@ class AsrState extends ChangeNotifier {
     _notify(immediate: true);
   }
 
-  /// 是否启用百炼内置敏感词表（默认关闭）。
-  bool get useSystemSensitiveWordFilter =>
-      services.settings.asrUseSystemSensitiveWordFilter;
-
-  Future<void> setUseSystemSensitiveWordFilter(bool value) async {
-    services.settings.asrUseSystemSensitiveWordFilter = value;
-    _notify(immediate: true);
-  }
-
   int get chunkSeconds => services.settings.asrChunkSeconds;
 
   int get concurrency => services.settings.asrConcurrency;
@@ -242,7 +233,6 @@ class AsrState extends ChangeNotifier {
     apiKey: _dashscopeApiKey?.trim() ?? '',
     modelId: filetransModel,
     languageHint: languageHint,
-    useSystemSensitiveWordFilter: useSystemSensitiveWordFilter,
     autoSave: services.settings.asrAutoSave,
   );
 

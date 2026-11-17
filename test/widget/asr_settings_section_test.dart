@@ -30,7 +30,7 @@ void main() {
     await settleRealAsync(tester, ms: 120);
   }
 
-  testWidgets('百炼：显示模型 / 语言 / 敏感词 / 自动保存，隐藏旧分段并发', (tester) async {
+  testWidgets('百炼：显示模型 / 语言 / 自动保存，隐藏旧分段并发与敏感词开关', (tester) async {
     harness.asr.setProvider(AsrProvider.dashscope);
     await pumpSection(tester);
 
@@ -42,7 +42,9 @@ void main() {
     for (final label in ['日语', '中文', '英语', '韩语', '自动']) {
       expect(find.text(label), findsOneWidget, reason: '缺少语言选项 $label');
     }
-    expect(find.text('使用百炼内置敏感词表'), findsOneWidget);
+    // 敏感词开关已删除：设置页不再出现，程序内固定关闭。
+    expect(find.text('使用百炼内置敏感词表'), findsNothing);
+    expect(find.textContaining('敏感词'), findsNothing);
     expect(find.text('自动保存生成结果'), findsOneWidget);
     expect(find.textContaining('12 小时 / 2GB'), findsWidgets);
     expect(find.textContaining('档案 → ASR 任务'), findsOneWidget);
@@ -52,6 +54,17 @@ void main() {
     // 已移除自动双语字幕开关；改为提示可手动翻译单份歌词。
     expect(find.byKey(const Key('asr-bilingual-switch')), findsNothing);
     expect(find.textContaining('手动翻译'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
+  testWidgets('旧存储中的敏感词开关键被忽略，不报错也不显示', (tester) async {
+    harness.settings.setExtra('asrUseSystemSensitiveWordFilter', true);
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    expect(find.text('使用百炼内置敏感词表'), findsNothing);
+    expect(find.textContaining('敏感词'), findsNothing);
     expect(tester.takeException(), isNull);
     await flushTimers(tester);
   });
@@ -67,20 +80,6 @@ void main() {
     await settleRealAsync(tester, ms: 80);
 
     expect(harness.asr.languageHint, 'zh');
-    await flushTimers(tester);
-  });
-
-  testWidgets('内置敏感词表开关默认关闭，可开启', (tester) async {
-    harness.asr.setProvider(AsrProvider.dashscope);
-    await pumpSection(tester);
-
-    expect(harness.asr.useSystemSensitiveWordFilter, isFalse);
-    await tester.tap(find.text('使用百炼内置敏感词表'));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-    await settleRealAsync(tester, ms: 80);
-
-    expect(harness.asr.useSystemSensitiveWordFilter, isTrue);
     await flushTimers(tester);
   });
 
@@ -116,7 +115,6 @@ void main() {
     expect(find.text('分段时长'), findsOneWidget);
     expect(find.text('并发转写数'), findsOneWidget);
     expect(find.text('使用百炼内置敏感词表'), findsNothing);
-    expect(find.text('自动保存生成结果'), findsOneWidget);
-    await flushTimers(tester);
+    expect(find.text('自动保存生成结果'), findsOneWidget);    await flushTimers(tester);
   });
 }

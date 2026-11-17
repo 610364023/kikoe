@@ -61,12 +61,13 @@ abstract class TranslationApi {
   void dispose();
 }
 
-/// DeepSeek（OpenAI 兼容）翻译客户端。
+/// LLM（OpenAI Chat Completions 兼容）翻译客户端。
 ///
-/// 请求约定（已用真实 Key 实测）：
+/// 默认对接 DeepSeek 官方端点，也可配置为任意兼容 API：
 /// - `POST {base}/chat/completions`，Header `Authorization: Bearer <key>`；
 /// - body `{model, messages, temperature, max_tokens, reasoning_effort}`；
-/// - `reasoning_effort` 支持 `none` / `low` / `high` / `max`（非法值返回 422）；
+/// - `reasoning_effort` 为自由文本：DeepSeek 支持 `none` / `low` / `high` / `max`
+///   （非法值返回 422），其他服务可填自定义取值；默认 `none`；
 /// - `GET {base}/models` 用于测试连通性；
 /// - 拒答表现为 HTTP 200 + `finish_reason=stop` + 一段 “I cannot / 抱歉” 文本，
 ///   因此需要按内容启发式识别；`finish_reason=content_filter` 同样视为拒答。
@@ -78,7 +79,7 @@ class TranslationClient implements TranslationApi {
     required String baseUrl,
     required String apiKey,
     required String model,
-    this.thinking = TranslationThinking.off,
+    String thinking = defaultThinkingLevel,
     this.targetLanguage = TranslationLanguage.zhCN,
     Dio? dio,
     Duration requestTimeout = defaultTimeout,
@@ -86,6 +87,9 @@ class TranslationClient implements TranslationApi {
   }) : baseUrl = baseUrl.trim(),
        apiKey = apiKey.trim(),
        model = model.trim().isEmpty ? 'deepseek-flash' : model.trim(),
+       thinking = thinking.trim().isEmpty
+           ? defaultThinkingLevel
+           : thinking.trim(),
        _ownsDio = dio == null,
        _dio = dio ?? _createDio(requestTimeout),
        maxBatchLines = maxBatchLines <= 0 ? maxBatchSize : maxBatchLines;
@@ -105,7 +109,9 @@ class TranslationClient implements TranslationApi {
   final String baseUrl;
   final String apiKey;
   final String model;
-  final TranslationThinking thinking;
+
+  /// 思考等级（请求体 `reasoning_effort`），默认 `none`。
+  final String thinking;
   final TranslationLanguage targetLanguage;
   final int maxBatchLines;
 
@@ -139,6 +145,14 @@ class TranslationClient implements TranslationApi {
     if (value.isEmpty) return '';
     while (value.endsWith('/')) {
       value = value.substring(0, value.length - 1);
+    }
+    // 用户若填了完整 chat 端点，测试连接仍探测其 Base 下的 /models。
+    const completionsSuffix = '/chat/completions';
+    if (value.toLowerCase().endsWith(completionsSuffix)) {
+      value = value.substring(0, value.length - completionsSuffix.length);
+      while (value.endsWith('/')) {
+        value = value.substring(0, value.length - 1);
+      }
     }
     if (value.toLowerCase().endsWith('/models')) return value;
     return '$value/models';
@@ -487,8 +501,8 @@ class TranslationClient implements TranslationApi {
       'temperature': 0.2,
       'max_tokens': maxTokens,
       'stream': false,
-      // 思考等级为 none 时服务端不产生 reasoning tokens。
-      'reasoning_effort': thinking.apiValue,
+      // 思考等级（自由文本）：默认 none 时服务端不产生 reasoning tokens。
+      'reasoning_effort': thinking,
     };
     final response = await _postChat(body);
     final status = response.statusCode ?? 0;

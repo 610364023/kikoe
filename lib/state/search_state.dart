@@ -239,6 +239,12 @@ class CollectionState extends ChangeNotifier {
 
   String? get favoritesSyncError => _favoritesSyncError;
 
+  /// 云端同步当前不可用（已登录但最近一次同步失败 / 离线）。
+  ///
+  /// UI 用它决定是否在右上角显示「离线」云图标。
+  bool get favoritesSyncUnavailable =>
+      canSyncFavorites && _favoritesSyncError != null;
+
   List<FavoriteEntry> get favorites => List.unmodifiable(_favorites);
 
   List<LocalPlaylist> get playlists => List.unmodifiable(_playlists);
@@ -443,11 +449,31 @@ class CollectionState extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // 云端收藏同步（/api/review）
+  // 云端收藏同步（/api/review，收藏 = progress: marked）
   // ---------------------------------------------------------------------------
 
+  /// 自动同步冷却时间：无失败且最近成功同步过时跳过重复请求。
+  static const Duration _autoSyncInterval = Duration(minutes: 5);
+
+  /// 自动同步云端收藏（静默）：启动、登录、回到前台、下拉刷新时调用。
+  ///
+  /// 不再提供显式「立即同步」按钮；同步失败也不弹错误，由 UI 右上角的
+  /// 离线云图标提示，用户点击图标可重试。
+  Future<void> autoSyncFavorites({bool force = false}) async {
+    if (!canSyncFavorites) return;
+    if (_syncingFavorites) return;
+    final last = _lastFavoritesSyncedAt;
+    if (!force &&
+        _favoritesSyncError == null &&
+        last != null &&
+        DateTime.now().difference(last) < _autoSyncInterval) {
+      return;
+    }
+    await syncFavorites();
+  }
+
   /// 与账号云端收藏双向同步：
-  /// 1. 拉取全部云端标记（works + userRating/review_text/progress）；
+  /// 1. 拉取 `filter=marked` 的云端标记（只同步真正的「收藏」，不含收听进度）；
   /// 2. 云端 → 本地（新增/更新）；
   /// 3. 本地 → 云端（推送尚未同步的收藏，progress=marked）；
   /// 4. 云端已删除的已同步条目从本地移除。
@@ -456,7 +482,7 @@ class CollectionState extends ChangeNotifier {
     final auth = _auth;
     if (api == null || auth == null) return;
     if (!auth.isLoggedIn) {
-      _favoritesSyncError = '登录后可同步云端收藏';
+      _favoritesSyncError = null;
       notifyListeners();
       return;
     }
@@ -469,11 +495,26 @@ class CollectionState extends ChangeNotifier {
       final remote = <int, RemoteReview>{};
       var page = 1;
       var hasMore = true;
-      // 安全上限：10k 条（50/页 × 200）。闭门阶段足够，避免服务端分页异常时死循环。
-      while (hasMore && page <= 200) {
-        final result = await api.fetchMyReviews(page: page, pageSize: 50);
+      // 安全上限：100 页（50/页 × 100 = 5000 条收藏），避免服务端分页异常时死循环。
+      while (hasMore && page <= 100) {
+        final result = await api.fetchMyReviews(
+          page: page,
+          pageSize: 50,
+          // `/api/review` 是「进度 + 评分 + 收藏」的混合列表，只有 marked
+          // 才是收藏；不筛选会把收听进度当成收藏一起拉下来。
+          filter: 'marked',
+        );
         for (final review in result.reviews) {
-          if (review.work.id > 0) remote[review.work.id] = review;
+          if (review.work.id <= 0) continue;
+          final progress = review.progress;
+          // 服务端不支持 filter 时可能仍返回全部进度，这里再兜底过滤；
+          // progress 缺失（部分自建服务器）时保守视为收藏。
+          if (progress != null &&
+              progress.isNotEmpty &&
+              progress != 'marked') {
+            continue;
+          }
+          remote[review.work.id] = review;
         }
         hasMore = result.pagination.hasMore;
         page += 1;
@@ -534,11 +575,12 @@ class CollectionState extends ChangeNotifier {
       await AppDatabase.instance.writeDocument('collection_meta', {
         'favoritesSyncedAt': now.toIso8601String(),
       });
-      notifyListeners();
     } on ApiException catch (error) {
       _favoritesSyncError = error.friendlyMessage;
-    } catch (_) {
-      _favoritesSyncError = '同步失败，请检查网络或稍后重试';
+      debugPrint('[collection] 收藏同步失败: $error');
+    } catch (error) {
+      _favoritesSyncError = '暂时无法同步云端收藏';
+      debugPrint('[collection] 收藏同步异常: $error');
     } finally {
       _syncingFavorites = false;
       notifyListeners();

@@ -270,13 +270,12 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 20));
   });
 
-  test('默认 provider 为 dashscope；filetransModel/languageHint/过滤开关', () async {
+  test('默认 provider 为 dashscope；filetransModel/languageHint', () async {
     expect(state.provider, AsrProvider.dashscope);
     expect(state.isDashscope, isTrue);
     expect(state.model, AsrFiletransModel.defaultId);
     expect(state.filetransModel, AsrFiletransModel.defaultId);
     expect(state.languageHint, 'ja');
-    expect(state.useSystemSensitiveWordFilter, isFalse);
     expect(state.configured, isTrue);
 
     state.setFiletransModel('fun-asr');
@@ -287,11 +286,9 @@ void main() {
 
     state.setLanguageHint('zh');
     expect(state.languageHint, 'zh');
-    await state.setUseSystemSensitiveWordFilter(true);
-    expect(state.useSystemSensitiveWordFilter, isTrue);
     expect(state.filetransConfig.modelId, AsrFiletransModel.defaultId);
     expect(state.filetransConfig.languageHint, 'zh');
-    expect(state.filetransConfig.useSystemSensitiveWordFilter, isTrue);
+    // 敏感词过滤设置项已移除：配置对象不再暴露该开关，服务层固定传关闭。
 
     // 切到 OpenAI 后模型/Key 独立。
     state.setProvider(AsrProvider.openai);

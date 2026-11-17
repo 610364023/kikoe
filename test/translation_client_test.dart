@@ -106,6 +106,10 @@ void main() {
         TranslationClient.chatEndpoint('https://host/v1/chat/completions'),
         'https://host/v1/chat/completions',
       );
+      expect(
+        TranslationClient.chatEndpoint('https://host/v1/chat/completions/'),
+        'https://host/v1/chat/completions',
+      );
       expect(TranslationClient.chatEndpoint(''), '');
     });
 
@@ -117,6 +121,13 @@ void main() {
       expect(
         TranslationClient.modelsEndpoint('https://api.deepseek.com/models'),
         'https://api.deepseek.com/models',
+      );
+      // 用户若直接粘贴完整 chat 端点，测试连接仍探测 Base 下的 /models。
+      expect(
+        TranslationClient.modelsEndpoint(
+          'https://host/v1/chat/completions',
+        ),
+        'https://host/v1/models',
       );
     });
   });
@@ -260,17 +271,55 @@ void main() {
       expect(_lastUserContent(request), '耳かき');
     });
 
-    test('思考等级映射为 reasoning_effort', () async {
+    test('思考等级自由文本映射为 reasoning_effort', () async {
       final adapter = _FakeAdapter((options) async => _json(_completion('译文')));
       final client = TranslationClient(
         baseUrl: 'https://api.deepseek.com',
         apiKey: 'sk-test-key',
         model: 'deepseek-flash',
-        thinking: TranslationThinking.high,
+        thinking: 'high',
         dio: _dioWith(adapter),
       );
       await client.translateText('テスト', scene: TranslationScene.lyrics);
       expect(_requestBody(adapter.requests.single)['reasoning_effort'], 'high');
+    });
+
+    test('思考等级留空 / 空白时回退默认 none', () async {
+      for (final raw in ['', '   ']) {
+        final adapter = _FakeAdapter(
+          (options) async => _json(_completion('译文')),
+        );
+        final client = TranslationClient(
+          baseUrl: 'https://api.deepseek.com',
+          apiKey: 'sk-test-key',
+          model: 'deepseek-flash',
+          thinking: raw,
+          dio: _dioWith(adapter),
+        );
+        await client.translateText('テスト', scene: TranslationScene.title);
+        expect(
+          _requestBody(adapter.requests.single)['reasoning_effort'],
+          'none',
+        );
+      }
+    });
+
+    test('自定义 Endpoint 使用 /v1 基址拼接', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('译文')),
+      );
+      final client = TranslationClient(
+        baseUrl: 'https://llm.example.com/v1',
+        apiKey: 'sk-test-key',
+        model: 'custom-model',
+        dio: _dioWith(adapter),
+      );
+      await client.translateText('テスト', scene: TranslationScene.title);
+      expect(
+        adapter.requests.single.uri.toString(),
+        'https://llm.example.com/v1/chat/completions',
+      );
+      expect(_requestBody(adapter.requests.single)['model'], 'custom-model');
     });
 
     test('拒答返回 null 且不重试', () async {

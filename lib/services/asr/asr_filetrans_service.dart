@@ -20,7 +20,6 @@ class AsrFiletransConfig {
     required this.apiKey,
     required this.modelId,
     this.languageHint = AsrLanguageOptions.defaultCode,
-    this.useSystemSensitiveWordFilter = false,
     this.pollInterval = DashScopeFileTranscriptionClient.pollInterval,
     this.maxPollDuration = const Duration(hours: 6),
     this.maxConsecutivePollErrors = 5,
@@ -35,9 +34,6 @@ class AsrFiletransConfig {
 
   /// 识别语言（`language_hints`）；`auto` 不传。
   final String languageHint;
-
-  /// 是否启用百炼内置敏感词表（默认关闭，保留原文）。
-  final bool useSystemSensitiveWordFilter;
 
   /// 轮询间隔（默认 2 秒）。
   final Duration pollInterval;
@@ -59,7 +55,6 @@ class AsrFiletransConfig {
     String? apiKey,
     String? modelId,
     String? languageHint,
-    bool? useSystemSensitiveWordFilter,
     Duration? pollInterval,
     Duration? maxPollDuration,
     int? maxConsecutivePollErrors,
@@ -69,8 +64,6 @@ class AsrFiletransConfig {
     apiKey: apiKey ?? this.apiKey,
     modelId: modelId ?? this.modelId,
     languageHint: languageHint ?? this.languageHint,
-    useSystemSensitiveWordFilter:
-        useSystemSensitiveWordFilter ?? this.useSystemSensitiveWordFilter,
     pollInterval: pollInterval ?? this.pollInterval,
     maxPollDuration: maxPollDuration ?? this.maxPollDuration,
     maxConsecutivePollErrors:
@@ -290,7 +283,8 @@ class AsrFiletransService implements AsrFiletransApi {
     final submit = await client.submitTask(
       ossUrl,
       languageHints: <String>[config.languageHint],
-      systemReservedFilter: config.useSystemSensitiveWordFilter,
+      // 百炼内置敏感词表固定关闭：设置页已移除该开关，保留原始识别歌词。
+      systemReservedFilter: false,
       cancelToken: _register(token),
     );
     token.throwIfCanceled();

@@ -17,20 +17,10 @@ import '../common/work_grid.dart';
 import '../navigation/app_routes.dart';
 import '../search/advanced_search_sheet.dart';
 
-/// 首页三个信息流：最新 / 热门 / 推荐。
-enum _HomeTab {
-  latest('最新', WorkOrder.release),
-  popular('热门', WorkOrder.dlCount),
-  recommend('推荐', WorkOrder.release);
-
-  const _HomeTab(this.label, this.order);
-
-  final String label;
-  final WorkOrder order;
-}
-
-/// 首页：顶栏常驻搜索框 + 三个排序信息流；搜索与信息流在同一页面内无缝切换。
+/// 首页：顶栏常驻搜索框 + 最新作品信息流；搜索与信息流在同一页面内无缝切换。
 ///
+/// - 已移除「热门 / 推荐」信息流，仅保留「最新」作品流（随机排序在筛选 /
+///   分类列表页提供）；
 /// - 已选标签以胶囊形式**内嵌在搜索框内部**，可点击 × 删除，输入为空时可用
 ///   退格键删除最后一个标签（best-effort）；
 /// - 聚焦但未输入时只显示搜索历史；输入后显示标签/社团/声优联想；
@@ -48,17 +38,14 @@ class _HomePageState extends State<HomePage> {
   late final AppSettings _settings;
   late final SearchState _search;
   late final TagCatalog _tagCatalog;
-  late List<WorkListController> _controllers;
-  late List<ScrollController> _scrollControllers;
-  final List<bool> _loaded = [false, false, false];
-  int _tab = 0;
+  late WorkListController _controller;
+  late final ScrollController _scrollController;
   late bool _hideNsfw;
   late int _pageSize;
 
   final TextEditingController _searchText = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   final ScrollController _searchScroll = ScrollController();
-  late final PageController _pageController;
   final List<TagSuggestion> _tokens = [];
   WorkOrder _order = WorkOrder.release;
   SortDirection _sort = SortDirection.desc;
@@ -78,8 +65,8 @@ class _HomePageState extends State<HomePage> {
     _pageSize = _settings.pageSize;
     _order = _settings.defaultOrder;
     _sort = _settings.defaultSort;
-    _pageController = PageController();
-    _buildControllers();
+    _controller = _createFeedController();
+    _scrollController = ScrollController()..addListener(_onScroll);
     _settings.addListener(_onSettingsChanged);
     _searchFocus.addListener(_onSearchFocusChanged);
     _searchScroll.addListener(_onSearchScroll);
@@ -87,50 +74,21 @@ class _HomePageState extends State<HomePage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _tagCatalog.ensureLoaded();
     });
-    _activateTab(0);
+    _controller.loadInitial();
   }
 
-  void _buildControllers() {
-    final tabs = _HomeTab.values;
-    _controllers = [
-      for (final tab in tabs)
-        WorkListController(
-          api: _services.api,
-          fetcher: tab == _HomeTab.recommend
-              ? (query, page) => _services.api.fetchRecommendations(
-                  recommenderUuid: _services.settings.recommenderUuid,
-                  page: page,
-                  pageSize: query.pageSize,
-                )
-              : null,
-          query: WorkQuery(
-            order: tab.order,
-            sort: SortDirection.desc,
-            hideNsfw: _hideNsfw,
-            pageSize: _pageSize,
-          ),
+  /// 「最新」信息流：不再包含热门 / 推荐（随机排序只在筛选 / 分类页提供）。
+  WorkListController _createFeedController() => WorkListController(
+        api: _services.api,
+        query: WorkQuery(
+          order: WorkOrder.release,
+          sort: SortDirection.desc,
+          hideNsfw: _hideNsfw,
+          pageSize: _pageSize,
         ),
-    ];
-    final scrolls = <ScrollController>[];
-    for (var i = 0; i < tabs.length; i++) {
-      final index = i;
-      final scrollController = ScrollController()
-        ..addListener(() => _onScroll(index));
-      scrolls.add(scrollController);
-    }
-    _scrollControllers = scrolls;
-  }
+      );
 
-  void _disposeControllers() {
-    for (final controller in _scrollControllers) {
-      controller.dispose();
-    }
-    for (final controller in _controllers) {
-      controller.dispose();
-    }
-  }
-
-  /// 首页隐藏 NSFW / 页面大小是构造参数，设置变化后重建全部 Tab。
+  /// 首页隐藏 NSFW / 页面大小是构造参数，设置变化后重建信息流。
   void _onSettingsChanged() {
     if (!mounted) return;
     if (_settings.hideNsfwInHome == _hideNsfw &&
@@ -139,13 +97,11 @@ class _HomePageState extends State<HomePage> {
     }
     _hideNsfw = _settings.hideNsfwInHome;
     _pageSize = _settings.pageSize;
-    _disposeControllers();
-    _buildControllers();
-    for (var i = 0; i < _loaded.length; i++) {
-      _loaded[i] = false;
-    }
+    final old = _controller;
+    _controller = _createFeedController();
+    old.dispose();
     setState(() {});
-    _activateTab(_tab);
+    _controller.loadInitial();
   }
 
   @override
@@ -159,43 +115,18 @@ class _HomePageState extends State<HomePage> {
     _searchText.dispose();
     _searchFocus.dispose();
     _searchScroll.dispose();
-    _pageController.dispose();
-    _disposeControllers();
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    _controller.dispose();
     super.dispose();
   }
 
-  void _activateTab(int index) {
-    if (_loaded[index]) return;
-    _loaded[index] = true;
-    _controllers[index].loadInitial();
-  }
-
-  void _selectTab(int index) {
-    if (index == _tab) return;
-    setState(() => _tab = index);
-    _activateTab(index);
-    if (_pageController.hasClients) {
-      _pageController.animateToPage(
-        index,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-    }
-  }
-
-  /// PageView 滑动切换后同步选中态（同时保证该页已加载）。
-  void _onPageChanged(int index) {
-    if (index == _tab) return;
-    setState(() => _tab = index);
-    _activateTab(index);
-  }
-
-  void _onScroll(int index) {
-    if (index != _tab || _searchActive) return;
-    final controller = _scrollControllers[index];
-    if (!controller.hasClients) return;
-    if (controller.position.extentAfter < 600) {
-      _controllers[index].loadMore();
+  void _onScroll() {
+    if (_searchActive) return;
+    if (!_scrollController.hasClients) return;
+    if (_scrollController.position.extentAfter < 600) {
+      _controller.loadMore();
     }
   }
 
@@ -238,6 +169,8 @@ class _HomePageState extends State<HomePage> {
 
   void _onSearchScroll() {
     if (!_searchScroll.hasClients) return;
+    // betterRandom 返回单条且不支持分页，避免触底后反复发起无意义的请求。
+    if (_order == WorkOrder.betterRandom) return;
     if (_searchScroll.position.extentAfter < 600) {
       _search.loadMore();
     }
@@ -440,8 +373,8 @@ class _HomePageState extends State<HomePage> {
             Expanded(
               child: Stack(
                 children: [
-                  // IndexedStack 保持 PageView 常驻：搜索结果打开/关闭时各信息流的
-                  // 滚动位置仍然保留。
+                  // IndexedStack 保持信息流常驻：搜索结果打开/关闭时
+                  // 首页「最新」流的滚动位置仍然保留。
                   Positioned.fill(
                     child: ExcludeSemantics(
                       excluding: showPanel,
@@ -450,21 +383,14 @@ class _HomePageState extends State<HomePage> {
                         child: IndexedStack(
                           index: search.hasResults ? 1 : 0,
                           children: [
-                            PageView(
-                              controller: _pageController,
-                              onPageChanged: _onPageChanged,
-                              children: [
-                                for (var i = 0; i < _controllers.length; i++)
-                                  _HomeFeed(
-                                    controller: _controllers[i],
-                                    scrollController: _scrollControllers[i],
-                                    onTapWork: (work) {
-                                      // 打开作品页时显式收起面板。
-                                      _dismissSuggestions();
-                                      AppRoutes.openWork(context, work);
-                                    },
-                                  ),
-                              ],
+                            _HomeFeed(
+                              controller: _controller,
+                              scrollController: _scrollController,
+                              onTapWork: (work) {
+                                // 打开作品页时显式收起面板。
+                                _dismissSuggestions();
+                                AppRoutes.openWork(context, work);
+                              },
                             ),
                             search.hasResults
                                 ? _buildSearchResults(context, search)
@@ -484,14 +410,6 @@ class _HomePageState extends State<HomePage> {
                         onPickHistory: _applyHistory,
                         onDeleteHistory: _deleteHistory,
                       ),
-                    ),
-                  // 顶部分段移到页面底部悬浮；搜索激活/面板展开时隐藏，避免遮挡。
-                  if (!_searchActive && !showPanel)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 12,
-                      child: Center(child: _buildTabPill(context)),
                     ),
                 ],
               ),
@@ -514,24 +432,6 @@ class _HomePageState extends State<HomePage> {
           child: _buildSearchBar(context),
         ),
       ),
-    );
-  }
-
-  /// 悬浮在信息流底部的胶囊分段（最新 / 热门 / 推荐）。
-  Widget _buildTabPill(BuildContext context) {
-    return PillSegmented<String>(
-      keyPrefix: 'home-tab',
-      dense: true,
-      segments: const [
-        PillSegment<String>(value: 'latest', label: '最新'),
-        PillSegment<String>(value: 'popular', label: '热门'),
-        PillSegment<String>(value: 'recommend', label: '推荐'),
-      ],
-      selected: _HomeTab.values[_tab].name,
-      onChanged: (value) {
-        final index = _HomeTab.values.indexWhere((tab) => tab.name == value);
-        if (index >= 0) _selectTab(index);
-      },
     );
   }
 
@@ -944,10 +844,10 @@ class _SearchTokenChip extends StatelessWidget {
   }
 }
 
-/// 单个首页信息流（PageView 的其中一页）。
+/// 首页「最新」信息流。
 ///
-/// 使用 [AutomaticKeepAliveClientMixin] 保持存活：左右滑动切换 / 搜索后返回
-/// 时都能保留滚动位置与已加载的分页数据。
+/// 使用 [AutomaticKeepAliveClientMixin] 保持存活：搜索打开/关闭时滚动位置与
+/// 已加载的分页数据都会保留。
 class _HomeFeed extends StatefulWidget {
   const _HomeFeed({
     required this.controller,
@@ -1044,8 +944,6 @@ class _HomeFeedState extends State<_HomeFeed>
         )
       else
         const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)),
-      // 悬浮胶囊分段会盖住底部区域，预留足够滚动空间。
-      const SliverToBoxAdapter(child: SizedBox(height: 56)),
     ];
   }
 }
@@ -1345,23 +1243,34 @@ class _FilterSheetState extends State<_FilterSheet> {
                 },
               ),
               const SizedBox(height: 12),
-              Center(
-                child: PillSegmented<SortDirection>(
-                  dense: true,
-                  segments: const [
-                    PillSegment<SortDirection>(
-                      value: SortDirection.desc,
-                      label: '降序',
+              // 随机排序与升/降序无关，隐藏方向选择避免误导。
+              if (_order.supportsDirection)
+                Center(
+                  child: PillSegmented<SortDirection>(
+                    dense: true,
+                    segments: const [
+                      PillSegment<SortDirection>(
+                        value: SortDirection.desc,
+                        label: '降序',
+                      ),
+                      PillSegment<SortDirection>(
+                        value: SortDirection.asc,
+                        label: '升序',
+                      ),
+                    ],
+                    selected: _sort,
+                    onChanged: (value) => setState(() => _sort = value),
+                  ),
+                )
+              else
+                Center(
+                  child: Text(
+                    '随机排序不使用升序 / 降序',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                    PillSegment<SortDirection>(
-                      value: SortDirection.asc,
-                      label: '升序',
-                    ),
-                  ],
-                  selected: _sort,
-                  onChanged: (value) => setState(() => _sort = value),
+                  ),
                 ),
-              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('仅中文字幕'),
@@ -1407,35 +1316,35 @@ class _FilterSheetState extends State<_FilterSheet> {
   }
 }
 
-/// 信息流首屏骨架：masonry 双列卡片占位（封面 4:3）。
+/// 信息流首屏骨架：masonry 双列卡片占位（封面 4:3），与真实卡片同款
+/// 淡描边 / 圆角 / 间距（无阴影）。
 class _FeedSkeleton extends StatelessWidget {
   const _FeedSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    final base = Theme.of(
-      context,
-    ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55);
     return Padding(
+      // 与 WorkSliverGrid 的默认 padding 一致：上下左右等宽。
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(child: _skeletonColumn(base, 3)),
-          const SizedBox(width: 10),
-          Expanded(child: _skeletonColumn(base, 3)),
+          Expanded(child: _skeletonColumn(3)),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(child: _skeletonColumn(3)),
         ],
       ),
     );
   }
 
-  Widget _skeletonColumn(Color base, int count) {
+  Widget _skeletonColumn(int count) {
     return Column(
       children: [
         for (var i = 0; i < count; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: _CardSkeleton(color: base),
+          const Padding(
+            // 与 masonry 的 mainAxisSpacing 一致。
+            padding: EdgeInsets.only(bottom: AppSpacing.md),
+            child: _CardSkeleton(),
           ),
       ],
     );
@@ -1444,43 +1353,60 @@ class _FeedSkeleton extends StatelessWidget {
 
 /// 卡片流骨架卡片：4:3 封面占位 + 若干文字条。
 class _CardSkeleton extends StatelessWidget {
-  const _CardSkeleton({required this.color});
-
-  final Color color;
+  const _CardSkeleton();
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        AspectRatio(
-          aspectRatio: 4 / 3,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(6),
+    final scheme = Theme.of(context).colorScheme;
+    final color = scheme.surfaceContainerHighest.withValues(alpha: 0.55);
+    Widget bar(double height, {double widthFactor = 1}) {
+      return FractionallySizedBox(
+        alignment: Alignment.centerLeft,
+        widthFactor: widthFactor,
+        child: Container(
+          height: height,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(3),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: AppSurfaces.cardElevated(scheme),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.55),
+          width: 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AspectRatio(
+            aspectRatio: 4 / 3,
+            child: ColoredBox(color: color),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                bar(9, widthFactor: 0.45),
+                const SizedBox(height: 5),
+                bar(12),
+                const SizedBox(height: 5),
+                bar(12, widthFactor: 0.8),
+                const SizedBox(height: 5),
+                bar(9, widthFactor: 0.55),
+              ],
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Container(
-          height: 12,
-          width: double.infinity,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Container(
-          height: 12,
-          width: 90,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(4),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

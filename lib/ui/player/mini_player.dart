@@ -83,11 +83,16 @@ class MiniPlayer extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              track.trackTitle,
-                              softWrap: true,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                height: 1.3,
+                            // 曲目名：强制单行横向滚动，长文件名不换行、不撑高。
+                            SizedBox(
+                              width: double.infinity,
+                              child: MarqueeText(
+                                key: const Key('mini-track-title'),
+                                text: track.trackTitle,
+                                velocity: 24,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  height: 1.3,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 2),

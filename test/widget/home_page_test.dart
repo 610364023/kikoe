@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart'
-    show BoxDecoration, BorderRadius, Container, Offset, Theme, ValueKey;
+    show BorderRadius, BoxDecoration, Container, Theme, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/ui/common/work_card.dart';
+import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
 
@@ -40,7 +41,7 @@ void main() {
 
   ValueKey<String> cardKey(int id) => ValueKey('work-card-$id');
 
-  testWidgets('首页：搜索卡片 / 底部三排序（最新/热门/推荐）/ masonry 卡片', (tester) async {
+  testWidgets('首页：搜索卡片 / 仅最新信息流 / masonry 卡片（无阴影淡描边）', (tester) async {
     await pumpHome(tester);
     final work = TestData.work(0);
 
@@ -49,33 +50,49 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
     expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
-    // 信息流切换已改为底部悬浮胶囊（最新/热门/推荐）。
-    expect(find.text('最新'), findsOneWidget);
-    expect(find.text('热门'), findsOneWidget);
-    expect(find.text('推荐'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-tab-latest')), findsOneWidget);
+    // 第十五轮：热门 / 推荐信息流已移除，底部胶囊切换控件不再存在。
+    expect(find.text('热门'), findsNothing);
+    expect(find.text('推荐'), findsNothing);
+    expect(find.text('最新'), findsNothing);
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
+    expect(find.byKey(const ValueKey('home-tab-popular')), findsNothing);
     // 首页不再有布局切换/列表分支。
     expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(find.byKey(ValueKey('work-row-${work.id}')), findsNothing);
     expect(find.byKey(cardKey(work.id)), findsOneWidget);
     expect(find.text(work.title), findsWidgets);
     final card = find.byKey(cardKey(work.id));
-    // 第五轮：荣誉/标签/社团/声优合并为同一尺寸彩色 pill（WorkMetaPills）。
+    // 卡片信息区展示：年龄分级等 pill 保持不变。
     expect(find.byType(WorkMetaPills), findsWidgets);
-    // 第十四轮：作品卡片增加轻阴影，保持无描边圆角。
+    // 第十五轮：卡片无阴影，改用淡描边 + 圆角 12。
     final scheme = Theme.of(tester.element(card)).colorScheme;
-    final cardDecoration = tester
+    final decorations = tester
         .widgetList<Container>(
           find.descendant(of: card, matching: find.byType(Container)),
         )
         .map((container) => container.decoration)
         .whereType<BoxDecoration>()
-        .firstWhere((decoration) => decoration.boxShadow?.isNotEmpty ?? false);
-    expect(cardDecoration.boxShadow, isNotEmpty);
-    expect(cardDecoration.boxShadow!.first.blurRadius, 12);
-    expect(cardDecoration.boxShadow!.first.offset, const Offset(0, 4));
-    expect(cardDecoration.borderRadius, BorderRadius.circular(AppRadius.md));
-    // 第十四轮：「全年龄」与普通标签一致的填充样式（无描边）。
+        .toList();
+    expect(
+      decorations.any((decoration) => decoration.boxShadow?.isNotEmpty ?? false),
+      isFalse,
+      reason: '作品卡片不应再使用阴影',
+    );
+    final cardDecoration = decorations.firstWhere(
+      (decoration) =>
+          decoration.border != null &&
+          decoration.borderRadius == BorderRadius.circular(AppRadius.md),
+    );
+    expect(cardDecoration.border!.top.width, 1);
+    expect(cardDecoration.border!.top.color.a, closeTo(0.55, 0.01));
+    // 封面不再叠加编号 / 日期徽章（改为信息区浅灰小字）。
+    final cover = tester.widget<WorkCover>(
+      find.descendant(of: card, matching: find.byType(WorkCover)),
+    );
+    expect(cover.showRjBadge, isFalse);
+    expect(cover.showDateBadge, isFalse);
+    expect(cover.borderRadius, 0);
+    // 「全年龄」与普通标签一致的填充样式（无描边）。
     final agePillText = find.descendant(of: card, matching: find.text('全年龄'));
     expect(agePillText, findsOneWidget);
     final agePillBox = tester.widget<Container>(
@@ -99,24 +116,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('切换排序 Tab：最新/热门 走 fetchWorks，推荐 走 fetchRecommendations', (
-    tester,
-  ) async {
+  testWidgets('首页仅保留最新信息流：只请求最新排序，不再拉取热门 / 推荐', (tester) async {
     await pumpHome(tester);
-    expect(harness.api.workCalls.first.order, WorkOrder.release);
-
-    await tester.tap(find.text('热门'));
-    await pumpFrames(tester, count: 8);
+    expect(harness.api.workCalls, isNotEmpty);
     expect(
-      harness.api.workCalls.any((c) => c.order == WorkOrder.dlCount),
+      harness.api.workCalls.every((call) => call.order == WorkOrder.release),
       isTrue,
+      reason: '首页信息流只应使用「最新」（release）排序',
     );
-
-    await tester.tap(find.text('推荐'));
-    await pumpFrames(tester, count: 8);
-    expect(harness.api.fetchRecommendationsCalls, greaterThan(0));
-    // IndexedStack 常驻三个信息流，同一作品可能在多页中存在。
-    expect(find.byKey(cardKey(TestData.work(0).id)), findsWidgets);
+    expect(harness.api.fetchRecommendationsCalls, 0);
+    expect(find.text('热门'), findsNothing);
+    expect(find.text('推荐'), findsNothing);
+    expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
     await drainImageCacheTimers(tester);
   });
 

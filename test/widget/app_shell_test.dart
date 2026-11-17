@@ -66,9 +66,11 @@ void main() {
     expect(find.byKey(const ValueKey('shell-search-entry')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
     expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
-    expect(find.text('最新'), findsOneWidget);
-    expect(find.text('热门'), findsOneWidget);
-    expect(find.text('推荐'), findsOneWidget);
+    // 第十五轮：首页只保留「最新」信息流，热门/推荐与底部悬浮胶囊已移除。
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
+    expect(find.text('最新'), findsNothing);
+    expect(find.text('热门'), findsNothing);
+    expect(find.text('推荐'), findsNothing);
     // 无播放内容时迷你播放器不显示内容。
     expect(find.byType(MiniPlayer), findsOneWidget);
     expect(find.byKey(const Key('mini-player')), findsNothing);
@@ -139,7 +141,8 @@ void main() {
     await settleRealAsync(tester, ms: 80);
     expect(find.byType(WorkDetailPage), findsNothing);
     expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
-    expect(find.text('最新'), findsOneWidget);
+    // 回到首页「最新」信息流；悬浮分段已移除。
+    expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
 }

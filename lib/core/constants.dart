@@ -65,12 +65,26 @@ enum WorkOrder {
   dlCount('dl_count', '销量'),
   rate('rate_average_2dp', '评分'),
   reviewCount('review_count', '评价数'),
-  price('price', '价格');
+  price('price', '价格'),
+
+  /// 随机排序（`order=random`）：服务端在分页范围内洗牌，越往后翻越随机。
+  random('random', '随机'),
+
+  /// 更好随机（`order=betterRandom`，ASMR One）：跨全库随机，通常只返回
+  /// 1 条且不支持分页。
+  betterRandom('betterRandom', '更好随机');
 
   const WorkOrder(this.value, this.label);
 
   final String value;
   final String label;
+
+  /// 是否为随机排序（与 `sort` 升/降序无关）。
+  bool get isRandom =>
+      this == WorkOrder.random || this == WorkOrder.betterRandom;
+
+  /// 是否需要/支持升序、降序切换；随机排序下 UI 应隐藏方向选择。
+  bool get supportsDirection => !isRandom;
 }
 
 /// 排序方向。

@@ -45,6 +45,14 @@
 - 文本：优先 `Theme.of(context).textTheme.*`；新增硬编码 `fontSize` 需说明理由。
 - 动画：`AnimationController` 必须 `dispose`；避免整页每帧 `setState`。
 - 列表：> 50 项用 `ListView.builder` / `SliverList`；图片传 `memCacheWidth`。
+- **作品卡片**：统一用 `WorkCard`（masonry 场景）；卡片**无阴影**，用 `outlineVariant` α0.55 的
+  1px 淡描边；圆角 12、标题 13sp；信息区顺序固定为「编号 + 日期同一行（编号左、日期右）→ 标题 →
+  社团灰字（前置组/社团小图标，不用 pill）→ 其它 pill」；不展示评分/销量；封面不叠编号/日期徽章。
+- **设置页**：整体密度由 `SettingsPage._compactSettingsTheme` 统一控制（字号、ListTile 上下对称
+  `minVerticalPadding/contentPadding`、`titleAlignment.center`）；分组卡片内**不逐行画分割线**
+  （用卡片 + 行间距区分）；长说明优先缩短/换行，不用 ellipsis 截断。
+- **播放页结构**：封面页顶栏只保留退出/更多（**无标题**）；歌词页顶部两行标题（作品名在上、
+  曲目名在下）属于歌词页内容，必须随歌词层一起左右切换；封面宽度在有无歌词时保持一致。
 - 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
   文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
 - 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。
@@ -57,9 +65,16 @@
 ## 5. 数据访问
 
 - 结构化数据：新增 DAO 方法，禁止在 state 里拼 SQL。
+- **SQLite 打开/PRAGMA**：`AppDatabase` 的 `onConfigure` 必须经 `_applyPragma` 执行 PRAGMA
+  （`execute` 失败时 `rawQuery` 兜底，仍失败只记录日志）。Android 14+ 会把
+  `PRAGMA journal_mode = WAL` 判定为返回行的查询，直接 `execute` 会抛错并导致数据库打不开。
 - 快照数据：`LocalJsonStore(scope)`，scope 全局唯一并在 `docs/DB_SCHEMA.md` 登记。
 - 文件缓存：只通过 `AppPaths` 获取目录；临时文件用 `.part` + rename。
 - 解析外部 JSON：边界处校验类型，禁止 `as Map` 直接强转（用 `is Map` + `from`）。
+- **云端收藏同步**：自动、静默，不提供显式同步按钮；触发时机为启动 / 回到前台 / 下拉刷新，
+  成功后 5 分钟冷却；只拉取 `filter=marked`（`/api/review` 是进度+收藏混合列表，不能整表
+  当收藏）；失败不弹 SnackBar，仅通过 `CloudSyncStatusIcon`（档案页/资料库右上角）提示离线，
+  点击重试。禁止在页面里新增「立即同步」入口或同步失败 SnackBar。
 
 ## 6. 测试
 

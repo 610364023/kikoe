@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/material.dart' show SwitchListTile, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
@@ -44,22 +44,25 @@ void main() {
     expect(find.text('未登录 · 匿名浏览'), findsOneWidget);
     expect(find.text('外观'), findsOneWidget);
 
-    // 第四轮：详情页标题默认语言开关。
+    // 第四轮：详情页标题默认语言开关（切换后立即写入设置）。
     await tester.scrollUntilVisible(find.text('详情页标题默认显示原文'), 300);
     expect(find.text('详情页标题默认显示原文'), findsOneWidget);
-    await tester.tap(find.text('详情页标题默认显示原文'));
+    final titleTile = tester.widget<SwitchListTile>(
+      find.widgetWithText(SwitchListTile, '详情页标题默认显示原文'),
+    );
+    titleTile.onChanged!(true);
     await tester.pump();
     await flushTimers(tester);
-    expect(harness.settings.detailTitleShowOriginal, isFalse);
+    expect(harness.settings.detailTitleShowOriginal, isTrue);
     await tester.scrollUntilVisible(find.text('播放'), 250);
     expect(find.text('播放'), findsWidgets);
     await tester.scrollUntilVisible(find.text('歌词'), 250);
     expect(find.text('歌词'), findsWidgets);
-    // 第三轮新增：AI 翻译分组。
+    // 第三轮新增：AI 翻译分组。渠道名统一为 LLM，不再出现 DeepSeek。
     await tester.scrollUntilVisible(find.text('翻译'), 300);
     expect(find.text('翻译'), findsOneWidget);
     expect(find.textContaining('AI 翻译'), findsWidgets);
-
+    expect(find.textContaining('DeepSeek'), findsNothing);
   });
 
   testWidgets('主题模式切换立即生效并持久化到设置', (tester) async {

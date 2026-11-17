@@ -68,7 +68,7 @@ class WorkSliverGrid extends StatelessWidget {
     this.loadingMore = false,
     this.hasMore = false,
     this.onLoadMore,
-    this.padding = const EdgeInsets.fromLTRB(12, 12, 12, 12),
+    this.padding = const EdgeInsets.all(AppSpacing.md),
     this.onLongPressWork,
     this.columns,
     // 兼容旧调用方；已忽略。
@@ -101,8 +101,8 @@ class WorkSliverGrid extends StatelessWidget {
       padding: padding,
       sliver: SliverMasonryGrid.count(
         crossAxisCount: columnCount,
-        mainAxisSpacing: 18,
-        crossAxisSpacing: 10,
+        mainAxisSpacing: AppSpacing.md,
+        crossAxisSpacing: AppSpacing.md,
         childCount: works.length + (loadingMore ? 1 : 0),
         itemBuilder: (context, index) {
           if (index >= works.length) return _loadMoreIndicator();
@@ -140,7 +140,7 @@ class WorkGrid extends StatelessWidget {
     required this.works,
     required this.onTapWork,
     this.controller,
-    this.padding = const EdgeInsets.fromLTRB(12, 8, 12, 24),
+    this.padding = const EdgeInsets.all(AppSpacing.md),
     this.onRefresh,
     this.loadingMore = false,
     this.hasMore = false,
@@ -199,8 +199,8 @@ class WorkGrid extends StatelessWidget {
           padding: padding,
           sliver: SliverMasonryGrid.count(
             crossAxisCount: columnCount,
-            mainAxisSpacing: 18,
-            crossAxisSpacing: 10,
+            mainAxisSpacing: AppSpacing.md,
+            crossAxisSpacing: AppSpacing.md,
             childCount: works.length + (loadingMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index >= works.length) return _footerLoader();

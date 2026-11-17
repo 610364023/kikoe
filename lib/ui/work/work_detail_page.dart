@@ -27,6 +27,8 @@ import 'work_image_rail.dart' show showWorkImageGallery;
 
 /// 作品详情页（第六轮）。
 ///
+/// - 整页单一滚动视图：返回/更多、封面标题、基本信息/标签、播放全部/下载/收藏
+///   与文件列表一起滚动，不再有固定头部与下方列表的分层；
 /// - 秒开：先用传入 [Work] 渲染头部/按钮/标签，文件树优先读本地缓存；
 /// - 文件列表：原始模式（默认）完整目录树；存在专门播放列表时可切专辑模式；
 /// - 多选：长按原始模式音频/文档 → 新建 / 加入播放列表、下载、ASR 等。
@@ -48,7 +50,7 @@ class WorkDetailPage extends StatefulWidget {
 class _WorkDetailPageState extends State<WorkDetailPage> {
   final WorkTrackCache _cache = WorkTrackCache();
 
-  /// 文件列表滚动控制器（滚动区专用；固定头部不随滚动折叠）。
+  /// 详情页滚动控制器（头部与文件列表共用同一个滚动视图）。
   final ScrollController _scrollController = ScrollController();
 
   /// 先用传入的 Work 渲染（列表页已加载过，避免白屏）。
@@ -218,23 +220,59 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   // 播放 / 打开
   // ---------------------------------------------------------------------------
 
+  /// 点击音频行：播放该音频所在目录的全部直接音频，并从被点击的那首开始。
+  ///
+  /// 根目录与任意子目录、偏好目录逻辑统一：队列 = 该行所属目录的直接音频
+  /// （顺序与文件列表一致），目录内只有它自己时自然为单曲；字幕合并关系
+  /// 沿用 [WorkFilePlan.tracksByKey] 中已配对的曲目。
   void _playTrack(WorkFilePlan plan, PlayableTrack track) {
-    // 单曲/主列表播放不是播放列表来源，清空来源列表名。
+    // 单曲/目录内播放不是播放列表来源，清空来源列表名。
     context.read<PlaybackSourceState>().setPlaylistName(null);
-    if (plan.mainTracks.any((item) => item.key == track.key)) {
-      final index = plan.mainTracks.indexWhere((item) => item.key == track.key);
-      playTrackAt(context, _work, plan.mainTracks, index);
-      return;
-    }
-    final single = PlayableTrack(
-      work: track.work,
-      audio: track.audio,
-      subtitle: track.subtitle,
-      groupPath: track.groupPath,
-      index: 0,
-    );
-    playTrackAt(context, _work, [single], 0);
+    final folderTracks = _directAudioTracksOfFolder(plan, track.key);
+    final queue = folderTracks.isEmpty ? <PlayableTrack>[track] : folderTracks;
+    final index = queue.indexWhere((item) => item.key == track.key);
+    playTrackAt(context, _work, _reindexedQueue(queue), index < 0 ? 0 : index);
   }
+
+  /// 找到 [trackKey] 所在目录，按文件树顺序返回该目录的全部直接音频曲目。
+  ///
+  /// 找不到节点时返回空列表（调用方回退为单曲播放）。
+  List<PlayableTrack> _directAudioTracksOfFolder(
+    WorkFilePlan plan,
+    String trackKey,
+  ) {
+    List<PlayableTrack>? search(List<TrackNode> siblings) {
+      for (final node in siblings) {
+        if (node.isFolder) {
+          final found = search(node.children);
+          if (found != null) return found;
+          continue;
+        }
+        if (node.key != trackKey) continue;
+        return <PlayableTrack>[
+          for (final sibling in siblings)
+            if (sibling.isAudio && plan.tracksByKey[sibling.key] != null)
+              plan.tracksByKey[sibling.key]!,
+        ];
+      }
+      return null;
+    }
+
+    return search(plan.nodes) ?? const <PlayableTrack>[];
+  }
+
+  /// 重排队列内 index（播放历史/下载按队列内位置记录）。
+  List<PlayableTrack> _reindexedQueue(List<PlayableTrack> tracks) =>
+      <PlayableTrack>[
+        for (var i = 0; i < tracks.length; i++)
+          PlayableTrack(
+            work: tracks[i].work,
+            audio: tracks[i].audio,
+            subtitle: tracks[i].subtitle,
+            groupPath: tracks[i].groupPath,
+            index: i,
+          ),
+      ];
 
   void _openDocument(TrackNode node) {
     showScriptDocumentSheet(context, node: node);
@@ -336,64 +374,72 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: Column(
-          children: [
-            // 固定常驻头部：返回行 + 封面标题 + 播放操作行 + 评分/标签，不折叠。
-            WorkDetailFixedHeader(
-              work: work,
-              tracks: playAllTracks,
-              showLanguageEditions: showEditions,
-              onEditionTap: _openEdition,
-              onReload: () => _load(forceRefresh: true),
-            ),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => _load(forceRefresh: true),
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    if (_loadingList)
-                      const TrackListSkeleton()
-                    else if (_listError != null && _nodes.isEmpty)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: ErrorView(
-                            message: _listError!,
-                            onRetry: () => _load(forceRefresh: true),
-                          ),
-                        ),
-                      )
-                    else
-                      TrackListSection(
-                        work: work,
-                        plan: plan,
-                        playlists: workPlaylists,
-                        albumMode: albumMode,
-                        hasPlaylists: hasPlaylists,
-                        showOriginalNames: _showOriginalNames,
-                        onModeChanged: (album) {
-                          setState(() {
-                            _albumModeOverride = album;
-                            _selected.clear();
-                          });
-                        },
-                        onNamesChanged: (original) =>
-                            setState(() => _showOriginalNames = original),
-                        selectionMode: !albumMode && _selected.isNotEmpty,
-                        selectedKeys: _selected,
-                        onToggleSelection: _toggleSelection,
-                        onPlayTrack: (track) => _playTrack(plan, track),
-                        onOpenDocument: _openDocument,
-                        onOpenImage: _openImage,
-                      ),
-                    const SliverToBoxAdapter(child: SizedBox(height: 32)),
-                  ],
+        child: RefreshIndicator(
+          onRefresh: () => _load(forceRefresh: true),
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              // 顶部返回/更多 → 封面/标题 → 基本信息+标签 → 播放全部/下载/收藏，
+              // 全部与下方文件列表在同一个滚动视图内一起滚动，不再有固定头部分层。
+              SliverToBoxAdapter(
+                child: WorkDetailTopBar(
+                  work: work,
+                  onReload: () => _load(forceRefresh: true),
                 ),
               ),
-            ),
-          ],
+              SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
+              SliverToBoxAdapter(
+                child: WorkDetailMetaSection(
+                  work: work,
+                  showLanguageEditions: showEditions,
+                  onEditionTap: _openEdition,
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: WorkDetailActions(work: work, tracks: playAllTracks),
+                ),
+              ),
+              if (_loadingList)
+                const TrackListSkeleton()
+              else if (_listError != null && _nodes.isEmpty)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ErrorView(
+                      message: _listError!,
+                      onRetry: () => _load(forceRefresh: true),
+                    ),
+                  ),
+                )
+              else
+                TrackListSection(
+                  work: work,
+                  plan: plan,
+                  playlists: workPlaylists,
+                  albumMode: albumMode,
+                  hasPlaylists: hasPlaylists,
+                  showOriginalNames: _showOriginalNames,
+                  onModeChanged: (album) {
+                    setState(() {
+                      _albumModeOverride = album;
+                      _selected.clear();
+                    });
+                  },
+                  onNamesChanged: (original) =>
+                      setState(() => _showOriginalNames = original),
+                  selectionMode: !albumMode && _selected.isNotEmpty,
+                  selectedKeys: _selected,
+                  onToggleSelection: _toggleSelection,
+                  onPlayTrack: (track) => _playTrack(plan, track),
+                  onOpenDocument: _openDocument,
+                  onOpenImage: _openImage,
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 32)),
+            ],
+          ),
         ),
       ),
       bottomNavigationBar: !albumMode && _selected.isNotEmpty

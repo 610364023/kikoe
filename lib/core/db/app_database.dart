@@ -82,9 +82,9 @@ class AppDatabase {
       path,
       version: schemaVersion,
       onConfigure: (db) async {
-        await db.execute('PRAGMA foreign_keys = ON');
-        await db.execute('PRAGMA journal_mode = WAL');
-        await db.execute('PRAGMA synchronous = NORMAL');
+        await _applyPragma(db, 'PRAGMA foreign_keys = ON');
+        await _applyPragma(db, 'PRAGMA journal_mode = WAL');
+        await _applyPragma(db, 'PRAGMA synchronous = NORMAL');
       },
       onCreate: (db, version) async {
         await _createSchema(db);
@@ -97,6 +97,29 @@ class AppDatabase {
     _path = path;
     debugPrint('[db] opened $path (v$schemaVersion)');
     return db;
+  }
+
+  /// 执行 PRAGMA；兼容 Android 新版 SQLite。
+  ///
+  /// Android 15+ 的 SQLite 会把 `PRAGMA journal_mode = WAL` 判定为「返回行的
+  /// 查询」，此时 `execute()`（底层 `execSQL`）会抛
+  /// `Queries can be performed using SQLiteDatabase query or rawQuery methods only`，
+  /// 整个数据库因此打不开（收藏同步等所有落库操作全部失败）。
+  /// 这里对每个 PRAGMA 先 `execute`，失败再用 `rawQuery` 兜底；
+  /// 仍失败只记录日志，不影响数据库可用性（PRAGMA 仅影响性能/约束）。
+  static Future<void> _applyPragma(
+    sqflite.Database db,
+    String sql,
+  ) async {
+    try {
+      await db.execute(sql);
+    } catch (error) {
+      try {
+        await db.rawQuery(sql);
+      } catch (fallbackError) {
+        debugPrint('[db] PRAGMA 设置失败（已忽略）: $sql -> $fallbackError');
+      }
+    }
   }
 
   /// 桌面端与测试环境使用 FFI；Android/iOS 使用 sqflite 平台实现。

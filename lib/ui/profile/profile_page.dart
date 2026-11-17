@@ -18,6 +18,7 @@ import '../../state/downloads_state.dart';
 import '../../state/playback_list_state.dart';
 import '../../state/search_state.dart';
 import '../asr/asr_tasks_page.dart';
+import '../common/cloud_sync_status_icon.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
 import '../settings/server_setup_page.dart';
@@ -27,7 +28,7 @@ import '../settings/settings_page.dart';
 ///
 /// 结构：
 /// - 顶部账号卡片：头像 / 登录状态 / 用户名 / 服务器，登录或退出入口；
-/// - 云端收藏同步状态与「立即同步」；
+/// - 本地收藏内容统计（云端收藏自动同步，失败时右上角显示离线图标）；
 /// - 使用统计（收听时长 / 播放次数 / 收藏数 / 下载数）；
 /// - 数据管理（存储占用 / 清理缓存 / 下载管理 / 数据导入导出）；
 /// - 详细设置入口（外观、播放、歌词、翻译、下载、ASR、存储、关于）。
@@ -111,18 +112,6 @@ class _ProfilePageState extends State<ProfilePage> {
     await auth.logout();
     if (!mounted) return;
     showSnack(context, '已退出登录');
-  }
-
-  Future<void> _syncFavorites(CollectionState collection) async {
-    if (collection.isSyncingFavorites) return;
-    if (!collection.canSyncFavorites) {
-      showSnack(context, '登录后才能同步云端收藏', error: true);
-      return;
-    }
-    await collection.syncFavorites();
-    if (!mounted) return;
-    final error = collection.favoritesSyncError;
-    showSnack(context, error ?? '云端收藏已同步', error: error != null);
   }
 
   // ---------------------------------------------------------------------------
@@ -362,6 +351,7 @@ class _ProfilePageState extends State<ProfilePage> {
         context,
         title: const Text('档案'),
         actions: [
+          const CloudSyncStatusIcon(),
           IconButton(
             tooltip: '设置',
             onPressed: _openSettings,
@@ -392,13 +382,9 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 18),
               _ProfileSection(
                 title: '云端',
-                subtitle: '收藏与收听进度同步',
+                subtitle: '登录后自动同步；离线时右上角显示提示',
                 icon: Icons.cloud_outlined,
                 children: [
-                  _CloudSyncTile(
-                    collection: collection,
-                    onSync: () => _syncFavorites(collection),
-                  ),
                   ListTile(
                     leading: const Icon(Icons.favorite_border_rounded),
                     title: const Text('本地内容'),
@@ -707,69 +693,6 @@ class _AccountHeroCard extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 云端同步
-// ---------------------------------------------------------------------------
-
-class _CloudSyncTile extends StatelessWidget {
-  const _CloudSyncTile({required this.collection, required this.onSync});
-
-  final CollectionState collection;
-  final VoidCallback onSync;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final syncing = collection.isSyncingFavorites;
-    final error = collection.favoritesSyncError;
-    final canSync = collection.canSyncFavorites;
-    final lastSyncedAt = collection.lastFavoritesSyncedAt;
-    String subtitle;
-    if (!canSync) {
-      subtitle = '登录后可同步云端收藏与收听进度';
-    } else if (syncing) {
-      subtitle = '正在同步…';
-    } else if (error != null) {
-      subtitle = error;
-    } else if (lastSyncedAt != null) {
-      subtitle = '上次同步：${FormatUtils.relative(lastSyncedAt.toIso8601String())}';
-    } else {
-      subtitle = '尚未同步过，点击右侧立即同步';
-    }
-    return ListTile(
-      leading: Icon(
-        !canSync
-            ? Icons.cloud_off_outlined
-            : (error != null
-                  ? Icons.cloud_off_rounded
-                  : Icons.cloud_done_outlined),
-        color: !canSync || error != null
-            ? scheme.onSurfaceVariant
-            : scheme.primary,
-      ),
-      title: const Text('云端收藏同步'),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(color: error != null && canSync ? scheme.error : null),
-      ),
-      trailing: syncing
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.2),
-            )
-          : FilledButton.tonal(
-              onPressed: canSync ? onSync : null,
-              style: FilledButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                visualDensity: VisualDensity.compact,
-              ),
-              child: const Text('立即同步'),
-            ),
     );
   }
 }
