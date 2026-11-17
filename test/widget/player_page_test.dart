@@ -688,11 +688,11 @@ void main() {
     expect(find.byKey(const Key('lyrics-close')), findsOneWidget);
     expect(find.byKey(const Key('lyrics-source')), findsNothing);
     expect(find.byKey(const Key('lyrics-back-to-cover')), findsNothing);
-    // 歌词页顶部标题区：左侧封面缩略图 + 两行标题（作品名 / 文件名）。
+    // 歌词页顶部标题区：两行标题（作品名 / 文件名），不再有封面。
     expect(find.byKey(const Key('player-work-title-bar')), findsOneWidget);
     expect(find.byKey(const Key('lyrics-track-title')), findsOneWidget);
-    expect(find.byKey(const Key('lyrics-heading-cover')), findsOneWidget);
-    expect(find.byType(PlayerCoverThumb), findsOneWidget);
+    expect(find.byKey(const Key('lyrics-heading-cover')), findsNothing);
+    expect(find.byType(PlayerCoverThumb), findsNothing);
     expect(find.byType(ListView), findsOneWidget);
     expect(find.byKey(const ValueKey('lyrics-line-0')), findsOneWidget);
     expect(find.byKey(const Key('player-cover')), findsNothing);
@@ -1471,10 +1471,9 @@ void main() {
     expect(find.byKey(const Key('lyrics-heading-cover')), findsNothing);
 
     await enterLyricsMode(tester);
-    // 歌词页标题区左侧有封面缩略图（复用 PlayerCoverThumb）。
-    expect(find.byType(PlayerCoverThumb), findsOneWidget);
-    final coverFinder = find.byKey(const Key('lyrics-heading-cover'));
-    expect(coverFinder, findsOneWidget);
+    // 歌词页标题区不再有封面缩略图。
+    expect(find.byType(PlayerCoverThumb), findsNothing);
+    expect(find.byKey(const Key('lyrics-heading-cover')), findsNothing);
     final workFinder = find.byKey(const Key('player-work-title-bar'));
     final fileFinder = find.byKey(const Key('lyrics-track-title'));
     expect(workFinder, findsOneWidget);
@@ -1484,12 +1483,6 @@ void main() {
       find.descendant(of: workFinder, matching: find.byType(MarqueeText)),
       findsNothing,
     );
-    // 缩略图 48-56dp、位于两行标题左侧、顶部与作品名行对齐。
-    final coverRect = tester.getRect(coverFinder);
-    expect(coverRect.width, inInclusiveRange(48, 56));
-    expect(coverRect.height, inInclusiveRange(48, 56));
-    expect(coverRect.right, lessThan(tester.getRect(workFinder).left));
-    expect(coverRect.top, closeTo(tester.getRect(workFinder).top, 1));
     // 作品名在文件名上方。
     final workRect = tester.getRect(workFinder);
     final fileRect = tester.getRect(fileFinder);
@@ -1538,12 +1531,12 @@ void main() {
     expect(workText.softWrap, isTrue);
     expect(workText.maxLines, isNull);
     expect(workText.overflow, isNot(TextOverflow.ellipsis));
-    // 作品名行仍在文件名上方，且标题区左侧有封面缩略图。
+    // 作品名行仍在文件名上方（标题区不含封面）。
     expect(
       tester.getRect(workFinder).top,
       lessThan(tester.getRect(fileFinder).top),
     );
-    expect(find.byType(PlayerCoverThumb), findsOneWidget);
+    expect(find.byType(PlayerCoverThumb), findsNothing);
 
     // 第二行文件名不再走跑马灯（无横向滚动动画），改为可换行文本。
     expect(
@@ -1606,7 +1599,7 @@ void main() {
     expect(smallLyricsRect.top, greaterThanOrEqualTo(smallRect.bottom));
   });
 
-  testWidgets('歌词页标题区：左侧封面缩略图 + 可换行作品名（无跑马灯、长名不溢出）', (tester) async {
+  testWidgets('歌词页标题区：可换行作品名（无跑马灯、无封面、长名不溢出）', (tester) async {
     // 长作品名（清洗掉【】后仍足够长，在手机宽度下必然换行）。
     const longWorkTitle = '【简体中文版】雨夜咖啡馆～温柔的耳语与低语～第三轨完整版特别收录追加特别篇（含夜间限定特典）';
     harness.playback.seedPlayingTrack();
@@ -1617,15 +1610,9 @@ void main() {
     expect(find.byKey(const Key('lyrics-heading-cover')), findsNothing);
 
     await enterLyricsMode(tester);
-    // 封面缩略图：复用 PlayerCoverThumb，48-56dp，URL 取当前曲目封面。
-    final coverFinder = find.byKey(const Key('lyrics-heading-cover'));
-    expect(coverFinder, findsOneWidget);
-    expect(find.byType(PlayerCoverThumb), findsOneWidget);
-    final cover = tester.widget<PlayerCoverThumb>(coverFinder);
-    expect(cover.url, TestData.playbackTrack().coverUrl);
-    final coverRect = tester.getRect(coverFinder);
-    expect(coverRect.width, inInclusiveRange(48, 56));
-    expect(coverRect.height, inInclusiveRange(48, 56));
+    // 歌词页标题区不再有封面缩略图。
+    expect(find.byType(PlayerCoverThumb), findsNothing);
+    expect(find.byKey(const Key('lyrics-heading-cover')), findsNothing);
 
     final workFinder = find.byKey(const Key('player-work-title-bar'));
     final fileFinder = find.byKey(const Key('lyrics-track-title'));
@@ -1644,9 +1631,6 @@ void main() {
     // 长作品名完整换行为多行（labelSmall 11sp * 1.3 ≈ 14.3 单行）。
     final workRect = tester.getRect(workFinder);
     expect(workRect.height, greaterThan(20));
-    // 封面顶部与作品名行对齐，位于标题文字左侧。
-    expect(coverRect.top, closeTo(workRect.top, 1));
-    expect(coverRect.right, lessThan(workRect.left));
     // 作品名在文件名上方；歌词区完整位于标题区下方。
     final fileRect = tester.getRect(fileFinder);
     expect(workRect.top, lessThan(fileRect.top));
@@ -1656,7 +1640,7 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    // 小屏（360x640，compact）：缩略图 48dp，长作品名多行仍不溢出、歌词区不被遮挡。
+    // 小屏（360x640，compact）：长作品名多行仍不溢出、歌词区不被遮挡。
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
     await tester.pumpWidget(
@@ -1670,10 +1654,7 @@ void main() {
     await drainImageCacheTimers(tester);
     await enterLyricsMode(tester);
     expect(tester.takeException(), isNull);
-    final smallCoverRect = tester.getRect(coverFinder);
-    expect(smallCoverRect.width, 48);
-    expect(smallCoverRect.height, 48);
-    expect(smallCoverRect.right, lessThan(tester.getRect(workFinder).left));
+    expect(find.byType(PlayerCoverThumb), findsNothing);
     final smallWorkRect = tester.getRect(workFinder);
     expect(smallWorkRect.height, greaterThan(20));
     expect(

@@ -135,7 +135,13 @@ class _CollectionPageState extends State<CollectionPage>
   /// 放在 [Stack] 中而不是 AppBar bottom / 列表底部，因此不随 Tab 内容滚动；
   /// 左右留 16dp 边距、距底 12dp，水平居中，三个 Tab 的 key 与文案保持不变。
   Widget _buildFloatingTabs(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    // 浮动胶囊使用更透明的玻璃着色：默认 glassTint α0.78 在纯色页面上会
+    // 显得像「硬背景卡片」，这里降低不透明度，让页面底色/模糊透出来。
+    final tint = theme.brightness == Brightness.dark
+        ? scheme.surfaceContainer.withValues(alpha: 0.55)
+        : scheme.surface.withValues(alpha: 0.42);
     return Positioned(
       left: 16,
       right: 16,
@@ -144,6 +150,7 @@ class _CollectionPageState extends State<CollectionPage>
         child: GlassContainer(
           key: const ValueKey<String>('library-tab-floating'),
           blurSigma: 20,
+          tint: tint,
           borderRadius: AppRadius.radiusPill,
           border: Border.all(color: AppSurfaces.glassBorder(scheme)),
           padding: const EdgeInsets.all(4),

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart'
         TextField,
         ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
 import 'package:kikoe/ui/library/library_work_grid.dart';
@@ -63,6 +64,10 @@ void main() {
       }
     }
     final floatingRect = tester.getRect(floatingFinder);
+    // 浮动胶囊为半透明玻璃：着色不透明度 < 0.6（避免看起来像硬背景卡片）。
+    final glass = tester.widget<GlassContainer>(floatingFinder);
+    expect(glass.tint, isNotNull);
+    expect(glass.tint!.a, lessThan(0.6));
     expect(floatingRect.bottom, greaterThan(844 - 80));
     expect(floatingRect.bottom, lessThanOrEqualTo(844));
     expect(floatingRect.center.dx, closeTo(390 / 2, 1));

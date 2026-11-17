@@ -566,7 +566,7 @@ class _FolderRow extends StatelessWidget {
 
 /// 子项概览：按类型统计直接子项（音频/字幕/视频/图片/文本/文件夹）。
 ///
-/// 子文件夹数量使用空心文件夹图标，并排在最后（语义上属于目录结构汇总）。
+/// 子文件夹数量使用实心文件夹图标，并排在最后（语义上属于目录结构汇总）。
 class _FolderOverview extends StatelessWidget {
   const _FolderOverview({required this.children, required this.rowKey});
 
@@ -608,7 +608,7 @@ class _FolderOverview extends StatelessWidget {
         texts += 1;
       }
     }
-    // 子文件夹概览放最后，并使用空心文件夹图标（与文件夹行主图标区分）。
+    // 子文件夹概览放最后，并使用实心文件夹图标（与文件类型小图标区分）。
     final entries = <_OverviewEntry>[
       if (audios > 0)
         _OverviewEntry(icon: Icons.music_note_rounded, count: audios),
@@ -619,7 +619,7 @@ class _FolderOverview extends StatelessWidget {
       if (texts > 0)
         _OverviewEntry(icon: Icons.description_rounded, count: texts),
       if (folders > 0)
-        _OverviewEntry(icon: Icons.folder_outlined, count: folders),
+        _OverviewEntry(icon: Icons.folder_rounded, count: folders),
     ];
     // 可读文案与图标顺序保持一致：音频 · 字幕 · 视频 · 图片 · 文本 · 文件夹。
     final semanticsParts = <String>[

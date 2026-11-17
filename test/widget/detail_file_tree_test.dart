@@ -1,4 +1,4 @@
-// 详情页「原始模式」目录树测试：文件夹图标展开/收起、子项概览（空心文件夹图标
+// 详情页「原始模式」目录树测试：文件夹图标展开/收起、子项概览（实心文件夹图标
 // 排最后）、目录内排序（普通文件含图片 → 子目录）、字幕合并（扩展名不带点）、
 // 目录播放按钮、图片行预览缩略图、主/副行文字层级、文件夹行与文件行行距/对齐
 // 一致且标题字重更轻、文件夹图标垂直居中、副信息项中点分隔、分隔线取相邻两行
@@ -155,7 +155,7 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('3 个字幕')), findsWidgets);
     // 根「音频」目录直接子项：2 个文件夹。
     expect(find.bySemanticsLabel(RegExp('2 个文件夹')), findsWidgets);
-    // 文件夹行副行保留各类型小图标；子文件夹图标为空心且排在最后。
+    // 文件夹行副行保留各类型小图标；子文件夹图标为实心且排在最后。
     expect(
       find.descendant(
         of: folderRow(['音频']),
@@ -167,13 +167,6 @@ void main() {
       find.descendant(
         of: folderRow(['音频']),
         matching: find.byIcon(Icons.folder_outlined),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: folderRow(['音频']),
-        matching: find.byIcon(Icons.folder_rounded),
       ),
       findsNothing,
     );
@@ -197,14 +190,14 @@ void main() {
     expect(
       find.descendant(
         of: lastMixed,
-        matching: find.byIcon(Icons.folder_outlined),
+        matching: find.byIcon(Icons.folder_rounded),
       ),
       findsOneWidget,
     );
     semantics.dispose();
   });
 
-  testWidgets('子文件夹概览使用空心图标且排在音频等类型之后', (tester) async {
+  testWidgets('子文件夹概览使用实心图标且排在音频等类型之后', (tester) async {
     TrackNode audio(String hash, String title) => TrackNode(
       type: 'audio',
       hash: hash,
@@ -237,18 +230,18 @@ void main() {
     expect(
       find.descendant(
         of: lastItem,
-        matching: find.byIcon(Icons.folder_outlined),
+        matching: find.byIcon(Icons.folder_rounded),
       ),
       findsOneWidget,
     );
-    // 空心文件夹图标排在音频音符图标之后（x 更靠右）。
+    // 实心文件夹图标排在音频音符图标之后（x 更靠右）。
     final audioIcon = find.descendant(
       of: mixedRow,
       matching: find.byIcon(Icons.music_note_rounded),
     );
     final folderOverviewIcon = find.descendant(
       of: lastItem,
-      matching: find.byIcon(Icons.folder_outlined),
+      matching: find.byIcon(Icons.folder_rounded),
     );
     expect(
       tester.getCenter(folderOverviewIcon).dx,

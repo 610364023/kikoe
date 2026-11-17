@@ -4,6 +4,20 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-17（第二十一轮）
+
+细节修复。
+
+### Fixed
+- **迷你播放器跑马灯偶发失效、文字越界**：`MarqueeText` 现在无论静态兜底还是动画未就绪都套
+  `ClipRect` 裁切；父级首帧尺寸为 0 / 后置为有界宽度时会重试测量并自动启动滚动；文本、样式或
+  文字缩放变化会重新测量；动画重建改用 `TickerProviderStateMixin`，避免多次创建 ticker 抛异常。
+- 详情页副信息行「子文件夹数量」小图标改回**实心** `Icons.folder_rounded`（仍排在最后）。
+- 资料库底部浮动切换胶囊改为**半透明玻璃**（降低 tint 不透明度），不再显得像硬背景卡片。
+
+### Changed
+- 歌词页标题区**移除封面缩略图**（作品名/文件名仍完整换行、不跑马灯）。
+
 ## [Unreleased] - 2026-11-17（第二十轮）
 
 细节打磨（详情 / 歌词 / 跑马灯 / 搜索跳转 / 资料库）。

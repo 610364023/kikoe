@@ -149,6 +149,74 @@ void main() {
     expect(marquee.pauseDuration.inMilliseconds, greaterThanOrEqualTo(3000));
   });
 
+  testWidgets('长文本始终被裁切在控件内：动画就绪前后都不越界', (tester) async {
+    const longText = '这是一个非常非常长的标题需要在有限宽度内滚动显示而且绝不能越界';
+    await pumpMarquee(tester, longText, width: 120);
+
+    // Text 必须在 ClipRect 内（静态兜底或滚动内容都套裁切），防止文字画到
+    // 控件之外（曾出现迷你播放器跑马灯失效时文字越界）。
+    final clipAncestors = find.ancestor(
+      of: find.text(longText).first,
+      matching: find.byType(ClipRect),
+    );
+    expect(clipAncestors, findsWidgets);
+
+    // 动画已启动后再推进若干帧，仍保持裁切且无异常。
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(
+      find.ancestor(
+        of: find.text(longText).last,
+        matching: find.byType(ClipRect),
+      ),
+      findsWidgets,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('父级宽度从 0 变为有界宽度后仍能启动跑马灯', (tester) async {
+    const longText = '这是一个非常非常长的标题需要在有限宽度内滚动显示而且绝不能越界';
+    var width = 0.0;
+    late StateSetter setWidth;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setWidth = setState;
+                return SizedBox(
+                  width: width,
+                  child: const MarqueeText(text: longText),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // 尺寸后置为有界宽度：应自动测量并创建滚动动画。
+    setWidth(() => width = 200);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byType(MarqueeText),
+        matching: find.byType(AnimatedBuilder),
+      ),
+      findsOneWidget,
+    );
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('文本变化后重新测量，不残留旧动画', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

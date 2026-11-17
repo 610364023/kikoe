@@ -49,14 +49,18 @@ class MarqueeText extends StatefulWidget {
 }
 
 class _MarqueeTextState extends State<MarqueeText>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   AnimationController? _controller;
   double _availableWidth = 0;
   double _textWidth = 0;
   double _textHeight = 16;
   String _measuredText = '';
   TextStyle? _measuredStyle;
+  TextScaler? _measuredScaler;
   bool _needsScroll = false;
+
+  /// 布局后仍拿不到有效宽度时的重试次数（冷启动 / 首帧 offstage 等场景）。
+  int _widthRetries = 0;
 
   @override
   void didUpdateWidget(covariant MarqueeText oldWidget) {
@@ -65,9 +69,11 @@ class _MarqueeTextState extends State<MarqueeText>
         oldWidget.style != widget.style ||
         oldWidget.velocity != widget.velocity ||
         oldWidget.gap != widget.gap ||
-        oldWidget.pauseDuration != widget.pauseDuration) {
+        oldWidget.pauseDuration != widget.pauseDuration ||
+        oldWidget.edgeFadeWidth != widget.edgeFadeWidth) {
       _measuredText = '';
       _measuredStyle = null;
+      _measuredScaler = null;
     }
   }
 
@@ -77,11 +83,15 @@ class _MarqueeTextState extends State<MarqueeText>
     super.dispose();
   }
 
-  double _measureText(BuildContext context, TextStyle style) {
+  double _measureText(
+    BuildContext context,
+    TextStyle style,
+    TextScaler textScaler,
+  ) {
     final painter = TextPainter(
       text: TextSpan(text: widget.text, style: style),
       textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
+      textScaler: textScaler,
       maxLines: 1,
     )..layout();
     _textHeight = painter.height <= 0 ? 16 : painter.height;
@@ -103,34 +113,59 @@ class _MarqueeTextState extends State<MarqueeText>
     _controller = controller..repeat();
   }
 
+  /// 当前帧结束后重新测量自身可用宽度。
+  ///
+  /// 首次布局（例如父级在首帧还处于 offstage / 尺寸未定）可能拿不到宽度，
+  /// 此时最多重试若干帧，避免跑马灯永远停留在「静态文本」状态而文字越界。
+  void _scheduleWidthCheck() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final size = context.size;
+      final width = size?.width ?? 0;
+      if (width <= 0) {
+        if (_widthRetries < 8) {
+          _widthRetries++;
+          _scheduleWidthCheck();
+        }
+        return;
+      }
+      _widthRetries = 0;
+      if ((width - _availableWidth).abs() > 0.5) {
+        _availableWidth = width;
+        final need = _textWidth > _availableWidth + 0.5;
+        if (need != _needsScroll) {
+          setState(() => _needsScroll = need);
+          _restartAnimation();
+          return;
+        }
+      }
+      // 文本/样式变化后动画可能尚未重建（或首轮测量失败），补一次重启。
+      if (_needsScroll && _controller == null) {
+        _restartAnimation();
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final style = widget.style ?? DefaultTextStyle.of(context).style;
-    if (_measuredText != widget.text || _measuredStyle != style) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    if (_measuredText != widget.text ||
+        _measuredStyle != style ||
+        _measuredScaler != textScaler) {
       _measuredText = widget.text;
       _measuredStyle = style;
-      _textWidth = _measureText(context, style);
+      _measuredScaler = textScaler;
+      _textWidth = _measureText(context, style, textScaler);
       _needsScroll = _availableWidth > 0 && _textWidth > _availableWidth + 0.5;
+      _widthRetries = 0;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _restartAnimation();
       });
     }
 
-    // 记录自身可用宽度（父级需提供有界宽度：Expanded / SizedBox(width: ∞)）。
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final size = context.size;
-      if (size == null) return;
-      final width = size.width;
-      if ((width - _availableWidth).abs() <= 0.5) return;
-      _availableWidth = width;
-      final need = _textWidth > _availableWidth + 0.5 && _availableWidth > 0;
-      if (need != _needsScroll) {
-        setState(() => _needsScroll = need);
-        _restartAnimation();
-      }
-    });
+    _scheduleWidthCheck();
 
     final textWidget = Text(
       widget.text,
@@ -149,8 +184,17 @@ class _MarqueeTextState extends State<MarqueeText>
     // 固定高度 + 占满可用宽度：避免在 Column/IntrinsicHeight 等布局中产生
     // 无限尺寸（Expanded / SizedBox 提供有界宽度）。
     final Widget content;
-    if (!_needsScroll || controller == null) {
-      content = Align(alignment: alignment, child: textWidget);
+    if (!_needsScroll) {
+      // 静态短文本：始终裁切到自身范围内，避免因字体/测量误差导致文字越界。
+      content = ClipRect(
+        child: Align(alignment: alignment, child: textWidget),
+      );
+    } else if (controller == null) {
+      // 动画尚未就绪（文本刚更新 / 首次布局）：先裁切显示起点文本，
+      // 下一帧再启动滚动，任何情况下都不会把整段文字画到控件外。
+      content = ClipRect(
+        child: Align(alignment: alignment, child: textWidget),
+      );
     } else {
       final pauseFraction =
           widget.pauseDuration.inMilliseconds /
