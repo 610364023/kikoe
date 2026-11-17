@@ -14,7 +14,7 @@
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **53 个测试文件 + 11 个 helper**（新增 `work_card_test.dart`、`cloud_sync_status_icon_test.dart`；此前新增 `theme_test.dart`、`db_test.dart`、`version_consistency_test.dart`、`launcher_icon_test.dart` 等） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 第二十一轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,373,470 bytes / 64.25 MB**，SHA256 `949C6862…488E`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 第二十一轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,373,470 bytes / 64.25 MB**，SHA256 `26F839CC…7AC9`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -164,7 +164,7 @@
 | `detail_file_tree_test.dart` | 13 | **缩进式文件树**：图片行 40dp 前置预览图、文件夹开合 folder/folder_open 图标、子文件夹概览空心图标排最后、主副行字号字重颜色分级、**文件夹行复用文件行行距/对齐（图标垂直居中、字重更轻）**、目录播放键无外圈、**分隔线缩进取相邻两行较浅层（能盖住两行）**、**副行中点分隔统一（字幕前也有 `·`）**、**字幕扩展名不带点 `vtt`**、时长在大小前、字幕合并、图片行点击开图集、8 层缩进封顶 |
 | `icon_policy_test.dart` | 2 | **新增（第十一轮设计规范守卫）**：扫描 `lib/` 禁止 `flutter_svg`/`SvgPicture`/`AppSvg`/`AppSvgIcon`/`CupertinoIcons`/自定义 `fontFamily`/`Image.asset`/`AssetImage`；`pubspec.yaml` 不得依赖 `flutter_svg`/`cupertino_icons`/`font_awesome_flutter`/`flutter_icons`，且 `uses-material-design: true` |
 | `detail_album_test.dart` | 4 | **新增**：无命名列表时默认列表（编号条目、无标题/播放全部/菜单、点击播放默认列表）、有命名列表时默认列表置顶+卡片在下、默认/命名编号字号 15 灰色基线对齐、双空态保留 |
-| `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**收藏/播放列表/历史切换浮动常驻于页面底部（AppBar 无切换、滚动后位置不变、无阴影、半透明玻璃 tint <0.6、内容底部留白防遮挡）** |
+| `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**收藏/播放列表/历史切换浮动常驻于页面底部（AppBar 无切换、滚动后位置不变、无阴影、始终 BackdropFilter 模糊 + 半透明着色、底部留白小于胶囊高度使内容可位于胶囊之后、内容底部留白防遮挡）** |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
 | `settings_page_test.dart` | 4 | 分组渲染与账号状态、主题模式、存储与关于、下载并发数、翻译分组（LLM/Endpoint/思考等级文本框）、详情页标题默认原文开关；**卡片内不再逐行画分割线、ListTile 上下对称且标题块垂直居中** |
 | `work_card_test.dart` | 4 | **新增**：卡片无阴影/淡描边 1px/圆角 12、封面无编号/日期徽章、**编号与日期同一行（编号左对齐、日期右对齐）**、标题 13sp、**社团灰字带组/社团小图标（非 pill）**、无评分/销量、日期缺失隐藏 |
@@ -237,8 +237,8 @@ All tests passed!   (661 / 661)
 | Android 真机运行（第十九轮 详情/播放/资料库/搜索打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第十九轮验收通过**：① **详情页**：返回/更多 + 封面 + 标题固定常驻（滚动文件列表时位置不变），评分/标签/操作行/文件列表在下方独立滚动；图片文件行首 40dp 预览缩略图并可点击开图集；文件夹行改为 folder/folder_open 图标（无箭头）；文件夹副行概览顺序为音频→字幕→视频→图片→文本→空心文件夹（最后）；主文件名行与副行层次区分；目录行播放键无外圈；行距收紧；音频副行时长在大小前；点击标签跳转对应搜索页；② **播放页**：歌词页第二行文件名 16-17sp/w600 完整换行；队列页无「长按拖动排序」提示；③ **资料库**：三 Tab 切换改为底部浮动常驻毛玻璃胶囊（AppBar 无切换、内容底部留白）；④ **搜索页**：联想态下同时展示「搜索历史」；⑤ 冒烟正常，无溢出。截图见 §5 |
 | Android Release APK（第二十轮 细节打磨） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,373,522 bytes / 64.25 MB**，debug 签名；**2026-11-17 22:08:13** 构建，Gradle **213.5s**，SHA256 `FB2959951DCBA71904332F0A52E596265EDE24551AC3FFAB28B3DDB85BE4B1E8`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key**；aapt2 校验保留 `color/ic_launcher_background` / `color/brand_splash(_dark)` |
 | Android 真机运行（第二十轮 细节打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十轮验收通过**：① **详情页**：首屏只有返回/三点行，封面+16sp 标题与评分/标签/操作行/文件列表同属滚动内容；上滑后返回行仍在原位，背景由透明淡入 surface（过渡，无分割线），封面/标题随内容滚出；② **标签跳搜索**：点击「亲热/甜蜜」标签后详情关闭、切回首页，出现标准搜索结果页（搜索卡片含可删除标签 token「亲热/甜蜜 ×」、结果头部「共 15416 个结果」），不再是单独的标签列表页；③ **文件树**：文件夹行与文件行行距/对齐一致、前置文件夹图标垂直居中、文件夹文字字重更轻；副行显示「05:57 · 98.6 MB · [字幕图标] vtt」（字幕前有 `·`、扩展名不带点）；分隔线按相邻较浅层缩进；④ **歌词页**：标题区左侧封面缩略图，第一行作品名完整换行（长名两行、无跑马灯），第二行文件名 16-17sp 完整换行；⑤ **跑马灯**：停靠时左侧不再渐隐、停顿延长到 3s（widget/单元测试覆盖）；⑥ **资料库**：底部浮动切换无阴影（保留毛玻璃/描边）；⑦ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
-| Android Release APK（第二十一轮 细节修复） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,373,470 bytes / 64.25 MB**，debug 签名；**2026-11-17 22:30:51** 构建，Gradle **195.8s**，SHA256 `949C686246FD4DE4A0662894E15527EA3E634BBD73DF543A6C6AE30D35AA488E`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key** |
-| Android 真机运行（第二十一轮 细节修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十一轮验收通过**：① **歌词页**：标题区无封面缩略图，作品名（多行完整换行、不跑马灯）与文件名（16-17sp 换行）正常；② **详情页**：WAV 目录副信息行「子文件夹数量」图标为实心（♪5 🎬5 ■1），仍排最后；③ **迷你播放器**：第一行/第二行跑马灯正常，文字裁切在控件内、不再越界（长标题下与右侧播放/队列按钮不重叠）；④ **资料库**：底部浮动切换为半透明玻璃胶囊，不再有硬背景卡片感，且无阴影；⑤ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
+| Android Release APK（第二十一轮 细节修复） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,373,470 bytes / 64.25 MB**，debug 签名；**2026-11-17 22:50:52** 构建，Gradle **96.3s**，SHA256 `26F839CC1A35A75768FF315BF88EE5B136B9A1CE7F0B93589483AE15DB8A7AC9`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key** |
+| Android 真机运行（第二十一轮 细节修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十一轮验收通过**：① **歌词页**：标题区无封面缩略图，作品名（多行完整换行、不跑马灯）与文件名（16-17sp 换行）正常；② **详情页**：WAV 目录副信息行「子文件夹数量」图标为实心（♪5 🎬5 ■1），仍排最后；③ **迷你播放器**：第一行/第二行跑马灯正常，文字裁切在控件内、不再越界（长标题下与右侧播放/队列按钮不重叠）；④ **资料库**：底部浮动切换改为**始终模糊的半透明玻璃胶囊**（不再走 `GlassContainer` 的降级实心背景），列表/网格底部留白小于胶囊高度——滚动到底时最后一行会部分位于胶囊之后，可透过玻璃看到模糊内容，形成真正的「浮在内容上」效果，且无阴影；⑤ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -265,7 +265,7 @@ All tests passed!   (661 / 661)
 
 第二十轮（细节打磨）验收截图（本地、gitignored，不提交）：`q20_01_detail_top.png`（只有返回/三点行常驻，16sp 标题与封面属于滚动内容、无分割线）、`q20_02_detail_scrolled.png`（上滑后返回行固定且背景淡入、封面/标题滚出、文件夹行与文件行对齐、副行 `·` 分隔且字幕 `vtt` 不带点）、`q20_03_tag_search_page.png`（点击标签回到首页标准搜索结果页，搜索卡片含「亲热/甜蜜 ×」标签 token）、`q20_05_lyrics_heading.png`（歌词页标题左侧封面缩略图、作品名与文件名完整换行不跑马灯）、`q20_06_library.png`（资料库底部浮动切换无阴影）。
 
-第二十一轮（细节修复）验收截图（本地、gitignored，不提交）：`q21_01_detail_folder_icons.png`（详情副信息行子文件夹图标为实心、迷你播放器跑马灯正常裁切）、`q21_03_lyrics_no_cover.png`（歌词页标题区无封面、作品名/文件名完整换行）、`q21_04_library_glass.png`（资料库底部浮动切换为半透明玻璃、无硬背景/无阴影）。
+第二十一轮（细节修复）验收截图（本地、gitignored，不提交）：`q21_01_detail_folder_icons.png`（详情副信息行子文件夹图标为实心、迷你播放器跑马灯正常裁切）、`q21_03_lyrics_no_cover.png`（歌词页标题区无封面、作品名/文件名完整换行）、`q21_pill_float_final.png`（紧凑历史页滚动到底：内容位于半透明胶囊之后，胶囊可见模糊内容、无实心背景）、`q21_04_library_glass.png`（资料库底部浮动切换（空页对照））。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -281,6 +281,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 点击标签会关闭详情页 | 标签跳转按「搜索结果页」语义切回首页 Tab 并关闭详情；返回需重新进入作品，属预期交互 |
 | 低 | 跑马灯停靠左过渡 | 停靠时隐藏左侧渐隐由单元测试覆盖（渐变 stops/colors 断言），真机为循环动画，静态截图不易体现 |
 | 低 | 跑马灯滚动效果需手动 pump 验证 | 跑马灯为循环动画，静态截图无法体现滚动/停靠渐隐；文字裁切、尺寸后置自动启动、停靠左过渡隐藏均由 `marquee_text_test` 单元/widget 测试覆盖 |
+| 低 | 浮动胶囊与列表末尾重叠 | 列表/网格底部留白小于胶囊高度，滚动到最底时最后一行可能部分位于半透明胶囊之后（可透过玻璃看到模糊内容）；这是「浮在内容上」的视觉取舍，继续滚动/切换 Tab 即可完整查看 |
 | 低 | 详情图片预览依赖网络 | 图片行 40dp 预览使用鉴权 URL；离线且未缓存时显示失败占位图标，不影响点击打开图集 |
 | 低 | 详情标签 pill 为专用副本 | 公共 `WorkMetaPills` 未提供点击回调，详情页新增 `detail_meta_pills.dart` 保持视觉一致；后续公共组件支持 `onTagTap` 后可合并 |
 | 低 | 资料库浮动切换胶囊与 SnackBar | 浮动胶囊常驻页面底部，SnackBar 出现时可能短暂与其重叠（SnackBar 在最上层，不阻塞操作） |

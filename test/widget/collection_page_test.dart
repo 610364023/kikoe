@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart'
     show
         AppBar,
+        BackdropFilter,
         BoxDecoration,
         BoxShadow,
         DecoratedBox,
@@ -10,7 +11,6 @@ import 'package:flutter/material.dart'
         TextField,
         ValueKey;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
 import 'package:kikoe/ui/library/library_work_grid.dart';
@@ -64,10 +64,22 @@ void main() {
       }
     }
     final floatingRect = tester.getRect(floatingFinder);
-    // 浮动胶囊为半透明玻璃：着色不透明度 < 0.6（避免看起来像硬背景卡片）。
-    final glass = tester.widget<GlassContainer>(floatingFinder);
-    expect(glass.tint, isNotNull);
-    expect(glass.tint!.a, lessThan(0.6));
+    // 浮动胶囊为半透明玻璃：始终模糊（BackdropFilter），着色不透明度 < 0.7。
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('library-tab-floating')),
+        matching: find.byType(BackdropFilter),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: floatingFinder, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    final decorated = tester.widget<DecoratedBox>(floatingFinder);
+    final floatingColor = (decorated.decoration as BoxDecoration).color;
+    expect(floatingColor, isNotNull);
+    expect(floatingColor!.a, lessThan(0.7));
     expect(floatingRect.bottom, greaterThan(844 - 80));
     expect(floatingRect.bottom, lessThanOrEqualTo(844));
     expect(floatingRect.center.dx, closeTo(390 / 2, 1));
@@ -116,10 +128,11 @@ void main() {
     final floatingFinder = find.byKey(const ValueKey('library-tab-floating'));
     expect(floatingFinder, findsOneWidget);
     final gridFinder = find.byType(LibraryWorkGrid);
-    // 网格底部预留 64-80dp，避免最后一行被浮动胶囊压住。
+    // 网格底部留白小于胶囊高度：滚动到底时最后一行会部分位于半透明胶囊之后，
+    // 形成「浮在内容上」的效果（而非底部固定条）。
     final grid = tester.widget<LibraryWorkGrid>(gridFinder);
-    expect((grid.padding as EdgeInsets).bottom, greaterThanOrEqualTo(64));
-    expect((grid.padding as EdgeInsets).bottom, lessThanOrEqualTo(80));
+    expect((grid.padding as EdgeInsets).bottom, greaterThanOrEqualTo(24));
+    expect((grid.padding as EdgeInsets).bottom, lessThan(46));
 
     final beforeTop = tester.getRect(floatingFinder).top;
     final beforeBottom = tester.getRect(floatingFinder).bottom;

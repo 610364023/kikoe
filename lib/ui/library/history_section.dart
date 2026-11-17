@@ -15,7 +15,11 @@ import '../navigation/app_routes.dart';
 ///   从历史中移除；
 /// - 无历史时显示空态。
 class HistorySection extends StatelessWidget {
-  const HistorySection({super.key});
+  const HistorySection({super.key, this.bottomPadding = 24});
+
+  /// 网格底部留白：资料库页会传入小于浮动胶囊高度的值，让最后一行可部分
+  /// 位于半透明胶囊之后，形成「浮在内容上」的效果。
+  final double bottomPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +42,7 @@ class HistorySection extends StatelessWidget {
             Expanded(
               child: WorkGrid(
                 works: [for (final entry in history) entry.work],
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                padding: EdgeInsets.fromLTRB(12, 8, 12, bottomPadding),
                 onTapWork: (work) => AppRoutes.openWork(context, work),
                 onLongPressWork: (work) => _showActions(context, work),
               ),

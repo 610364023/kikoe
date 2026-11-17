@@ -1,8 +1,9 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/dedicated_playlist.dart';
@@ -39,13 +40,13 @@ const String _kDeleteCollection = '__delete_collection__';
 /// 底部浮动 Tab 胶囊：距页面底部的外边距。
 const double _kFloatingTabsMargin = 12;
 
-/// 底部浮动 Tab 胶囊占用的高度（GlassContainer 内边距 + 胶囊高 38）。
+/// 底部浮动 Tab 胶囊占用的高度（内边距 + 胶囊高 38）。
 const double _kFloatingTabsHeight = 46;
 
-/// 滚动列表 / 网格底部预留高度：浮动胶囊常驻在页面底部，内容需留出
-/// 约 64-80dp 的防遮挡 padding（12 外边距 + 46 胶囊 + 视觉余量）。
-const double _kFloatingTabsBottomPadding =
-    _kFloatingTabsMargin + _kFloatingTabsHeight + 18;
+/// 滚动列表 / 网格底部预留高度：**小于胶囊占用高度**，让滚动到底时最后一行
+/// 也能部分位于胶囊之后（透过半透明玻璃可见），从而呈现「浮在内容上方」
+/// 而不是底部固定条的效果。
+const double _kFloatingTabsBottomPadding = _kFloatingTabsMargin + 22;
 
 /// 非滚动内容（空态 / 历史区）底部预留，避免被浮动胶囊压住。
 const double _kFloatingTabsBottomInset =
@@ -114,12 +115,10 @@ class _CollectionPageState extends State<CollectionPage>
               children: [
                 _buildFavoritesTab(context),
                 const _DedicatedPlaylistsTab(),
-                Padding(
-                  // 历史区为空态时会被居中，这里整体上移避免被悬浮胶囊遮挡。
-                  padding: const EdgeInsets.only(
-                    bottom: _kFloatingTabsBottomInset,
-                  ),
-                  child: const HistorySection(),
+                // 历史区网格底部留白与收藏列表一致：小于胶囊高度，滚动到底时
+                // 最后一行会部分位于半透明胶囊之后（浮在内容上）。
+                const HistorySection(
+                  bottomPadding: _kFloatingTabsBottomPadding,
                 ),
               ],
             ),
@@ -130,41 +129,54 @@ class _CollectionPageState extends State<CollectionPage>
     );
   }
 
-  /// 底部浮动常驻的胶囊切换：毛玻璃 + 半透明 + 圆角（无阴影）。
+  /// 底部浮动常驻的胶囊切换：半透明玻璃（始终模糊，无实心背景/无阴影）。
   ///
   /// 放在 [Stack] 中而不是 AppBar bottom / 列表底部，因此不随 Tab 内容滚动；
   /// 左右留 16dp 边距、距底 12dp，水平居中，三个 Tab 的 key 与文案保持不变。
+  /// 不使用 [GlassContainer]（其在不支持模糊时回退为接近不透明的 surface
+  /// 色，在纯色页面上会变成「硬背景卡片」），这里始终用 BackdropFilter
+  /// 模糊并要求半透明着色，滚动内容经过胶囊下方时可见磨砂效果。
   Widget _buildFloatingTabs(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    // 浮动胶囊使用更透明的玻璃着色：默认 glassTint α0.78 在纯色页面上会
-    // 显得像「硬背景卡片」，这里降低不透明度，让页面底色/模糊透出来。
-    final tint = theme.brightness == Brightness.dark
-        ? scheme.surfaceContainer.withValues(alpha: 0.55)
-        : scheme.surface.withValues(alpha: 0.42);
+    final isDark = theme.brightness == Brightness.dark;
+    final tint = isDark
+        ? Colors.black.withValues(alpha: 0.30)
+        : Colors.white.withValues(alpha: 0.58);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.92);
     return Positioned(
       left: 16,
       right: 16,
       bottom: _kFloatingTabsMargin,
       child: Center(
-        child: GlassContainer(
-          key: const ValueKey<String>('library-tab-floating'),
-          blurSigma: 20,
-          tint: tint,
+        child: ClipRRect(
           borderRadius: AppRadius.radiusPill,
-          border: Border.all(color: AppSurfaces.glassBorder(scheme)),
-          padding: const EdgeInsets.all(4),
-          child: PillSegmented<int>(
-            keyPrefix: 'library-tab',
-            // 透明底让玻璃容器的半透明着色/模糊透出来。
-            background: Colors.transparent,
-            segments: const [
-              PillSegment<int>(value: 0, label: '收藏'),
-              PillSegment<int>(value: 1, label: '播放列表'),
-              PillSegment<int>(value: 2, label: '历史'),
-            ],
-            selected: _index,
-            onChanged: (value) => _tabController.animateTo(value),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+            child: DecoratedBox(
+              key: const ValueKey<String>('library-tab-floating'),
+              decoration: BoxDecoration(
+                color: tint,
+                borderRadius: AppRadius.radiusPill,
+                border: Border.all(color: borderColor, width: 0.8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: PillSegmented<int>(
+                  keyPrefix: 'library-tab',
+                  // 透明底让玻璃的半透明着色/模糊透出来。
+                  background: Colors.transparent,
+                  segments: const [
+                    PillSegment<int>(value: 0, label: '收藏'),
+                    PillSegment<int>(value: 1, label: '播放列表'),
+                    PillSegment<int>(value: 2, label: '历史'),
+                  ],
+                  selected: _index,
+                  onChanged: (value) => _tabController.animateTo(value),
+                ),
+              ),
+            ),
           ),
         ),
       ),
