@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app_services.dart';
 import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
@@ -60,6 +61,8 @@ class TrackListSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final blurImagePreviews =
+        work.nsfw && context.read<AppServices>().settings.blurNsfwCovers;
     return SliverMainAxisGroup(
       slivers: [
         SliverToBoxAdapter(
@@ -113,6 +116,7 @@ class TrackListSection extends StatelessWidget {
             selectedKeys: selectedKeys,
             onToggleSelection: onToggleSelection,
             onPlayTrack: onPlayTrack,
+            blurImagePreviews: blurImagePreviews,
             onPlayFolder: (tracks) {
               if (tracks.isEmpty) return;
               context.read<PlaybackSourceState>().setPlaylistName(null);

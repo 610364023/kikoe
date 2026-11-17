@@ -1490,6 +1490,9 @@ class _PlayerTopTitle extends StatelessWidget {
 /// 歌词页顶部的两行标题：作品名（播放列表来源时为列表名）在文件名上方。
 ///
 /// 与歌词列表同属歌词页内容层，随页面左右切换一起移动。
+/// - 第一行作品名：保持单行跑马灯（纵向空间固定，长标题横向滚动）；
+/// - 第二行文件名：加大字号并完整换行显示（不跑马灯、不左右滚动、不截断），
+///   长文件名换行为多行时标题区高度自适应，歌词区相应下移。
 class _LyricsHeading extends StatelessWidget {
   const _LyricsHeading({required this.controller, required this.compact});
 
@@ -1517,16 +1520,19 @@ class _LyricsHeading extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 1),
+        // 文件名：走「完整换行」路径（marquee: false → softWrap + maxLines 不限），
+        // 字号较原 titleSmall（14sp）加大，长文件名多行时由外层 Column 自适应高度。
         PlayerTranslatedText(
           key: const Key('lyrics-track-title'),
           text: track?.trackTitle ?? '歌词',
           scene: TranslationScene.fileName,
           textAlign: TextAlign.left,
-          marquee: true,
+          marquee: false,
           style: (theme.textTheme.titleSmall ?? const TextStyle()).copyWith(
             color: Colors.white,
             fontWeight: FontWeight.w600,
-            height: 1.3,
+            fontSize: compact ? 16 : 17,
+            height: 1.35,
           ),
         ),
       ],

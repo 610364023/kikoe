@@ -274,6 +274,102 @@ void main() {
     );
   });
 
+  testWidgets('输入联想时下方同时展示「搜索历史」区域，历史行可点击', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    // 联想结果仍在。
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-耳元工作室')), findsOneWidget);
+
+    // 第十九轮：联想态下联想结果下方始终展示搜索历史区域。
+    expect(find.byKey(const ValueKey('home-history-header')), findsOneWidget);
+    expect(find.text('搜索历史'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey(r'home-history-$tag:耳かき$')),
+      findsOneWidget,
+    );
+    // 历史区位于联想结果下方。
+    expect(
+      tester.getRect(find.byKey(const ValueKey('home-history-header'))).top,
+      greaterThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('home-suggest-耳元工作室'))).bottom,
+      ),
+    );
+
+    // 历史行点击行为保持：回填关键词并提交搜索。
+    await tester.tap(find.byKey(const ValueKey('home-history-旧关键词')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(search.lastQuery?.keyword, '旧关键词');
+    expect(panelFinder(), findsNothing);
+  });
+
+  testWidgets('联想态可左滑删除历史行；历史清空后隐藏历史区', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    expect(find.text('搜索历史'), findsOneWidget);
+
+    await dismissHistory(tester, '旧关键词');
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsNothing);
+    expect(search.history.any((e) => e.keyword == '旧关键词'), isFalse);
+    expect(find.text('搜索历史'), findsOneWidget, reason: '还剩一条历史');
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+
+    await dismissHistory(tester, r'$tag:耳かき$');
+    expect(find.text('搜索历史'), findsNothing);
+    expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
+    expect(search.history, isEmpty);
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+  });
+
+  testWidgets('无搜索历史时联想态不出现历史区', (tester) async {
+    await search.clearHistory();
+    await pumpHome(tester);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.text('搜索历史'), findsNothing);
+    expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
+  });
+
+  testWidgets('联想为空但有历史时仍展示历史区', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '旧',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    // 「旧」匹配不到任何标签 / 社团 / 声优联想，但历史仍需展示。
+    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+    expect(find.text('没有匹配的标签 / 社团 / 声优，可直接回车搜索'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-history-header')), findsOneWidget);
+    expect(find.text('搜索历史'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
+  });
+
   testWidgets('输入联想 → 选中标签 token；提交为 DSL；左侧 X 回首页', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);

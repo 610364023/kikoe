@@ -1,6 +1,10 @@
+import 'dart:ui' show ImageFilter;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../app_services.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/download.dart';
 import '../../data/models/track.dart';
@@ -12,12 +16,15 @@ import '../translation/translated_text.dart';
 /// 原始模式文件列表：完整文件树、统一文件行样式。
 ///
 /// - 层级只用左侧缩进表达：不再绘制树形引导线/连接线；
-/// - 文件行（音频/字幕/文本/图片）文件名前不显示大的类型图标，图片与普通文件同样式；
-/// - 文件行副行（大小/时长/字幕后缀）保留小类型图标：音频音符、字幕图标等；
+/// - 文件行（音频/字幕/文本）文件名前不显示大的类型图标，类型只在副行小图标体现；
+/// - 图片文件行在行首额外显示 40dp 预览缩略图（懒加载、失败占位，点击仍打开图集）；
+/// - 文件主行与副行用字号/字重/颜色区分层级；副行保留小类型图标；
 /// - 文件名/文件夹名默认显示译文（[TranslationScene.fileName]），可切原文；
 /// - 默认只展开「偏好版本目录」（[WorkFilePlan.preferredPath]）路径上的文件夹；
 /// - 每个目录渲染顺序：普通文件（含图片）→ 子目录；
-/// - 文件夹行保留展开/收起 chevron 与子项概览，可播放该目录直接音频；
+/// - 文件夹行用「文件夹/打开文件夹」Material 图标提示展开状态（不用 chevron），
+///   副行子项概览把「子文件夹」空心图标放在最后，可播放该目录直接音频；
+/// - 相邻两行之间的分隔线按更深一层的缩进起始（不再只看上方行）；
 /// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行。
 class OriginalFileList extends StatefulWidget {
   const OriginalFileList({
@@ -31,6 +38,7 @@ class OriginalFileList extends StatefulWidget {
     required this.onPlayFolder,
     required this.onOpenDocument,
     required this.onOpenImage,
+    this.blurImagePreviews = false,
   });
 
   final WorkFilePlan plan;
@@ -46,6 +54,9 @@ class OriginalFileList extends StatefulWidget {
 
   /// 点击图片行（与普通文件行同样式，仅行为上仍打开图集）。
   final ValueChanged<TrackNode> onOpenImage;
+
+  /// 图片行预览缩略图是否按设置模糊（NSFW 作品）。
+  final bool blurImagePreviews;
 
   @override
   State<OriginalFileList> createState() => _OriginalFileListState();
@@ -97,30 +108,42 @@ class _OriginalFileListState extends State<OriginalFileList> {
     _flatten(widget.plan.nodes, depth: 0, path: const <String>[], rows: rows);
     return SliverList.builder(
       itemCount: rows.length,
-      itemBuilder: (context, index) => switch (rows[index]) {
-        _FolderTreeRow row => _FolderRow(
-          rowKey: row.key,
-          node: row.node,
-          depth: row.depth,
-          expanded: _expanded.contains(row.key),
-          showOriginalNames: widget.showOriginalNames,
-          directAudioTracks: row.directAudioTracks,
-          onTap: () => _toggleFolder(row.key),
-          onPlayFolder: widget.onPlayFolder,
-        ),
-        _FileTreeRow row => _FileRow(
-          node: row.node,
-          track: widget.plan.tracksByKey[row.node.key],
-          depth: row.depth,
-          showOriginalNames: widget.showOriginalNames,
-          selectionMode: widget.selectionMode,
-          selected: widget.selectedKeys.contains(row.node.key),
-          subtitleExt: row.subtitleExt,
-          onToggleSelection: widget.onToggleSelection,
-          onPlayTrack: widget.onPlayTrack,
-          onOpenDocument: widget.onOpenDocument,
-          onOpenImage: widget.onOpenImage,
-        ),
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        // 分隔线缩进取「相邻两行中更深的一层」：避免较深行下方的分隔线
+        // 横穿缩进区；最后一行按自身层级收尾。
+        final nextDepth = index + 1 < rows.length
+            ? rows[index + 1].depth
+            : row.depth;
+        final dividerDepth = nextDepth > row.depth ? nextDepth : row.depth;
+        return switch (row) {
+          _FolderTreeRow row => _FolderRow(
+            rowKey: row.key,
+            node: row.node,
+            depth: row.depth,
+            dividerDepth: dividerDepth,
+            expanded: _expanded.contains(row.key),
+            showOriginalNames: widget.showOriginalNames,
+            directAudioTracks: row.directAudioTracks,
+            onTap: () => _toggleFolder(row.key),
+            onPlayFolder: widget.onPlayFolder,
+          ),
+          _FileTreeRow row => _FileRow(
+            node: row.node,
+            track: widget.plan.tracksByKey[row.node.key],
+            depth: row.depth,
+            dividerDepth: dividerDepth,
+            showOriginalNames: widget.showOriginalNames,
+            selectionMode: widget.selectionMode,
+            selected: widget.selectedKeys.contains(row.node.key),
+            subtitleExt: row.subtitleExt,
+            blurImagePreview: widget.blurImagePreviews,
+            onToggleSelection: widget.onToggleSelection,
+            onPlayTrack: widget.onPlayTrack,
+            onOpenDocument: widget.onOpenDocument,
+            onOpenImage: widget.onOpenImage,
+          ),
+        };
       },
     );
   }
@@ -347,8 +370,8 @@ class _FileTreeRow extends _TreeRow {
 
 const double _baseIndent = 16;
 
-/// 每层缩进步长 = 文件夹行 chevron 宽 20 + 间距 4，
-/// 使子项文字与父文件夹名左对齐。
+/// 每层缩进步长 = 文件夹行图标宽 20 + 间距 4，
+/// 使子项文字与父文件夹名左对齐（图片行预览缩略图也随缩进对齐）。
 const double _indentStep = 24;
 const int _maxIndentDepth = 6;
 
@@ -362,12 +385,13 @@ double _contentIndent(int depth) {
 /// 行外壳：行内容 + 与缩进对齐的细分隔线。
 class _TreeRowShell extends StatelessWidget {
   const _TreeRowShell({
-    required this.depth,
+    required this.dividerDepth,
     required this.child,
     this.dividerKey,
   });
 
-  final int depth;
+  /// 分隔线缩进使用的层级（取相邻两行中更深者）。
+  final int dividerDepth;
   final Widget child;
   final Key? dividerKey;
 
@@ -382,7 +406,7 @@ class _TreeRowShell extends StatelessWidget {
           key: dividerKey,
           height: 0.6,
           thickness: 0.6,
-          indent: _contentIndent(depth),
+          indent: _contentIndent(dividerDepth),
           endIndent: 12,
           color: scheme.outlineVariant.withValues(alpha: 0.35),
         ),
@@ -426,6 +450,7 @@ class _FolderRow extends StatelessWidget {
     required this.rowKey,
     required this.node,
     required this.depth,
+    required this.dividerDepth,
     required this.expanded,
     required this.showOriginalNames,
     required this.directAudioTracks,
@@ -436,6 +461,7 @@ class _FolderRow extends StatelessWidget {
   final String rowKey;
   final TrackNode node;
   final int depth;
+  final int dividerDepth;
   final bool expanded;
   final bool showOriginalNames;
   final List<PlayableTrack> directAudioTracks;
@@ -445,31 +471,34 @@ class _FolderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium?.copyWith(
+    // 主行（名称）：比副行更大/更重/更深，标题换行不截断。
+    final style = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+      fontSize: 14,
       fontWeight: FontWeight.w600,
-      height: 1.35,
+      color: theme.colorScheme.onSurface,
+      height: 1.3,
     );
     return _TreeRowShell(
-      depth: depth,
+      dividerDepth: dividerDepth,
       dividerKey: ValueKey<String>('detail-row-divider-$rowKey'),
       child: InkWell(
         key: ValueKey<String>('detail-folder-row-$rowKey'),
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.fromLTRB(_contentIndent(depth), 10, 12, 10),
+          padding: EdgeInsets.fromLTRB(_contentIndent(depth), 6, 12, 6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 层级只由缩进表达；chevron 仅提示该行可展开/收起。
+              // 层级只由缩进表达；用文件夹图标本身提示展开/收起，不使用箭头。
               Padding(
                 padding: const EdgeInsets.only(top: 1),
                 child: Icon(
-                  key: ValueKey<String>('detail-folder-chevron-$rowKey'),
-                  expanded
-                      ? Icons.expand_more_rounded
-                      : Icons.chevron_right_rounded,
+                  key: ValueKey<String>('detail-folder-icon-$rowKey'),
+                  expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
                   size: 20,
-                  color: theme.colorScheme.onSurfaceVariant,
+                  color: expanded
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
               ),
               const SizedBox(width: 4),
@@ -483,7 +512,7 @@ class _FolderRow extends StatelessWidget {
                       style: style,
                     ),
                     const SizedBox(height: 3),
-                    _FolderOverview(children: node.children),
+                    _FolderOverview(children: node.children, rowKey: rowKey),
                   ],
                 ),
               ),
@@ -500,8 +529,9 @@ class _FolderRow extends StatelessWidget {
                   ),
                   onPressed: () => onPlayFolder(directAudioTracks),
                   icon: Icon(
-                    Icons.play_circle_outline_rounded,
-                    size: 20,
+                    // 不带外圈的播放键。
+                    Icons.play_arrow_rounded,
+                    size: 22,
                     color: theme.colorScheme.primary,
                   ),
                 ),
@@ -514,11 +544,16 @@ class _FolderRow extends StatelessWidget {
   }
 }
 
-/// 子项概览：按类型统计直接子项（文件夹/音频/字幕/视频/图片/文本）。
+/// 子项概览：按类型统计直接子项（音频/字幕/视频/图片/文本/文件夹）。
+///
+/// 子文件夹数量使用空心文件夹图标，并排在最后（语义上属于目录结构汇总）。
 class _FolderOverview extends StatelessWidget {
-  const _FolderOverview({required this.children});
+  const _FolderOverview({required this.children, required this.rowKey});
 
   final List<TrackNode> children;
+
+  /// 所属文件夹行 key，用于测试定位「最后一项」。
+  final String rowKey;
 
   @override
   Widget build(BuildContext context) {
@@ -526,7 +561,7 @@ class _FolderOverview extends StatelessWidget {
       return Text(
         '空目录',
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 11.5,
           height: 1.2,
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
@@ -553,9 +588,8 @@ class _FolderOverview extends StatelessWidget {
         texts += 1;
       }
     }
+    // 子文件夹概览放最后，并使用空心文件夹图标（与文件夹行主图标区分）。
     final entries = <_OverviewEntry>[
-      if (folders > 0)
-        _OverviewEntry(icon: Icons.folder_rounded, count: folders),
       if (audios > 0)
         _OverviewEntry(icon: Icons.music_note_rounded, count: audios),
       if (subtitles > 0)
@@ -564,8 +598,10 @@ class _FolderOverview extends StatelessWidget {
       if (images > 0) _OverviewEntry(icon: Icons.image_rounded, count: images),
       if (texts > 0)
         _OverviewEntry(icon: Icons.description_rounded, count: texts),
+      if (folders > 0)
+        _OverviewEntry(icon: Icons.folder_outlined, count: folders),
     ];
-    // 可读文案按「音频 · 字幕 · 视频 · 图片 · 文本 · 文件夹」顺序，便于语义化。
+    // 可读文案与图标顺序保持一致：音频 · 字幕 · 视频 · 图片 · 文本 · 文件夹。
     final semanticsParts = <String>[
       if (audios > 0) '$audios 个音频',
       if (subtitles > 0) '$subtitles 个字幕',
@@ -575,7 +611,7 @@ class _FolderOverview extends StatelessWidget {
       if (folders > 0) '$folders 个文件夹',
     ];
     final color = Theme.of(context).colorScheme.onSurfaceVariant;
-    final textStyle = TextStyle(fontSize: 11, height: 1.2, color: color);
+    final textStyle = TextStyle(fontSize: 11.5, height: 1.2, color: color);
     return Semantics(
       label: semanticsParts.join(' · '),
       child: Wrap(
@@ -583,17 +619,20 @@ class _FolderOverview extends StatelessWidget {
         runSpacing: 2,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          for (final entry in entries)
+          for (var i = 0; i < entries.length; i++)
             Row(
+              key: i == entries.length - 1
+                  ? ValueKey<String>('detail-folder-overview-last-$rowKey')
+                  : null,
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  entry.icon,
+                  entries[i].icon,
                   size: 12,
                   color: color.withValues(alpha: 0.85),
                 ),
                 const SizedBox(width: 3),
-                Text('${entry.count}', style: textStyle),
+                Text('${entries[i].count}', style: textStyle),
               ],
             ),
         ],
@@ -625,10 +664,12 @@ class _FileRow extends StatelessWidget {
     required this.node,
     required this.track,
     required this.depth,
+    required this.dividerDepth,
     required this.showOriginalNames,
     required this.selectionMode,
     required this.selected,
     required this.subtitleExt,
+    required this.blurImagePreview,
     required this.onToggleSelection,
     required this.onPlayTrack,
     required this.onOpenDocument,
@@ -638,10 +679,12 @@ class _FileRow extends StatelessWidget {
   final TrackNode node;
   final PlayableTrack? track;
   final int depth;
+  final int dividerDepth;
   final bool showOriginalNames;
   final bool selectionMode;
   final bool selected;
   final String? subtitleExt;
+  final bool blurImagePreview;
   final ValueChanged<String> onToggleSelection;
   final ValueChanged<PlayableTrack> onPlayTrack;
   final ValueChanged<TrackNode> onOpenDocument;
@@ -657,7 +700,7 @@ class _FileRow extends StatelessWidget {
     if (track != null) {
       onPlayTrack(track!);
     } else if (node.isImage) {
-      // 图片与普通文件同样式，仅点击行为仍打开图集。
+      // 图片行有预览缩略图，点击行为仍打开图集。
       onOpenImage(node);
     } else if (node.isScriptFile) {
       onOpenDocument(node);
@@ -667,12 +710,15 @@ class _FileRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final style = theme.textTheme.bodyMedium?.copyWith(
-      height: 1.35,
-      fontWeight: selectionMode && selected ? FontWeight.w600 : null,
+    // 主行（文件名）：更大/更重/更深；与副行形成明显层级差。
+    final style = (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
+      fontSize: 14,
+      fontWeight: selectionMode && selected ? FontWeight.w600 : FontWeight.w500,
+      color: theme.colorScheme.onSurface,
+      height: 1.3,
     );
     return _TreeRowShell(
-      depth: depth,
+      dividerDepth: dividerDepth,
       dividerKey: ValueKey<String>('detail-row-divider-${node.key}'),
       child: Material(
         color: selected
@@ -683,7 +729,7 @@ class _FileRow extends StatelessWidget {
           onTap: () => _handleTap(context),
           onLongPress: _selectable ? () => onToggleSelection(node.key) : null,
           child: Padding(
-            padding: EdgeInsets.fromLTRB(_contentIndent(depth), 10, 12, 10),
+            padding: EdgeInsets.fromLTRB(_contentIndent(depth), 6, 12, 6),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -700,6 +746,11 @@ class _FileRow extends StatelessWidget {
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                // 图片文件：行首 40dp 圆角预览缩略图（懒加载 + 失败占位）。
+                if (node.isImage) ...[
+                  _ImagePreview(node: node, blur: blurImagePreview),
+                  const SizedBox(width: 8),
+                ],
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -709,7 +760,7 @@ class _FileRow extends StatelessWidget {
                         showOriginal: showOriginalNames,
                         style: style,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       _FileMetaLine(
                         key: ValueKey<String>('detail-file-meta-${node.key}'),
                         node: node,
@@ -728,9 +779,81 @@ class _FileRow extends StatelessWidget {
   }
 }
 
-/// 文件灰字元信息行：小类型图标 + 大小 + 时长（音频）+ 合并字幕后缀 + 下载状态。
+/// 图片行预览缩略图：40dp 圆角、懒加载、失败/无地址时显示占位图。
+///
+/// 与图集共用同一套媒体地址解析与鉴权头（`resolveMediaUrl` + `authHeadersFor`），
+/// 不把 token 拼进 URL；NSFW 作品按设置模糊。
+class _ImagePreview extends StatelessWidget {
+  const _ImagePreview({required this.node, required this.blur});
+
+  final TrackNode node;
+  final bool blur;
+
+  static const double _size = 40;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final services = context.read<AppServices>();
+    final url = services.api.resolveMediaUrl(
+      node.mediaStreamUrl ?? node.mediaDownloadUrl,
+    );
+    final placeholderColor = theme.colorScheme.surfaceContainerHighest;
+    Widget image;
+    if (url.isEmpty) {
+      image = ColoredBox(
+        color: placeholderColor,
+        child: Icon(
+          Icons.broken_image_outlined,
+          size: 18,
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      );
+    } else {
+      Widget cached = CachedNetworkImage(
+        key: ValueKey<String>('detail-image-thumb-image-${node.key}'),
+        imageUrl: url,
+        httpHeaders: services.api.authHeadersFor(url),
+        // 40dp * 2x 足够清晰，避免把原图整张读入内存。
+        memCacheWidth: (_size * 2).round(),
+        fit: BoxFit.cover,
+        fadeInDuration: const Duration(milliseconds: 120),
+        placeholder: (_, __) => ColoredBox(color: placeholderColor),
+        errorWidget: (_, __, ___) => ColoredBox(
+          color: placeholderColor,
+          child: Icon(
+            Icons.broken_image_outlined,
+            size: 18,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+      if (blur) {
+        cached = ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+          child: cached,
+        );
+      }
+      image = cached;
+    }
+    return Semantics(
+      image: true,
+      label: '图片预览 ${node.title}',
+      child: SizedBox(
+        key: ValueKey<String>('detail-image-thumb-${node.key}'),
+        width: _size,
+        height: _size,
+        child: ClipRRect(borderRadius: BorderRadius.circular(6), child: image),
+      ),
+    );
+  }
+}
+
+/// 文件灰字元信息行：小类型图标 + 大小/时长（音频：时长在前）+ 合并字幕后缀 +
+/// 下载状态。
 ///
 /// 小图标只出现在副行（约 12px、onSurfaceVariant），文件名前不再放大类型图标；
+/// 音频行顺序为「时长 → 大小 → 合并字幕 `.vtt`」，其它类型保持「大小」在前；
 /// 合并字幕时 `.vtt` 前额外显示字幕小图标。图片/文本/音频均由副行图标区分类型。
 class _FileMetaLine extends StatelessWidget {
   const _FileMetaLine({
@@ -753,14 +876,19 @@ class _FileMetaLine extends StatelessWidget {
         ? FormatUtils.bytes(sizeBytes)
         : '—';
     final duration = track?.duration ?? Duration.zero;
+    final durationLabel = duration.inSeconds > 0
+        ? FormatUtils.duration(duration)
+        : null;
     final ext = subtitleExt;
+    // 音频：时长在文件大小之前；其它类型仍以大小在前。
     final parts = <String>[
+      if (node.isAudio && durationLabel != null) durationLabel,
       sizeLabel,
-      if (duration.inSeconds > 0) FormatUtils.duration(duration),
+      if (!node.isAudio && durationLabel != null) durationLabel,
     ];
     final metaStyle = theme.textTheme.labelSmall?.copyWith(
       color: color,
-      fontSize: 11,
+      fontSize: 11.5,
       height: 1.2,
     );
     return Row(

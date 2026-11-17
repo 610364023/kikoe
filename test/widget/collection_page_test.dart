@@ -1,7 +1,9 @@
-import 'package:flutter/material.dart' show TextField, ValueKey;
+import 'package:flutter/material.dart'
+    show AppBar, EdgeInsets, Scrollable, ScrollableState, TextField, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
+import 'package:kikoe/ui/library/library_work_grid.dart';
 
 import '../helpers/settle.dart';
 import '../helpers/test_app.dart';
@@ -31,22 +33,106 @@ void main() {
     expect(find.byKey(const ValueKey('library-tab-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('library-tab-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('library-tab-2')), findsOneWidget);
+    // 第十九轮：切换控件移出 AppBar，改为底部浮动常驻胶囊。
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byKey(const ValueKey('library-tab-0')),
+      ),
+      findsNothing,
+    );
+    final floatingFinder = find.byKey(const ValueKey('library-tab-floating'));
+    expect(floatingFinder, findsOneWidget);
+    final floatingRect = tester.getRect(floatingFinder);
+    expect(floatingRect.bottom, greaterThan(844 - 80));
+    expect(floatingRect.bottom, lessThanOrEqualTo(844));
+    expect(floatingRect.center.dx, closeTo(390 / 2, 1));
     expect(find.text('全部收藏'), findsWidgets);
     expect(find.text('还没有收藏'), findsOneWidget);
+    // 空态不被底部浮动胶囊遮挡。
+    expect(
+      tester.getRect(find.text('还没有收藏')).bottom,
+      lessThan(floatingRect.top),
+    );
 
     await tester.tap(find.byKey(const ValueKey('library-tab-1')));
     await pumpFrames(tester, count: 6);
     // 第六轮：播放列表 Tab 改为专门播放列表管理。
     expect(find.text('还没有播放列表'), findsOneWidget);
-    expect(
-      find.text('把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序'),
-      findsOneWidget,
-    );
+    expect(find.text('把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序'), findsOneWidget);
     expect(find.byKey(const ValueKey('playlist-create')), findsOneWidget);
+    // 播放列表空态同样在浮动胶囊之上。
+    expect(
+      tester.getRect(find.text('还没有播放列表')).bottom,
+      lessThan(tester.getRect(floatingFinder).top),
+    );
 
     await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
     expect(find.text('暂无播放记录'), findsOneWidget);
+    expect(
+      tester.getRect(find.text('暂无播放记录')).bottom,
+      lessThan(tester.getRect(floatingFinder).top),
+    );
+  });
+
+  testWidgets('底部浮动切换：内容滚动后仍常驻，三个 Tab 可切换', (tester) async {
+    await setPhoneSurface(tester);
+    // 12 个收藏让收藏网格可滚动。
+    await tester.runAsync(() async {
+      for (var i = 0; i < 12; i++) {
+        await harness.collection.toggleFavorite(TestData.work(i));
+      }
+    });
+    await tester.pumpWidget(harness.app(const CollectionPage()));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester);
+    await flushTimers(tester);
+
+    final floatingFinder = find.byKey(const ValueKey('library-tab-floating'));
+    expect(floatingFinder, findsOneWidget);
+    final gridFinder = find.byType(LibraryWorkGrid);
+    // 网格底部预留 64-80dp，避免最后一行被浮动胶囊压住。
+    final grid = tester.widget<LibraryWorkGrid>(gridFinder);
+    expect((grid.padding as EdgeInsets).bottom, greaterThanOrEqualTo(64));
+    expect((grid.padding as EdgeInsets).bottom, lessThanOrEqualTo(80));
+
+    final beforeTop = tester.getRect(floatingFinder).top;
+    final beforeBottom = tester.getRect(floatingFinder).bottom;
+    final scrollableFinder = find.descendant(
+      of: gridFinder,
+      matching: find.byType(Scrollable),
+    );
+    expect(scrollableFinder, findsOneWidget);
+
+    await tester.drag(scrollableFinder, const Offset(0, -500));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+    final position = tester.state<ScrollableState>(scrollableFinder).position;
+    expect(position.pixels, greaterThan(0), reason: '网格应已滚动');
+
+    // 滚动后浮动胶囊仍可见且位置不变（不随内容滚动）。
+    expect(floatingFinder, findsOneWidget);
+    expect(
+      (tester.getRect(floatingFinder).top - beforeTop).abs(),
+      lessThan(0.1),
+    );
+    expect(
+      (tester.getRect(floatingFinder).bottom - beforeBottom).abs(),
+      lessThan(0.1),
+    );
+
+    // 滚动后三个 Tab 仍可通过浮动胶囊切换。
+    await tester.tap(find.byKey(const ValueKey('library-tab-1')));
+    await pumpFrames(tester, count: 6);
+    expect(find.text('还没有播放列表'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('library-tab-2')));
+    await pumpFrames(tester, count: 6);
+    expect(find.text('暂无播放记录'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('library-tab-0')));
+    await pumpFrames(tester, count: 6);
+    expect(find.byType(LibraryWorkGrid), findsOneWidget);
+    await flushTimers(tester);
   });
 
   testWidgets('收藏的作品显示在收藏网格', (tester) async {
@@ -65,7 +151,9 @@ void main() {
   testWidgets('播放历史显示最近播放与进度', (tester) async {
     await setPhoneSurface(tester);
     final work = TestData.work(0);
-    await harness.collection.recordHistory(TestData.historyEntry(forWork: work));
+    await harness.collection.recordHistory(
+      TestData.historyEntry(forWork: work),
+    );
     await tester.pumpWidget(harness.app(const CollectionPage()));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester);

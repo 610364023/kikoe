@@ -15,15 +15,16 @@ import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/search_state.dart';
 import '../common/states.dart';
-import '../common/work_card.dart';
 import '../common/work_cover.dart';
 import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
+import 'detail_meta_pills.dart';
 import 'work_actions.dart';
 
 /// 详情页顶部操作行：返回 + 更多菜单。
 ///
-/// 随页面内容一起滚动（不再作为固定头部），返回与更多按钮在滚动前均可正常使用。
+/// 属于固定常驻区（[WorkDetailFixedHeader]），不随下方文件列表滚动；
+/// 返回与更多按钮在文件列表滚动时始终可见可用。
 class WorkDetailTopBar extends StatelessWidget {
   const WorkDetailTopBar({super.key, required this.work, this.onReload});
 
@@ -50,13 +51,14 @@ class WorkDetailTopBar extends StatelessWidget {
 
 /// 基本信息区：评分销量 + 全部标签。
 ///
-/// 位于封面/标题之后、播放操作行（[WorkDetailActions]）之前，属于页面同一个
-/// 滚动视图，不与下方文件列表分层。
+/// 位于固定头部下方的独立滚动视图内（与播放操作行、文件列表一起滚动）。
+/// 作品标签 pill 可点击：由 [onTagTap] 跳转到按标签 DSL 搜索的分类列表页。
 class WorkDetailMetaSection extends StatelessWidget {
   const WorkDetailMetaSection({
     super.key,
     required this.work,
     required this.onEditionTap,
+    this.onTagTap,
     this.showLanguageEditions = true,
   });
 
@@ -64,6 +66,9 @@ class WorkDetailMetaSection extends StatelessWidget {
 
   /// 点击语言版本 pill：参数为作品编号（RJxxxx）与展示名称。
   final void Function(String workno, String label) onEditionTap;
+
+  /// 点击作品标签 pill（按标签原始名生成搜索 DSL 由调用方处理）。
+  final ValueChanged<Tag>? onTagTap;
 
   /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
   final bool showLanguageEditions;
@@ -81,12 +86,13 @@ class WorkDetailMetaSection extends StatelessWidget {
         children: [
           _RatingSalesRow(work: work),
           const SizedBox(height: 8),
-          WorkMetaPills(
+          WorkDetailMetaPills(
             work: work,
             multilingualLabel: editions.isEmpty ? null : '多语言',
             onMultilingualTap: editions.isEmpty
                 ? null
                 : () => _showMultilingualSheet(context, editions, onEditionTap),
+            onTagTap: onTagTap,
           ),
         ],
       ),
@@ -155,12 +161,58 @@ class _MenuItem extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// 头部：封面与标题并列
+// 头部：固定常驻区（返回行 + 封面/标题）
 // ---------------------------------------------------------------------------
+
+/// 详情页固定常驻区：返回/更多行 + 封面与完整标题。
+///
+/// - 位于页面 [Column] 顶部、文件列表滚动视图之外，不随列表滚动；
+/// - 高度有上限（随屏幕高度自适应）：极长标题/小屏时封面与标题区域在内部
+///   轻微滚动，避免把整页撑破或出现 RenderFlex overflow；
+/// - 返回键与标题切换 key（`detail-title-toggle`）保持不变。
+class WorkDetailFixedHeader extends StatelessWidget {
+  const WorkDetailFixedHeader({super.key, required this.work, this.onReload});
+
+  final Work work;
+
+  final VoidCallback? onReload;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    // 封面与标题区域的高度上限：小屏（<480 高）也保留足够空间给列表。
+    final maxBodyHeight = (MediaQuery.sizeOf(context).height * 0.34).clamp(
+      150.0,
+      320.0,
+    );
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          WorkDetailTopBar(work: work, onReload: onReload),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxBodyHeight),
+            child: SingleChildScrollView(
+              physics: const ClampingScrollPhysics(),
+              child: WorkDetailHeader(work: work),
+            ),
+          ),
+          Divider(
+            height: 0.6,
+            thickness: 0.6,
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// 详情页顶部：封面与完整标题并列（标题多行完整显示，不截断）。
 ///
-/// 单击标题切换翻译/原文；默认版本取自设置。
+/// 单击标题切换翻译/原文；默认版本取自设置。属于 [WorkDetailFixedHeader]，
+/// 不随内容滚动。
 class WorkDetailHeader extends StatelessWidget {
   const WorkDetailHeader({super.key, required this.work});
 

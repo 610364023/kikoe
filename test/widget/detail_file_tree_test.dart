@@ -1,15 +1,21 @@
-// 详情页「原始模式」目录树测试：文件夹展开收起（chevron 提示）、子项概览
-// Semantics、目录内排序（普通文件含图片 → 子目录）、字幕合并、目录播放按钮、
-// 图片普通文件行（无卡片/图标）、深层目录缩进封顶且无 overflow。
+// 详情页「原始模式」目录树测试：文件夹图标展开/收起、子项概览（空心文件夹图标
+// 排最后）、目录内排序（普通文件含图片 → 子目录）、字幕合并、目录播放按钮、
+// 图片行预览缩略图、主/副行文字层级、分隔线按更深层缩进、深层目录缩进封顶。
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart'
     show
+        BorderRadius,
+        ClipRRect,
         CustomPaint,
         CustomScrollView,
+        Divider,
+        FontWeight,
         Icon,
         IconData,
         Icons,
         Scaffold,
+        Size,
+        Text,
         Theme,
         ValueChanged,
         ValueKey;
@@ -80,7 +86,13 @@ void main() {
   Finder fileRow(String key) =>
       find.byKey(ValueKey<String>('detail-file-row-$key'));
 
-  testWidgets('文件夹默认展开偏好目录，点击文件夹行可收起/展开（chevron 交互提示）', (tester) async {
+  Finder folderRow(List<String> path) =>
+      find.byKey(ValueKey<String>('detail-folder-row-${folderKey(path)}'));
+
+  Finder folderIcon(List<String> path) =>
+      find.byKey(ValueKey<String>('detail-folder-icon-${folderKey(path)}'));
+
+  testWidgets('文件夹用文件夹图标提示展开/收起（不再使用 chevron 箭头）', (tester) async {
     await pumpTree(tester, TestData.trackNodes());
 
     // 偏好目录 音频/mp3 默认展开：直接显示 3 条音频（字幕已合并）。
@@ -89,30 +101,37 @@ void main() {
     // 插画目录默认收起：图片（普通文件行）不显示。
     expect(fileRow('1707990/3001'), findsNothing);
 
-    // 点击「插画」文件夹行展开。
+    // 展开的「音频」目录显示打开文件夹图标，收起的「插画」目录显示闭合图标。
+    expect(
+      tester.widget<Icon>(folderIcon(['音频'])).icon,
+      Icons.folder_open_rounded,
+    );
+    expect(
+      tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
+      Icons.folder_rounded,
+    );
+    // 整个列表不再出现 chevron 箭头。
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
+    expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+
+    // 点击「插画」文件夹行展开：图标切换为打开状态。
     await tester.tap(find.text('插画'));
     await tester.pump();
     await pumpFrames(tester, count: 6);
     expect(fileRow('1707990/3001'), findsOneWidget);
-
-    // 文件夹行只用 chevron 提示可展开性（不再用 folder 图标）。
-    final imageFolderChevron = find.byKey(
-      ValueKey<String>('detail-folder-chevron-${folderKey(['音频', '插画'])}'),
-    );
-    expect(imageFolderChevron, findsOneWidget);
     expect(
-      tester.widget<Icon>(imageFolderChevron).icon,
-      Icons.expand_more_rounded,
+      tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
+      Icons.folder_open_rounded,
     );
 
-    // 再次点击收起。
+    // 再次点击收起：图标切回闭合状态。
     await tester.tap(find.text('插画'));
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(fileRow('1707990/3001'), findsNothing);
     expect(
-      tester.widget<Icon>(imageFolderChevron).icon,
-      Icons.chevron_right_rounded,
+      tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
+      Icons.folder_rounded,
     );
 
     // mp3 文件夹可收起（音频行消失）。
@@ -120,6 +139,7 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(find.textContaining('Track1'), findsNothing);
+    await drainImageCacheTimers(tester);
   });
 
   testWidgets('文件夹行展示子项概览 Semantics（类型 + 数量）', (tester) async {
@@ -131,15 +151,27 @@ void main() {
     expect(find.bySemanticsLabel(RegExp('3 个字幕')), findsWidgets);
     // 根「音频」目录直接子项：2 个文件夹。
     expect(find.bySemanticsLabel(RegExp('2 个文件夹')), findsWidgets);
-    // 文件夹行副行保留各类型小图标（chevron 结构不变）。
-    Finder folderRow(List<String> path) =>
-        find.byKey(ValueKey<String>('detail-folder-row-${folderKey(path)}'));
+    // 文件夹行副行保留各类型小图标；子文件夹图标为空心且排在最后。
+    expect(
+      find.descendant(
+        of: folderRow(['音频']),
+        matching: find.byIcon(Icons.folder_open_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: folderRow(['音频']),
+        matching: find.byIcon(Icons.folder_outlined),
+      ),
+      findsOneWidget,
+    );
     expect(
       find.descendant(
         of: folderRow(['音频']),
         matching: find.byIcon(Icons.folder_rounded),
       ),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(
@@ -155,7 +187,69 @@ void main() {
       ),
       findsOneWidget,
     );
+    final lastMixed = find.byKey(
+      ValueKey<String>('detail-folder-overview-last-${folderKey(['音频'])}'),
+    );
+    expect(
+      find.descendant(
+        of: lastMixed,
+        matching: find.byIcon(Icons.folder_outlined),
+      ),
+      findsOneWidget,
+    );
     semantics.dispose();
+  });
+
+  testWidgets('子文件夹概览使用空心图标且排在音频等类型之后', (tester) async {
+    TrackNode audio(String hash, String title) => TrackNode(
+      type: 'audio',
+      hash: hash,
+      title: title,
+      workId: 1,
+      workTitle: '作品',
+      mediaStreamUrl: 'https://example.com/$hash.mp3',
+      durationSeconds: 60,
+    );
+    final nodes = <TrackNode>[
+      TrackNode(
+        type: 'folder',
+        title: '混合目录',
+        children: <TrackNode>[
+          audio('1/mixed-a', 'mixed.mp3'),
+          TrackNode(
+            type: 'folder',
+            title: '子目录',
+            children: <TrackNode>[audio('1/sub-a', 'sub.mp3')],
+          ),
+        ],
+      ),
+    ];
+    await pumpTree(tester, nodes);
+
+    final mixedRow = folderRow(['混合目录']);
+    final lastItem = find.byKey(
+      ValueKey<String>('detail-folder-overview-last-${folderKey(['混合目录'])}'),
+    );
+    expect(
+      find.descendant(
+        of: lastItem,
+        matching: find.byIcon(Icons.folder_outlined),
+      ),
+      findsOneWidget,
+    );
+    // 空心文件夹图标排在音频音符图标之后（x 更靠右）。
+    final audioIcon = find.descendant(
+      of: mixedRow,
+      matching: find.byIcon(Icons.music_note_rounded),
+    );
+    final folderOverviewIcon = find.descendant(
+      of: lastItem,
+      matching: find.byIcon(Icons.folder_outlined),
+    );
+    expect(
+      tester.getCenter(folderOverviewIcon).dx,
+      greaterThan(tester.getCenter(audioIcon).dx),
+    );
   });
 
   testWidgets('目录内渲染顺序：普通文件（图片与文本同样式）→ 子目录', (tester) async {
@@ -208,14 +302,18 @@ void main() {
     expect(imageTop, lessThan(docTop));
     expect(docTop, lessThan(folderTop));
 
-    // 图片行与普通文件同样式：没有图集卡片/缩略图；类型图标只保留在副行（12px 小图标）。
+    // 图片行在行首显示预览缩略图；类型小图标只保留在副行。
     final imageRow = fileRow('1/pic');
-    expect(
-      find.descendant(of: imageRow, matching: find.byType(CachedNetworkImage)),
-      findsNothing,
-    );
     final imageMeta = find.byKey(
       const ValueKey<String>('detail-file-meta-1/pic'),
+    );
+    expect(
+      find.descendant(of: imageRow, matching: find.byType(CachedNetworkImage)),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('detail-image-thumb-1/pic')),
+      findsOneWidget,
     );
     expect(imageMeta, findsOneWidget);
     expect(
@@ -226,14 +324,10 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.descendant(of: imageRow, matching: find.byIcon(Icons.image_rounded)),
-      findsOneWidget,
-    );
-    expect(
       find.descendant(of: imageRow, matching: find.text('pic.jpg')),
       findsOneWidget,
     );
-    // 文本行同样只在副行显示小 description 类型图标，文件名前没有大图标。
+    // 文本行只在副行显示小 description 类型图标，文件名前没有大图标。
     final docRow = fileRow('1/doc');
     final docMeta = find.byKey(
       const ValueKey<String>('detail-file-meta-1/doc'),
@@ -252,6 +346,7 @@ void main() {
       ),
       findsOneWidget,
     );
+    await drainImageCacheTimers(tester);
   });
 
   testWidgets('副行元数据行：小类型图标（音频音符/字幕/文本/图片）尺寸与颜色', (tester) async {
@@ -317,6 +412,20 @@ void main() {
       find.descendant(of: audioMeta, matching: find.textContaining('.vtt')),
       findsOneWidget,
     );
+    // 音频副信息顺序：时长 → 大小 → 合并字幕 .vtt。
+    final audioMetaText = tester.widget<Text>(
+      find
+          .descendant(of: audioMeta, matching: find.textContaining(' · '))
+          .first,
+    );
+    final audioMetaValue = audioMetaText.data ?? '';
+    expect(audioMetaValue, contains('01:00'));
+    expect(audioMetaValue, contains('1.00 KB'));
+    expect(
+      audioMetaValue.indexOf('01:00'),
+      lessThan(audioMetaValue.indexOf('1.00 KB')),
+      reason: '音频行时长应排在文件大小之前',
+    );
     final subtitleIconCenter = tester.getCenter(
       find.byKey(const ValueKey<String>('detail-file-meta-subtitle-1/a')),
     );
@@ -334,10 +443,18 @@ void main() {
       findsNWidgets(2),
     );
 
-    // 文本副行：description 小图标。
+    // 文本副行：description 小图标（大小在前，无时长）。
     iconOf('detail-file-meta-type-1/doc', Icons.description_rounded);
-    // 图片副行：image 小图标。
+    final docMeta = find.byKey(
+      const ValueKey<String>('detail-file-meta-1/doc'),
+    );
+    expect(
+      find.descendant(of: docMeta, matching: find.text('32 B')),
+      findsOneWidget,
+    );
+    // 图片副行：image 小图标（大小在前）。
     iconOf('detail-file-meta-type-1/pic', Icons.image_rounded);
+    await drainImageCacheTimers(tester);
   });
 
   testWidgets('同目录字幕合并：音频副行出现 .vtt 与字幕小图标，字幕行不再独立', (tester) async {
@@ -375,7 +492,7 @@ void main() {
     );
   });
 
-  testWidgets('文件夹播放按钮：播放该目录直接音频子项', (tester) async {
+  testWidgets('文件夹播放按钮：不带外圈的播放键，播放该目录直接音频子项', (tester) async {
     await pumpTree(tester, TestData.trackNodes());
 
     // 根「音频」目录没有直接音频 → 无播放按钮。
@@ -385,13 +502,18 @@ void main() {
       findsNothing,
     );
 
-    // mp3 目录有 3 个直接音频 → 有播放按钮。
+    // mp3 目录有 3 个直接音频 → 有播放按钮，图标为无外圈播放键。
     final mp3Folder = folderKey(['音频', 'mp3']);
     final playButton = find.byKey(
       ValueKey<String>('detail-folder-play-$mp3Folder'),
     );
     expect(playButton, findsOneWidget);
     expect(find.byTooltip('播放该目录音频'), findsWidgets);
+    final playIcon = tester.widget<Icon>(
+      find.descendant(of: playButton, matching: find.byType(Icon)),
+    );
+    expect(playIcon.icon, Icons.play_arrow_rounded);
+    expect(find.byIcon(Icons.play_circle_outline_rounded), findsNothing);
 
     await tester.tap(playButton);
     await tester.pump();
@@ -404,7 +526,45 @@ void main() {
     expect(harness.playbackSource.playlistName, isNull);
   });
 
-  testWidgets('图片文件为普通文件行：无卡片/类型图标外观，点击仍打开图集', (tester) async {
+  testWidgets('图片文件行：行首 40dp 圆角预览缩略图，缩进与目录层级对齐', (tester) async {
+    await pumpTree(tester, TestData.trackNodes());
+    await tester.tap(find.text('插画'));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+
+    final thumb = find.byKey(
+      const ValueKey<String>('detail-image-thumb-1707990/3001'),
+    );
+    expect(thumb, findsOneWidget);
+    expect(tester.getSize(thumb), const Size(40, 40));
+    // 圆角小图。
+    final clip = tester.widget<ClipRRect>(
+      find.descendant(of: thumb, matching: find.byType(ClipRRect)),
+    );
+    expect(clip.borderRadius, BorderRadius.circular(6));
+    // 懒加载走 CachedNetworkImage（失败时显示占位图标）。
+    expect(
+      find.descendant(of: thumb, matching: find.byType(CachedNetworkImage)),
+      findsOneWidget,
+    );
+    // 预览图在行首：与上级文件夹名（缩进 + 图标 + 间距）左对齐。
+    final thumbLeft = tester.getTopLeft(thumb).dx;
+    final folderNameLeft = tester.getTopLeft(find.text('插画')).dx;
+    expect(thumbLeft, closeTo(folderNameLeft, 0.01));
+    // 文件名/副行在预览图右侧。
+    final imageRow = fileRow('1707990/3001');
+    expect(
+      tester.getTopLeft(find.text('封面.jpg')).dx,
+      greaterThan(tester.getTopRight(thumb).dx),
+    );
+    expect(
+      find.descendant(of: imageRow, matching: find.text('封面.jpg')),
+      findsOneWidget,
+    );
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('图片行点击仍打开图集（预览缩略图不改变点击行为）', (tester) async {
     TrackNode? openedImage;
     await pumpTree(
       tester,
@@ -418,36 +578,84 @@ void main() {
     final row = fileRow('1707990/3001');
     expect(row, findsOneWidget);
     expect(
-      find.descendant(of: row, matching: find.text('封面.jpg')),
-      findsOneWidget,
-    );
-    // 不再使用图片卡片/缩略图，也不保留旧 image-card key；
-    // 类型小图标只保留在副行（12px、onSurfaceVariant），文件名前没有大图标。
-    expect(
       find.byKey(const ValueKey<String>('detail-image-card-1707990/3001')),
       findsNothing,
     );
-    expect(
-      find.descendant(of: row, matching: find.byType(CachedNetworkImage)),
-      findsNothing,
-    );
-    final meta = find.byKey(
-      const ValueKey<String>('detail-file-meta-1707990/3001'),
-    );
-    expect(
-      find.descendant(of: meta, matching: find.byIcon(Icons.image_rounded)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: row, matching: find.byType(Icon)),
-      findsOneWidget,
-    );
-
-    // 点击普通图片行仍交由上层打开图集（行为保留，外观不再是卡片）。
     await tester.tap(row);
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(openedImage?.key, '1707990/3001');
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('文件主行与副信息行在字号/字重/颜色上有明显区分', (tester) async {
+    final nodes = <TrackNode>[
+      TrackNode(
+        type: 'audio',
+        hash: '1/a',
+        title: 'a.mp3',
+        workId: 1,
+        workTitle: '作品',
+        mediaStreamUrl: 'https://example.com/a.mp3',
+        durationSeconds: 60,
+        sizeBytes: 1024,
+      ),
+    ];
+    await pumpTree(tester, nodes);
+
+    final row = fileRow('1/a');
+    final scheme = Theme.of(tester.element(row)).colorScheme;
+    final mainText = tester.widget<Text>(
+      find.descendant(of: row, matching: find.text('a.mp3')),
+    );
+    expect(mainText.style?.fontSize, 14);
+    expect(mainText.style?.fontWeight, FontWeight.w500);
+    expect(mainText.style?.color, scheme.onSurface);
+    expect(mainText.softWrap, isTrue);
+
+    final meta = find.byKey(const ValueKey<String>('detail-file-meta-1/a'));
+    final metaText = tester.widget<Text>(
+      find.descendant(of: meta, matching: find.textContaining(' · ')),
+    );
+    expect(metaText.style?.fontSize, 11.5);
+    expect(metaText.style?.color, scheme.onSurfaceVariant);
+  });
+
+  testWidgets('分隔线缩进取相邻两行中更深的一层（父行下方不再横穿缩进区）', (tester) async {
+    TrackNode audio(String hash, String title) => TrackNode(
+      type: 'audio',
+      hash: hash,
+      title: title,
+      workId: 1,
+      workTitle: '作品',
+      mediaStreamUrl: 'https://example.com/$hash.mp3',
+      durationSeconds: 60,
+    );
+    final nodes = <TrackNode>[
+      audio('1/root', 'root.mp3'),
+      TrackNode(
+        type: 'folder',
+        title: '目录',
+        children: <TrackNode>[audio('1/child', 'child.mp3')],
+      ),
+    ];
+    await pumpTree(tester, nodes);
+    // 偏好目录为根目录：文件夹默认收起，先展开。
+    await tester.tap(find.text('目录'));
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    Divider dividerOf(String key) => tester.widget<Divider>(
+      find.byKey(ValueKey<String>('detail-row-divider-$key')),
+    );
+    const baseIndent = 16.0;
+    const indentStep = 24.0;
+    // 根文件 → 根文件夹：两行都在第 0 层。
+    expect(dividerOf('1/root').indent, baseIndent);
+    // 父文件夹行（第 0 层）之后是子文件（第 1 层）：分隔线取更深一层。
+    expect(dividerOf(folderKey(['目录'])).indent, baseIndent + indentStep);
+    // 子文件是最后一行，按自身层级收尾。
+    expect(dividerOf('1/child').indent, baseIndent + indentStep);
   });
 
   testWidgets('8 层深层目录：缩进封顶、无树形引导线且无 overflow', (tester) async {

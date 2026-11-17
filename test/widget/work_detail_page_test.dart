@@ -4,7 +4,9 @@ import 'package:flutter/material.dart'
         CustomScrollView,
         FontWeight,
         Icons,
+        Offset,
         Scrollable,
+        Size,
         Text,
         ValueKey;
 import 'package:flutter_test/flutter_test.dart';
@@ -12,9 +14,11 @@ import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart' show Tag;
 import 'package:kikoe/ui/common/work_cover.dart';
+import 'package:kikoe/ui/home/category_list_page.dart';
 import 'package:kikoe/ui/work/detail_header.dart'
     show
         WorkDetailActions,
+        WorkDetailFixedHeader,
         WorkDetailHeader,
         WorkDetailMetaSection,
         WorkDetailTopBar;
@@ -35,7 +39,7 @@ void main() {
     harness.dispose();
   });
 
-  /// 足够长的文件列表（验证头部内容随页面一起滚动、不再固定）。
+  /// 足够长的文件列表（验证固定头部下方列表可独立滚动）。
   List<TrackNode> manyAudioNodes() => <TrackNode>[
     TrackNode(
       type: 'folder',
@@ -79,36 +83,46 @@ void main() {
     await settleRealAsync(tester);
   }
 
-  /// 详情页唯一的滚动视图（头部与文件列表共用）。
+  /// 详情页内容滚动视图（固定头部下方；头部不参与滚动）。
   final Finder detailScrollable = find.descendant(
     of: find.byType(CustomScrollView),
     matching: find.byType(Scrollable),
   );
 
-  Future<void> scrollDown(WidgetTester tester, {double dy = -600}) async {
+  Future<void> scrollList(WidgetTester tester, {double dy = -600}) async {
     await tester.drag(find.byType(CustomScrollView), Offset(0, dy));
     await tester.pump();
     await pumpFrames(tester, count: 6);
   }
 
-  testWidgets('作品详情渲染头部信息与文件列表', (tester) async {
+  Future<void> ensureInList(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, 200, scrollable: detailScrollable);
+    await tester.pump();
+  }
+
+  testWidgets('作品详情：固定头部 + 下方滚动区渲染文件列表', (tester) async {
     await pumpDetail(tester);
 
     expect(find.text(TestData.work(0).title), findsWidgets);
     expect(find.textContaining('无糖可乐'), findsWidgets);
+    // 固定区：返回/更多行 + 封面与标题。
+    expect(find.byType(WorkDetailFixedHeader), findsOneWidget);
+    expect(find.byType(WorkDetailTopBar), findsOneWidget);
+    expect(find.byType(WorkDetailHeader), findsOneWidget);
+
+    // 操作行位于滚动区内，滚动后可见。
+    await ensureInList(tester, find.text('播放全部'));
     expect(find.text('播放全部'), findsOneWidget);
     // 第六轮：「下载全部」改为纯图标按钮（tooltip 保留）。
     expect(find.byTooltip('下载全部'), findsOneWidget);
 
-    // 文件列表与头部同属一个滚动视图：滚动到模式切换行验证原始模式，再滚动到曲目。
-    await tester.scrollUntilVisible(
+    // 文件列表与基本信息同属固定区下方的滚动视图。
+    await ensureInList(
+      tester,
       find.byKey(const ValueKey('detail-mode-original')),
-      250,
-      scrollable: detailScrollable,
     );
-    await tester.pump();
     expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
-    await scrollDown(tester);
+    await ensureInList(tester, find.textContaining('Track1 第1轨'));
     expect(find.textContaining('Track1 第1轨'), findsWidgets);
     expect(find.textContaining('.vtt'), findsWidgets);
   });
@@ -117,6 +131,7 @@ void main() {
     final work = TestData.work(0);
     await pumpDetail(tester);
 
+    await ensureInList(tester, find.text('播放全部'));
     await tester.tap(find.text('播放全部'));
     await tester.pump();
     await pumpFrames(tester, count: 6);
@@ -135,7 +150,9 @@ void main() {
   testWidgets('收藏按钮切换收藏状态', (tester) async {
     await pumpDetail(tester);
     expect(find.byIcon(Icons.favorite_border_rounded), findsWidgets);
-    await tester.tap(find.byTooltip('收藏（长按收藏到歌单）'));
+    final favorite = find.byTooltip('收藏（长按收藏到歌单）');
+    await ensureInList(tester, favorite);
+    await tester.tap(favorite);
     await tester.pump();
     await pumpFrames(tester, count: 4);
     await flushTimers(tester);
@@ -154,6 +171,7 @@ void main() {
     expect(find.text('无糖可乐'), findsOneWidget);
     expect(find.textContaining('恋鈴桃歌'), findsWidgets);
     // 播放全部为文字主按钮；下载/收藏为纯图标按钮。
+    await ensureInList(tester, find.text('播放全部'));
     expect(find.text('播放全部'), findsOneWidget);
     expect(find.text('下载全部'), findsNothing);
     expect(find.byTooltip('下载全部'), findsOneWidget);
@@ -179,20 +197,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('操作行位于基本信息/标签之后，随页面一起滚动（无固定头部分层）', (tester) async {
+  testWidgets('固定区常驻：文件列表滚动后返回/封面/标题仍可见且位置不变', (tester) async {
     await pumpDetail(tester, nodes: manyAudioNodes());
 
-    // 顶部返回/更多、封面标题、基本信息/标签、操作行全部在同一个滚动视图中，
-    // 不再有固定头部与下方列表的分层/独立滚动区。
+    // 固定区不在滚动视图内；评分/标签/操作行在滚动视图内。
     final scroll = find.byType(CustomScrollView);
     expect(scroll, findsOneWidget);
     expect(
       find.descendant(of: scroll, matching: find.byType(WorkDetailTopBar)),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(of: scroll, matching: find.byType(WorkDetailHeader)),
-      findsOneWidget,
+      findsNothing,
     );
     expect(
       find.descendant(of: scroll, matching: find.byType(WorkDetailMetaSection)),
@@ -202,54 +219,59 @@ void main() {
       find.descendant(of: scroll, matching: find.byType(WorkDetailActions)),
       findsOneWidget,
     );
-    expect(find.byType(Scrollable), findsOneWidget);
+    expect(find.byType(WorkDetailFixedHeader), findsOneWidget);
+    // 除固定头部内部（仅极长标题时才滚动）与列表外，没有第二个整页滚动视图。
+    expect(
+      find.descendant(of: scroll, matching: find.byType(Scrollable)),
+      findsOneWidget,
+    );
 
-    // 顺序：标题 → 评分销量（基本信息）→ 标签 → 播放全部/下载/收藏。
+    final header = find.byType(WorkDetailFixedHeader);
+    final headerHeight = tester.getSize(header).height;
+    final backTop = tester.getTopLeft(find.byTooltip('返回')).dy;
     final titleTop = tester
         .getTopLeft(find.byKey(const ValueKey('detail-title-toggle')))
         .dy;
-    final ratingTop = tester.getTopLeft(find.textContaining('评分').first).dy;
-    final tagTop = tester.getTopLeft(find.text('无糖可乐')).dy;
+    final coverTop = tester.getTopLeft(find.byType(WorkCover).first).dy;
     final playTop = tester.getTopLeft(find.text('播放全部')).dy;
-    expect(ratingTop, greaterThan(titleTop));
-    expect(tagTop, greaterThan(ratingTop));
-    expect(playTop, greaterThan(tagTop), reason: '操作行应位于基本信息与全部标签之后');
 
-    // 上滑后头部内容随页面一起上移，不再固定常驻。
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -420));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
-
-    // 滚动后头部已完全离开视口（onstage 查找不到），说明没有固定头部常驻。
+    // 上滑文件列表：固定区内容完全不动。
+    await scrollList(tester);
+    expect(tester.getSize(header).height, closeTo(headerHeight, 0.5));
+    expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('detail-title-toggle')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(tester.getTopLeft(find.byTooltip('返回')).dy, closeTo(backTop, 0.5));
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('detail-title-toggle'))).dy,
+      closeTo(titleTop, 0.5),
+    );
+    expect(
+      tester.getTopLeft(find.byType(WorkCover).first).dy,
+      closeTo(coverTop, 0.5),
+    );
+    // 评分/标签/操作行随列表滚出（不属于固定区）。
     expect(find.text('播放全部'), findsNothing);
     expect(find.text('无糖可乐'), findsNothing);
-    expect(find.byTooltip('返回'), findsNothing);
-    // 位置随页面上移（对已滚出视口的内容用 skipOffstage: false 定位）。
-    final scrolledPlayTop = tester
-        .getTopLeft(find.text('播放全部', skipOffstage: false))
-        .dy;
-    final scrolledTagTop = tester
-        .getTopLeft(find.text('无糖可乐', skipOffstage: false))
-        .dy;
-    expect(scrolledPlayTop, lessThan(playTop), reason: '操作行随页面一起上移，不再固定常驻');
-    expect(scrolledTagTop, lessThan(tagTop));
+    expect(playTop, greaterThan(headerHeight));
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('原始模式：完整文件树（含字幕/文档），文件夹可折叠，模式/名称切换为图标胶囊', (tester) async {
     await pumpDetail(tester);
-    await tester.scrollUntilVisible(
+    await ensureInList(
+      tester,
       find.byKey(const ValueKey('detail-mode-original')),
-      250,
-      scrollable: detailScrollable,
     );
-    await tester.pump();
 
     // 默认无专门播放列表 → 原始模式；专辑段 disabled。
     expect(find.byKey(const ValueKey('detail-mode-original')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-mode-album')), findsOneWidget);
     expect(find.byKey(const ValueKey('detail-name-toggle')), findsOneWidget);
     // 默认展开偏好目录：先折叠/展开「音频」目录，再滚动到文件行验证。
+    await ensureInList(tester, find.text('音频').first);
     await tester.ensureVisible(find.text('音频').first);
     await tester.pump();
     await tester.tap(find.text('音频').first);
@@ -260,41 +282,39 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
 
-    await tester.scrollUntilVisible(
+    await ensureInList(
+      tester,
       find.byKey(const ValueKey('detail-file-row-1707990/1001')),
-      250,
-      scrollable: detailScrollable,
     );
-    await tester.pump();
     expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
     // 并行任务的原始列表会把同名字幕合并进音频行（灰字显示 .vtt 后缀），
     // 这里只验证字幕已随音频行展示，不再断言独立的字幕文件名行。
     expect(find.textContaining('.vtt'), findsWidgets);
-    // 未展开的「插画」目录中的图片不可见。
+    // 未展开的「插画」目录中的图片不可见（含预览缩略图）。
     expect(find.text('封面.jpg'), findsNothing);
-    await tester.scrollUntilVisible(
-      find.text('插画'),
-      250,
-      scrollable: detailScrollable,
+    expect(
+      find.byKey(const ValueKey('detail-image-thumb-1707990/3001')),
+      findsNothing,
     );
+    await ensureInList(tester, find.text('插画'));
     await tester.pump();
     await tester.tap(find.text('插画'));
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    await tester.scrollUntilVisible(
-      find.text('封面.jpg'),
-      250,
-      scrollable: detailScrollable,
+    // 展开后图片行带行首预览缩略图。
+    expect(
+      find.byKey(const ValueKey('detail-image-thumb-1707990/3001')),
+      findsOneWidget,
     );
-    await tester.pump();
+    await ensureInList(tester, find.text('封面.jpg'));
     expect(find.text('封面.jpg'), findsOneWidget);
+    await drainImageCacheTimers(tester);
   });
 
   testWidgets('原始模式长按多选：显示操作栏并可退出', (tester) async {
     await pumpDetail(tester);
     final fileRow = find.byKey(const ValueKey('detail-file-row-1707990/1001'));
-    await tester.scrollUntilVisible(fileRow, 250, scrollable: detailScrollable);
-    await tester.pump();
+    await ensureInList(tester, fileRow);
 
     await tester.longPress(fileRow);
     await tester.pump();
@@ -335,8 +355,7 @@ void main() {
     await pumpDetail(tester, nodes: nodes);
 
     final row = find.byKey(const ValueKey('detail-file-row-1707990/4002'));
-    await tester.scrollUntilVisible(row, 250, scrollable: detailScrollable);
-    await tester.pump();
+    await ensureInList(tester, row);
     await tester.tap(row);
     await tester.pump();
     await pumpFrames(tester, count: 6);
@@ -382,8 +401,7 @@ void main() {
 
     // 偏好目录 mp3 默认展开；点击该目录下第二首（A）。
     final row = find.byKey(const ValueKey('detail-file-row-1707990/5102'));
-    await tester.scrollUntilVisible(row, 250, scrollable: detailScrollable);
-    await tester.pump();
+    await ensureInList(tester, row);
     await tester.tap(row);
     await tester.pump();
     await pumpFrames(tester, count: 6);
@@ -422,7 +440,7 @@ void main() {
     await tester.pumpWidget(harness.app(WorkDetailPage(work: work)));
     await pumpFrames(tester, count: 12);
     await settleRealAsync(tester);
-    await scrollDown(tester);
+    await scrollList(tester);
 
     expect(find.text('我的专辑列表'), findsOneWidget);
     expect(
@@ -440,13 +458,17 @@ void main() {
     expect(harness.playback.queue.length, 1);
 
     // 切回原始模式可看到完整文件树。
+    await ensureInList(
+      tester,
+      find.byKey(const ValueKey('detail-mode-original')),
+    );
     await tester.tap(find.byKey(const ValueKey('detail-mode-original')));
     await tester.pump();
     await pumpFrames(tester, count: 6);
     expect(find.textContaining('Track1 第1轨.mp3'), findsWidgets);
   });
 
-  testWidgets('长标题 + 大量标签：头部不 overflow，可滚动到操作行并播放', (tester) async {
+  testWidgets('长标题 + 大量标签：固定头部不 overflow，可滚动到操作行并播放', (tester) async {
     await setPhoneSurface(tester);
     final work = TestData.work(0).copyWith(
       title:
@@ -462,19 +484,72 @@ void main() {
     await settleRealAsync(tester);
 
     expect(tester.takeException(), isNull);
-    // 操作行被长标题/大量标签推到首屏之外，但仍可滚动到并点击播放。
-    await tester.scrollUntilVisible(
-      find.text('播放全部'),
-      200,
-      scrollable: detailScrollable,
+    // 固定区返回/标题始终在。
+    expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('detail-title-toggle')).hitTestable(),
+      findsOneWidget,
     );
-    await tester.pump();
+    // 操作行被长标题/大量标签推到首屏之外（在滚动区内），仍可滚动到并点击播放。
+    await ensureInList(tester, find.text('播放全部'));
     expect(find.text('播放全部').hitTestable(), findsOneWidget);
     await tester.tap(find.text('播放全部'));
     await tester.pump();
     await pumpFrames(tester, count: 4);
     expect(harness.playback.calls, contains('playWork'));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('小屏 + 超长标题：固定区高度受限不溢出，返回键仍常驻可点', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pump();
+
+    final work = TestData.work(
+      0,
+    ).copyWith(title: List<String>.filled(20, '超长小屏标题').join(''));
+    harness.seedWorkDetail(work);
+    await tester.pumpWidget(harness.app(WorkDetailPage(work: work)));
+    await pumpFrames(tester, count: 12);
+    await settleRealAsync(tester);
+
+    expect(tester.takeException(), isNull);
+    // 固定区高度受屏幕约束（不会占满整屏把列表挤没）。
+    final headerHeight = tester
+        .getSize(find.byType(WorkDetailFixedHeader))
+        .height;
+    expect(headerHeight, lessThan(350));
+    expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+    expect(find.byType(CustomScrollView), findsOneWidget);
+    // 滚动列表后返回键仍在原位。
+    final backTop = tester.getTopLeft(find.byTooltip('返回')).dy;
+    await scrollList(tester, dy: -300);
+    expect(find.byTooltip('返回').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.byTooltip('返回')).dy, closeTo(backTop, 0.5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('点击作品标签 pill：跳转分类列表页并按标签 DSL 搜索', (tester) async {
+    await pumpDetail(tester);
+    final tag = TestData.work(0).tags.first; // 原始名「标签0」，中文名「中文标签0」
+    final pill = find.byKey(ValueKey<String>('detail-tag-pill-${tag.id}'));
+    await ensureInList(tester, pill);
+    expect(pill, findsOneWidget);
+    await tester.tap(pill);
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester);
+
+    // 打开分类列表页，标题为标签本地化名。
+    expect(find.byType(CategoryListPage), findsOneWidget);
+    expect(find.text('中文标签0'), findsWidgets);
+    // 搜索关键词为标签原始名拼成的 ASMR One DSL。
+    expect(harness.api.searchKeywords, contains(r'$tag:标签0$'));
+    expect(harness.api.searchKeywords.single, r'$tag:标签0$');
   });
 
   testWidgets('加载失败显示错误重试', (tester) async {
@@ -486,5 +561,8 @@ void main() {
     await settleRealAsync(tester);
 
     expect(find.textContaining('重试'), findsWidgets);
+    // 固定头部仍展示作品标题与返回键。
+    expect(find.byTooltip('返回'), findsOneWidget);
+    expect(find.text(work.title), findsWidgets);
   });
 }

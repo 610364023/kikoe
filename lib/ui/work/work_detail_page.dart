@@ -16,8 +16,10 @@ import '../../state/app_settings.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/playlist_state.dart';
+import '../../state/work_list_controller.dart';
 import '../asr/asr_sheet.dart';
 import '../common/states.dart';
+import '../home/category_list_page.dart';
 import '../library/playlist_picker_sheet.dart';
 import 'detail_header.dart';
 import 'script_document_sheet.dart';
@@ -25,12 +27,13 @@ import 'track_list.dart';
 import 'work_actions.dart';
 import 'work_image_rail.dart' show showWorkImageGallery;
 
-/// 作品详情页（第六轮）。
+/// 作品详情页（第十九轮）。
 ///
-/// - 整页单一滚动视图：返回/更多、封面标题、基本信息/标签、播放全部/下载/收藏
-///   与文件列表一起滚动，不再有固定头部与下方列表的分层；
+/// - 固定常驻区：返回/更多行 + 封面与完整标题，不随内容滚动；
+/// - 下方独立滚动区：评分/销量、标签、播放全部/下载/收藏、文件列表；
 /// - 秒开：先用传入 [Work] 渲染头部/按钮/标签，文件树优先读本地缓存；
 /// - 文件列表：原始模式（默认）完整目录树；存在专门播放列表时可切专辑模式；
+/// - 标签 pill 可点击：跳转到分类列表页并按 `$tag:标签名$` DSL 搜索；
 /// - 多选：长按原始模式音频/文档 → 新建 / 加入播放列表、下载、ASR 等。
 class WorkDetailPage extends StatefulWidget {
   const WorkDetailPage({super.key, required this.work, this.editionDepth = 0});
@@ -50,7 +53,7 @@ class WorkDetailPage extends StatefulWidget {
 class _WorkDetailPageState extends State<WorkDetailPage> {
   final WorkTrackCache _cache = WorkTrackCache();
 
-  /// 详情页滚动控制器（头部与文件列表共用同一个滚动视图）。
+  /// 详情页内容滚动控制器（固定头部下方的评分/标签/操作行/文件列表共用）。
   final ScrollController _scrollController = ScrollController();
 
   /// 先用传入的 Work 渲染（列表页已加载过，避免白屏）。
@@ -287,6 +290,23 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     );
   }
 
+  /// 点击作品标签 pill：跳到分类列表页，按 ASMR One 标签 DSL 搜索该标签。
+  ///
+  /// 标题用标签本地化名（中文），关键词用标签原始名拼接 `$tag:名称$`，
+  /// 与服务端 DSL 以及标签目录（TagCatalog.dslQuery）保持一致。
+  Future<void> _openTagSearch(Tag tag) async {
+    final title = tag.localizedName('zh');
+    final keyword = '\$tag:${tag.name}\$';
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => CategoryListPage(
+          title: title,
+          initialQuery: WorkQuery(keyword: keyword),
+        ),
+      ),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // 语言版本跳转
   // ---------------------------------------------------------------------------
@@ -374,72 +394,79 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
     return Scaffold(
       body: SafeArea(
         bottom: false,
-        child: RefreshIndicator(
-          onRefresh: () => _load(forceRefresh: true),
-          child: CustomScrollView(
-            controller: _scrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              // 顶部返回/更多 → 封面/标题 → 基本信息+标签 → 播放全部/下载/收藏，
-              // 全部与下方文件列表在同一个滚动视图内一起滚动，不再有固定头部分层。
-              SliverToBoxAdapter(
-                child: WorkDetailTopBar(
-                  work: work,
-                  onReload: () => _load(forceRefresh: true),
-                ),
-              ),
-              SliverToBoxAdapter(child: WorkDetailHeader(work: work)),
-              SliverToBoxAdapter(
-                child: WorkDetailMetaSection(
-                  work: work,
-                  showLanguageEditions: showEditions,
-                  onEditionTap: _openEdition,
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                  child: WorkDetailActions(work: work, tracks: playAllTracks),
-                ),
-              ),
-              if (_loadingList)
-                const TrackListSkeleton()
-              else if (_listError != null && _nodes.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ErrorView(
-                      message: _listError!,
-                      onRetry: () => _load(forceRefresh: true),
+        child: Column(
+          children: [
+            // 固定常驻区：返回/更多行 + 封面与完整标题（不在滚动视图内）。
+            WorkDetailFixedHeader(
+              work: work,
+              onReload: () => _load(forceRefresh: true),
+            ),
+            // 其余内容（评分/销量、标签、操作行、文件列表）在固定区下方独立滚动。
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: () => _load(forceRefresh: true),
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: WorkDetailMetaSection(
+                        work: work,
+                        showLanguageEditions: showEditions,
+                        onEditionTap: _openEdition,
+                        onTagTap: _openTagSearch,
+                      ),
                     ),
-                  ),
-                )
-              else
-                TrackListSection(
-                  work: work,
-                  plan: plan,
-                  playlists: workPlaylists,
-                  albumMode: albumMode,
-                  hasPlaylists: hasPlaylists,
-                  showOriginalNames: _showOriginalNames,
-                  onModeChanged: (album) {
-                    setState(() {
-                      _albumModeOverride = album;
-                      _selected.clear();
-                    });
-                  },
-                  onNamesChanged: (original) =>
-                      setState(() => _showOriginalNames = original),
-                  selectionMode: !albumMode && _selected.isNotEmpty,
-                  selectedKeys: _selected,
-                  onToggleSelection: _toggleSelection,
-                  onPlayTrack: (track) => _playTrack(plan, track),
-                  onOpenDocument: _openDocument,
-                  onOpenImage: _openImage,
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        child: WorkDetailActions(
+                          work: work,
+                          tracks: playAllTracks,
+                        ),
+                      ),
+                    ),
+                    if (_loadingList)
+                      const TrackListSkeleton()
+                    else if (_listError != null && _nodes.isEmpty)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: ErrorView(
+                            message: _listError!,
+                            onRetry: () => _load(forceRefresh: true),
+                          ),
+                        ),
+                      )
+                    else
+                      TrackListSection(
+                        work: work,
+                        plan: plan,
+                        playlists: workPlaylists,
+                        albumMode: albumMode,
+                        hasPlaylists: hasPlaylists,
+                        showOriginalNames: _showOriginalNames,
+                        onModeChanged: (album) {
+                          setState(() {
+                            _albumModeOverride = album;
+                            _selected.clear();
+                          });
+                        },
+                        onNamesChanged: (original) =>
+                            setState(() => _showOriginalNames = original),
+                        selectionMode: !albumMode && _selected.isNotEmpty,
+                        selectedKeys: _selected,
+                        onToggleSelection: _toggleSelection,
+                        onPlayTrack: (track) => _playTrack(plan, track),
+                        onOpenDocument: _openDocument,
+                        onOpenImage: _openImage,
+                      ),
+                    const SliverToBoxAdapter(child: SizedBox(height: 32)),
+                  ],
                 ),
-              const SliverToBoxAdapter(child: SizedBox(height: 32)),
-            ],
-          ),
+              ),
+            ),
+          ],
         ),
       ),
       bottomNavigationBar: !albumMode && _selected.isNotEmpty

@@ -7,6 +7,7 @@ import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/state/playback/playback_controller.dart';
 import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
+import 'package:kikoe/ui/common/marquee_text.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_common.dart';
@@ -855,6 +856,10 @@ void main() {
     expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
     expect(find.text('播放列表'), findsWidgets);
     expect(find.textContaining('当前播放队列 · 3 首'), findsOneWidget);
+    // 第 19 轮：删除「长按拖动排序」提示文案（长按拖动功能本身保留，
+    // 由下方「队列长按拖动」用例覆盖）；标题「当前播放队列 · N 首」保留。
+    expect(find.text('长按拖动排序'), findsNothing);
+    expect(find.textContaining('长按拖动排序'), findsNothing);
     expect(find.text('Track2 第2轨'), findsWidgets);
     expect(find.text('Track3 第3轨'), findsWidgets);
     expect(find.byKey(const Key('player-queue-item-1')), findsOneWidget);
@@ -1468,6 +1473,85 @@ void main() {
     await gesture.up();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('歌词页文件名：字号加大、完整换行不跑马灯；长名多行时歌词区下移且不溢出', (tester) async {
+    // 长文件名（测试字体每个字符宽度 = 字号，43 字在手机宽度下必然换行）。
+    const longName = '【简体中文版】雨夜咖啡馆～温柔的耳语与低语～第三轨完整版特别收录.mp3（追加特别篇）';
+    harness.playback.seedPlayingTrack(
+      track: TestData.playbackTrack(title: longName),
+    );
+    await pumpPlayer(tester);
+    await enterLyricsMode(tester);
+
+    final fileFinder = find.byKey(const Key('lyrics-track-title'));
+    expect(fileFinder, findsOneWidget);
+    // 第一行作品名保持原有单行跑马灯（本轮不改）。
+    final workFinder = find.byKey(const Key('player-work-title-bar'));
+    expect(
+      find.descendant(of: workFinder, matching: find.byType(MarqueeText)),
+      findsOneWidget,
+    );
+
+    // 第二行文件名不再走跑马灯（无横向滚动动画），改为可换行文本。
+    expect(
+      find.descendant(of: fileFinder, matching: find.byType(MarqueeText)),
+      findsNothing,
+    );
+    final fileText = tester.widget<Text>(
+      find.descendant(of: fileFinder, matching: find.byType(Text)).first,
+    );
+    expect(fileText.data, longName);
+    expect(fileText.softWrap, isTrue);
+    expect(fileText.maxLines, isNull);
+    expect(fileText.overflow, isNot(TextOverflow.ellipsis));
+    // 字号大于原 titleSmall 的 14sp（本轮 16 / 17sp），且保持 w600。
+    expect(fileText.style?.fontSize, greaterThanOrEqualTo(16));
+    expect(fileText.style?.fontWeight, FontWeight.w600);
+
+    final longRect = tester.getRect(fileFinder);
+    final longLyricsRect = tester.getRect(
+      find.byKey(const Key('lyrics-fullscreen')),
+    );
+    // 长文件名完整换行为多行：标题高度明显超过单行。
+    expect(longRect.height, greaterThan(30));
+    // 歌词区整体位于标题下方，不重叠、不遮挡。
+    expect(longLyricsRect.top, greaterThanOrEqualTo(longRect.bottom));
+
+    // 换回短文件名：标题区高度自适应收窄，歌词区相应上移。
+    harness.playback.seedPlayingTrack(track: TestData.playbackTrack());
+    await pumpFrames(tester, count: 6);
+    final shortRect = tester.getRect(fileFinder);
+    final shortLyricsRect = tester.getRect(
+      find.byKey(const Key('lyrics-fullscreen')),
+    );
+    expect(shortRect.height, lessThan(longRect.height));
+    expect(shortLyricsRect.top, lessThan(longLyricsRect.top));
+    expect(tester.takeException(), isNull);
+
+    // 小屏（360x640）+ 长文件名：多行标题不溢出，歌词区仍完整位于其下方。
+    harness.playback.seedPlayingTrack(
+      track: TestData.playbackTrack(title: longName),
+    );
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpWidget(
+      harness.app(
+        const PlayerPage(key: ValueKey<String>('lyrics-heading-small')),
+      ),
+    );
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    await pumpFrames(tester, count: 4);
+    await drainImageCacheTimers(tester);
+    await enterLyricsMode(tester);
+    expect(tester.takeException(), isNull);
+    final smallRect = tester.getRect(fileFinder);
+    final smallLyricsRect = tester.getRect(
+      find.byKey(const Key('lyrics-fullscreen')),
+    );
+    expect(smallRect.height, greaterThan(30));
+    expect(smallLyricsRect.top, greaterThanOrEqualTo(smallRect.bottom));
   });
 
   testWidgets('更多菜单不再全屏模糊（无 BackdropFilter）', (tester) async {

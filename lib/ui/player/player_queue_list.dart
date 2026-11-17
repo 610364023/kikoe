@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../../data/models/playback_track.dart';
 import 'player_queue_item.dart';
 
-/// 播放队列列表（空态 / 标题 / 长按拖动排序 / 曲目行）。
+/// 播放队列列表（空态 / 标题 / 曲目行）。
 ///
-/// 队列顺序即播放顺序：长按任意曲目行即可上下拖动，松手后通过
-/// [onReorder] 把新的索引交给播放控制器。
+/// 队列顺序即播放顺序：长按任意曲目行即可上下拖动（提示文案已移除，
+/// 功能保留），松手后通过 [onReorder] 把新的索引交给播放控制器。
 class PlayerQueueList extends StatelessWidget {
   const PlayerQueueList({
     super.key,
@@ -52,10 +52,7 @@ class PlayerQueueList extends StatelessWidget {
       // 关闭桌面端默认拖动手柄：统一由整行长按触发拖动，避免手柄与行尾
       // 「更多」按钮重叠，移动端 / 桌面端行为也保持一致。
       buildDefaultDragHandles: false,
-      header: _QueueSectionLabel(
-        label: '当前播放队列 · ${queue.length} 首',
-        hint: queue.length > 1 ? '长按拖动排序' : null,
-      ),
+      header: _QueueSectionLabel(label: '当前播放队列 · ${queue.length} 首'),
       footer: const SizedBox(height: 8),
       itemCount: queue.length,
       onReorder: onReorder,
@@ -121,36 +118,21 @@ class PlayerQueueList extends StatelessWidget {
 }
 
 class _QueueSectionLabel extends StatelessWidget {
-  const _QueueSectionLabel({required this.label, this.hint});
+  const _QueueSectionLabel({required this.label});
 
   final String label;
-  final String? hint;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 10, 6, 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: Colors.white38,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ),
-          if (hint != null)
-            Text(
-              hint!,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: Colors.white24,
-                fontSize: 10.5,
-              ),
-            ),
-        ],
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: Colors.white38,
+          letterSpacing: 0.3,
+        ),
       ),
     );
   }

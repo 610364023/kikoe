@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/dedicated_playlist.dart';
@@ -34,6 +35,21 @@ const String _kAllCollections = '__all_collections__';
 const String _kNewCollection = '__new_collection__';
 const String _kRenameCollection = '__rename_collection__';
 const String _kDeleteCollection = '__delete_collection__';
+
+/// 底部浮动 Tab 胶囊：距页面底部的外边距。
+const double _kFloatingTabsMargin = 12;
+
+/// 底部浮动 Tab 胶囊占用的高度（GlassContainer 内边距 + 胶囊高 38）。
+const double _kFloatingTabsHeight = 46;
+
+/// 滚动列表 / 网格底部预留高度：浮动胶囊常驻在页面底部，内容需留出
+/// 约 64-80dp 的防遮挡 padding（12 外边距 + 46 胶囊 + 视觉余量）。
+const double _kFloatingTabsBottomPadding =
+    _kFloatingTabsMargin + _kFloatingTabsHeight + 18;
+
+/// 非滚动内容（空态 / 历史区）底部预留，避免被浮动胶囊压住。
+const double _kFloatingTabsBottomInset =
+    _kFloatingTabsMargin + _kFloatingTabsHeight + 14;
 
 /// 资料库：收藏（收藏夹）/ 播放列表 / 历史 三个 Tab。
 ///
@@ -87,33 +103,75 @@ class _CollectionPageState extends State<CollectionPage>
           const _DownloadsEntryButton(),
           const SizedBox(width: 4),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(52),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: PillSegmented<int>(
-                keyPrefix: 'library-tab',
-                segments: const [
-                  PillSegment<int>(value: 0, label: '收藏'),
-                  PillSegment<int>(value: 1, label: '播放列表'),
-                  PillSegment<int>(value: 2, label: '历史'),
-                ],
-                selected: _index,
-                onChanged: (value) => _tabController.animateTo(value),
+      ),
+      // 三段式切换不再占用 AppBar bottom：改为悬浮在页面 body 底部
+      // （迷你播放器 / 底部导航之上），始终可见、不随内容滚动。
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _buildFavoritesTab(context),
+                const _DedicatedPlaylistsTab(),
+                Padding(
+                  // 历史区为空态时会被居中，这里整体上移避免被悬浮胶囊遮挡。
+                  padding: const EdgeInsets.only(
+                    bottom: _kFloatingTabsBottomInset,
+                  ),
+                  child: const HistorySection(),
+                ),
+              ],
+            ),
+          ),
+          _buildFloatingTabs(context),
+        ],
+      ),
+    );
+  }
+
+  /// 底部浮动常驻的胶囊切换：毛玻璃 + 半透明 + 圆角 + 阴影。
+  ///
+  /// 放在 [Stack] 中而不是 AppBar bottom / 列表底部，因此不随 Tab 内容滚动；
+  /// 左右留 16dp 边距、距底 12dp，水平居中，三个 Tab 的 key 与文案保持不变。
+  Widget _buildFloatingTabs(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: _kFloatingTabsMargin,
+      child: Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: AppRadius.radiusPill,
+            boxShadow: [
+              BoxShadow(
+                color: scheme.shadow.withValues(alpha: 0.18),
+                blurRadius: 20,
+                offset: const Offset(0, 6),
               ),
+            ],
+          ),
+          child: GlassContainer(
+            key: const ValueKey<String>('library-tab-floating'),
+            blurSigma: 20,
+            borderRadius: AppRadius.radiusPill,
+            border: Border.all(color: AppSurfaces.glassBorder(scheme)),
+            padding: const EdgeInsets.all(4),
+            child: PillSegmented<int>(
+              keyPrefix: 'library-tab',
+              // 透明底让玻璃容器的半透明着色/模糊透出来。
+              background: Colors.transparent,
+              segments: const [
+                PillSegment<int>(value: 0, label: '收藏'),
+                PillSegment<int>(value: 1, label: '播放列表'),
+                PillSegment<int>(value: 2, label: '历史'),
+              ],
+              selected: _index,
+              onChanged: (value) => _tabController.animateTo(value),
             ),
           ),
         ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
-        children: [
-          _buildFavoritesTab(context),
-          const _DedicatedPlaylistsTab(),
-          const HistorySection(),
-        ],
       ),
     );
   }
@@ -156,12 +214,22 @@ class _CollectionPageState extends State<CollectionPage>
             onRefresh: collection.canSyncFavorites
                 ? () => collection.autoSyncFavorites(force: true)
                 : null,
-            emptyState: EmptyState(
-              title: selected == null ? '还没有收藏' : '收藏夹还是空的',
-              subtitle: selected == null
-                  ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
-                  : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
-              icon: Icons.favorite_border_rounded,
+            // 底部防遮挡：滚动到末尾时最后一行作品不被浮动胶囊压住。
+            padding: const EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              _kFloatingTabsBottomPadding,
+            ),
+            emptyState: Padding(
+              padding: const EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
+              child: EmptyState(
+                title: selected == null ? '还没有收藏' : '收藏夹还是空的',
+                subtitle: selected == null
+                    ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
+                    : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
+                icon: Icons.favorite_border_rounded,
+              ),
             ),
           ),
         ),
@@ -535,15 +603,27 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
         ),
         Expanded(
           child: playlists.isEmpty
-              ? EmptyState(
-                  title: '还没有播放列表',
-                  subtitle: '把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序',
-                  icon: Icons.queue_music_rounded,
-                  actionLabel: '新建播放列表',
-                  onAction: () => _createPlaylist(context),
+              ? Padding(
+                  // 空态整体上移，避免被底部浮动胶囊遮挡。
+                  padding: const EdgeInsets.only(
+                    bottom: _kFloatingTabsBottomInset,
+                  ),
+                  child: EmptyState(
+                    title: '还没有播放列表',
+                    subtitle: '把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序',
+                    icon: Icons.queue_music_rounded,
+                    actionLabel: '新建播放列表',
+                    onAction: () => _createPlaylist(context),
+                  ),
                 )
               : ReorderableListView.builder(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  // 底部防遮挡：最后一张列表卡不被浮动胶囊压住。
+                  padding: const EdgeInsets.fromLTRB(
+                    12,
+                    0,
+                    12,
+                    _kFloatingTabsBottomPadding,
+                  ),
                   buildDefaultDragHandles: false,
                   itemCount: playlists.length,
                   onReorder: (oldIndex, newIndex) => context

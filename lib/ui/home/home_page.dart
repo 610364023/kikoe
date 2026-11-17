@@ -23,7 +23,8 @@ import '../search/advanced_search_sheet.dart';
 ///   分类列表页提供）；
 /// - 已选标签以胶囊形式**内嵌在搜索框内部**，可点击 × 删除，输入为空时可用
 ///   退格键删除最后一个标签（best-effort）；
-/// - 聚焦但未输入时只显示搜索历史；输入后显示标签/社团/声优联想；
+/// - 聚焦但未输入时只显示搜索历史；输入后显示标签/社团/声优联想，
+///   并在联想结果下方继续展示「搜索历史」区域（无历史时不显示）；
 /// - 提交后当前列表切换为搜索结果，搜索框内出现「取消搜索」按钮；
 /// - 取消搜索回到原来的首页信息流（保留滚动位置）。
 class HomePage extends StatefulWidget {
@@ -949,9 +950,10 @@ class _HomeFeedState extends State<_HomeFeed>
 }
 
 /// 全屏搜索预选框（铺满信息流区域，不再是悬浮小卡片）：
-/// - 查询为空：只显示搜索历史（无标题、无热门标签；左滑删除单条）；
-/// - 查询非空：显示标签/社团/声优联想（中文标题 + 作品数）；
-/// - 没有可展示内容时显示全屏空态，而不是收起整块区域。
+/// - 查询为空：只显示一份搜索历史（无区域标题、无热门标签；左滑删除单条）；
+/// - 查询非空：显示标签/社团/声优联想（中文标题 + 作品数），有搜索历史时
+///   在联想结果下方追加「搜索历史」区域（无历史时不显示）；
+/// - 没有任何可展示内容时显示全屏空态，而不是收起整块区域。
 class _SuggestionPanel extends StatelessWidget {
   const _SuggestionPanel({
     required this.query,
@@ -973,37 +975,61 @@ class _SuggestionPanel extends StatelessWidget {
     final scheme = theme.colorScheme;
     final catalog = context.watch<TagCatalog>();
     final trimmed = query.trim();
+    final suggestions = trimmed.isEmpty
+        ? const <TagSuggestion>[]
+        : catalog.suggest(trimmed, limit: 8);
 
-    final List<Widget> rows;
+    // 历史行：点击回填关键词并搜索，左滑删除单条（key / 测试语义保持不变）。
+    Widget historyRow(SearchHistoryEntry entry) => Dismissible(
+      key: ValueKey<String>('home-history-dismiss-${entry.keyword}'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        color: scheme.errorContainer,
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        child: Icon(
+          Icons.delete_outline_rounded,
+          size: 20,
+          color: scheme.onErrorContainer,
+        ),
+      ),
+      onDismissed: (_) => onDeleteHistory(entry.keyword),
+      child: _SuggestionRow(
+        key: ValueKey<String>('home-history-${entry.keyword}'),
+        icon: Icons.history_rounded,
+        title: _localizedKeyword(catalog, entry.keyword),
+        onTap: () => onPickHistory(entry.keyword),
+      ),
+    );
+
+    // 行间细分割线（从图标右侧开始），行本身用紧凑自定义样式；
+    // 区块标题等非行元素前后不插行分割线。
+    final children = <Widget>[];
+    var lastWasRow = false;
+    void addRow(Widget row) {
+      if (lastWasRow) {
+        children.add(
+          _PanelRowDivider(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+        );
+      }
+      children.add(row);
+      lastWasRow = true;
+    }
+
+    void addSection(Widget widget) {
+      children.add(widget);
+      lastWasRow = false;
+    }
+
     if (trimmed.isEmpty) {
-      rows = [
-        for (final entry in history)
-          Dismissible(
-            key: ValueKey<String>('home-history-dismiss-${entry.keyword}'),
-            direction: DismissDirection.endToStart,
-            background: Container(
-              color: scheme.errorContainer,
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.only(right: 20),
-              child: Icon(
-                Icons.delete_outline_rounded,
-                size: 20,
-                color: scheme.onErrorContainer,
-              ),
-            ),
-            onDismissed: (_) => onDeleteHistory(entry.keyword),
-            child: _SuggestionRow(
-              key: ValueKey<String>('home-history-${entry.keyword}'),
-              icon: Icons.history_rounded,
-              title: _localizedKeyword(catalog, entry.keyword),
-              onTap: () => onPickHistory(entry.keyword),
-            ),
-          ),
-      ];
+      // 输入为空：仍只显示一份搜索历史（不加区域标题，避免重复展示）。
+      for (final entry in history) {
+        addRow(historyRow(entry));
+      }
     } else {
-      final suggestions = catalog.suggest(trimmed, limit: 8);
-      rows = [
-        for (final suggestion in suggestions)
+      // 联想结果在上。
+      for (final suggestion in suggestions) {
+        addRow(
           _SuggestionRow(
             key: ValueKey<String>('home-suggest-${suggestion.name}'),
             icon: _suggestionIcon(suggestion.type),
@@ -1018,24 +1044,55 @@ class _SuggestionPanel extends StatelessWidget {
                 : null,
             onTap: () => onPickToken(suggestion),
           ),
-      ];
-    }
-
-    // 行间细分割线（从图标右侧开始），行本身用紧凑自定义样式。
-    final children = <Widget>[];
-    for (var i = 0; i < rows.length; i++) {
-      if (i > 0) {
-        children.add(
-          Divider(
-            height: 0.6,
-            thickness: 0.6,
-            indent: 56,
-            endIndent: 20,
-            color: scheme.outlineVariant.withValues(alpha: 0.4),
-          ),
         );
       }
-      children.add(rows[i]);
+
+      // 联想为空但仍有历史：给一行轻量提示，再展示历史。
+      if (suggestions.isEmpty && history.isNotEmpty) {
+        addSection(const _NoSuggestionHint());
+      }
+
+      // 预选页有内容（联想 / 历史任一）时始终展示「搜索历史」区域；
+      // 无历史时不显示该区域。
+      if (history.isNotEmpty) {
+        if (children.isNotEmpty) {
+          children
+            ..add(const SizedBox(height: 6))
+            ..add(
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: scheme.outlineVariant.withValues(alpha: 0.35),
+              ),
+            );
+        }
+        addSection(
+          Padding(
+            key: const ValueKey<String>('home-history-header'),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.history_rounded,
+                  size: 15,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '搜索历史',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        for (final entry in history) {
+          addRow(historyRow(entry));
+        }
+      }
     }
 
     return Material(
@@ -1049,7 +1106,7 @@ class _SuggestionPanel extends StatelessWidget {
             color: scheme.outlineVariant.withValues(alpha: 0.45),
           ),
           Expanded(
-            child: rows.isEmpty
+            child: children.isEmpty
                 ? _SearchPanelEmpty(query: trimmed)
                 : ListView(
                     padding: const EdgeInsets.only(top: 6, bottom: 28),
@@ -1058,6 +1115,56 @@ class _SuggestionPanel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 联想无结果但存在搜索历史时的轻量提示行。
+class _NoSuggestionHint extends StatelessWidget {
+  const _NoSuggestionHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search_off_rounded,
+            size: 18,
+            color: scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              '没有匹配的标签 / 社团 / 声优，可直接回车搜索',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 全屏预选面板的行间细分割线。
+class _PanelRowDivider extends StatelessWidget {
+  const _PanelRowDivider({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Divider(
+      height: 0.6,
+      thickness: 0.6,
+      indent: 56,
+      endIndent: 20,
+      color: color,
     );
   }
 }
