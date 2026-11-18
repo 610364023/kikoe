@@ -103,13 +103,20 @@ void main() {
     );
 
     await tester.tap(find.byKey(const ValueKey('library-tab-1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
     await pumpFrames(tester, count: 6);
-    expect(find.text('账号播放列表'), findsOneWidget);
-    expect(find.text('本地歌单'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('server-playlist-login')),
-      findsOneWidget,
-    );
+    // 播放列表 Tab 只包含本地文件顺序表；账号歌单在收藏页「歌单」标签。
+    expect(find.text('本地播放列表'), findsOneWidget);
+    expect(find.text('账号歌单'), findsNothing);
+    expect(find.byKey(const ValueKey('local-playlist-empty')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('library-tab-0')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('library-favorites-view-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-favorites-view-1')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
@@ -150,10 +157,8 @@ void main() {
       'pl-1': [TestData.work(0), TestData.work(1)],
     };
     await pumpLibrary(tester);
-    await tester.tap(find.byKey(const ValueKey('library-tab-1')));
+    await tester.tap(find.byKey(const ValueKey('library-favorites-view-1')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 40);
 
@@ -206,6 +211,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     await pumpFrames(tester, count: 6);
+    expect(find.text('账号歌单'), findsNothing);
     expect(
       find.byKey(ValueKey('playlist-card-${playlist.id}')),
       findsOneWidget,
