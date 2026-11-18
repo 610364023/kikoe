@@ -227,9 +227,7 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
                     ),
                   ),
                 ),
-              for (final playlist in server.playlists.where(
-                (item) => !item.isSystem,
-              ))
+              for (final playlist in server.playlists)
                 CheckboxListTile(
                   key: ValueKey<String>(
                     'work-playlist-server-${playlist.id}',
@@ -243,7 +241,7 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
                     color: scheme.onSurfaceVariant,
                   ),
                   title: Text(
-                    playlist.name,
+                    playlist.displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

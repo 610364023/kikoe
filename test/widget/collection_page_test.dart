@@ -1,4 +1,4 @@
-// 资料库：收藏 = 账号「我的评价」（卡片流），播放列表 = 账号播放列表 + 本地歌单。
+// 资料库：收藏页 = 我的评价 / 五个进度 / 歌单（账号）；播放列表 = 本地文件顺序表。
 import 'package:flutter/material.dart'
     show
         AppBar,
@@ -14,7 +14,6 @@ import 'package:kikoe/data/models/review.dart';
 import 'package:kikoe/data/models/server_playlist.dart';
 import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
-import 'package:kikoe/ui/library/server_playlist_detail_page.dart';
 
 import '../helpers/settle.dart';
 import '../helpers/test_app.dart';
@@ -107,16 +106,17 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
     await pumpFrames(tester, count: 6);
-    // 播放列表 Tab 只包含本地文件顺序表；账号歌单在收藏页「歌单」标签。
-    expect(find.text('本地播放列表'), findsOneWidget);
-    expect(find.text('账号歌单'), findsNothing);
-    expect(find.byKey(const ValueKey('local-playlist-empty')), findsOneWidget);
+    // 播放列表 Tab = 原来的「专门播放列表」管理（只含本地文件顺序表）。
+    expect(find.text('还没有播放列表'), findsOneWidget);
+    expect(find.byKey(const ValueKey('playlist-create')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('library-tab-0')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('library-favorites-view-0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('library-favorites-view-1')), findsOneWidget);
+    // 收藏页范围：五个进度 + 同一行的「歌单」。
+    expect(find.byKey(const ValueKey('library-scope-reviews')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-scope-playlists')), findsOneWidget);
+    expect(find.byKey(const ValueKey('library-scope-listening')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
@@ -148,31 +148,49 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('账号播放列表：展示、新建，并可进入卡片流详情', (tester) async {
+  testWidgets('账号歌单：收藏页「歌单」范围展示、切换与新建（沿用收藏页样式）', (
+    tester,
+  ) async {
     await login(tester);
     harness.api.serverPlaylists = [
+      const ServerPlaylist(
+        id: '__SYS_PLAYLIST_LIKED',
+        name: '__SYS_PLAYLIST_LIKED',
+        worksCount: 0,
+      ),
       const ServerPlaylist(id: 'pl-1', name: '我的收藏列表', worksCount: 2),
     ];
     harness.api.playlistWorks = {
+      '__SYS_PLAYLIST_LIKED': const [],
       'pl-1': [TestData.work(0), TestData.work(1)],
     };
     await pumpLibrary(tester);
-    await tester.tap(find.byKey(const ValueKey('library-favorites-view-1')));
+    await tester.tap(find.byKey(const ValueKey('library-scope-playlists')));
     await tester.pump();
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 40);
 
-    expect(
-      find.byKey(const ValueKey('server-playlist-pl-1')),
-      findsOneWidget,
-    );
-    expect(find.text('我的收藏列表'), findsOneWidget);
-    expect(find.textContaining('2 个作品'), findsOneWidget);
+    // 系统歌单显示中文名；默认选中第一个（我喜欢的，空）。
+    expect(find.text('我喜欢的'), findsOneWidget);
+    expect(find.text('0 个作品'), findsOneWidget);
+    expect(find.text('歌单还是空的'), findsOneWidget);
 
-    // 新建账号播放列表（服务端）。
-    await tester.tap(
-      find.byKey(const ValueKey('library-server-playlist-create')),
-    );
+    // 下拉切到「我的收藏列表」：作品直接以卡片流展示在当前页。
+    await tester.tap(find.byKey(const ValueKey('account-playlist-menu')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('account-playlist-pl-1')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 40);
+    expect(find.text('我的收藏列表'), findsWidgets);
+    expect(find.byType(WorkCard), findsNWidgets(2));
+
+    // 新建账号歌单（服务端）。
+    await tester.tap(find.byKey(const ValueKey('account-playlist-menu')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byKey(const ValueKey('account-playlist-new')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byType(TextField), findsOneWidget);
@@ -182,19 +200,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await pumpFrames(tester, count: 8);
     expect(harness.api.createdPlaylists.last.name, '新建的账号列表');
-    await flushTimers(tester);
-
-    // 进入详情：作品以卡片流展示。
-    await tester.tap(find.text('我的收藏列表'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 40);
-    expect(find.byType(ServerPlaylistDetailPage), findsOneWidget);
-    expect(find.byType(WorkCard), findsNWidgets(2));
+    await finish(tester);
   });
 
-  testWidgets('本地歌单仍保留：展示并进入详情播放', (tester) async {
+  testWidgets('播放列表 Tab：本地文件顺序表展示并进入详情播放', (tester) async {
     final work = TestData.work(0);
     final track = TestData.playbackTrack();
     final playlist = (await tester.runAsync(

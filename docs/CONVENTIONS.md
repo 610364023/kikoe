@@ -99,13 +99,15 @@
   `filter`，进度范围带 `filter=marked|listening|listened|replay|postponed`）；排序映射为
   `updated_at` / `userRating` / `release` / `review_count` / `dl_count` / `nsfw asc`（全年龄新作）/
   `nsfw desc`（18禁新作），分页使用服务端返回的 `pagination`；UI 不得自行拼 `/api/review` 请求。
-- **歌单 = 账号播放列表**：客户端「歌单」必须优先使用服务端 `/api/playlist/*`（`ServerPlaylistsState`：
+- **歌单 = 账号播放列表**：客户端「歌单」必须使用服务端 `/api/playlist/*`（`ServerPlaylistsState`：
   get-playlists / get-playlist-works / create / edit-metadata / delete / add/remove works /
-  get-work-exist-status），与账号同步；**账号歌单只放在收藏页顶部的「歌单」二级标签**，禁止放入
+  get-work-exist-status），与账号同步；系统歌单 `__SYS_PLAYLIST_MARKED/LIKED` 必须显示为
+  「我标记的 / 我喜欢的」。**歌单是收藏页范围 chips 中的一项**（与我的评价 / 五个进度同一行），
+  展示**原收藏页样式**（标题 + 下拉菜单切换 / 新建 / 重命名 / 删除 + 作品卡片流）；禁止把它放进
   资料库「播放列表」Tab。
-- **播放列表 = 本地文件顺序表**：资料库「播放列表」Tab 只允许出现本地 `DedicatedPlaylist`
-  （多选中创建、按文件顺序播放、仅保存在本机，可新建 / 重命名 / 删除 / 调整顺序）；禁止在该页展示
-  账号播放列表或任何服务端歌单。
+- **播放列表 = 本地文件顺序表**：资料库「播放列表」Tab 保持原有「专门播放列表」管理样式
+  （标题 + 新建按钮 + 可拖拽排序的列表卡片），只允许出现本地 `DedicatedPlaylist`；禁止在该页展示
+  账号歌单或任何服务端播放列表。
 - **收藏按钮语义**：详情页 / 播放页点击收藏 = **自动标记进度「在听」**（已在听则取消；有评分 / 评价文字时
   只清空进度、保留评价），**长按 = 加入账号播放列表 / 本地歌单**；禁止再把收藏按钮接回本地收藏夹。
 - **评价 / 进度写接口**：评价面板保存使用整体覆盖语义（`putReview(..., replaceAll: true)`，评分 0 发送

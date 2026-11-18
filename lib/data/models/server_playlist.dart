@@ -40,6 +40,14 @@ class ServerPlaylist {
   bool get isSystem =>
       id.startsWith('__SYS_') || name.startsWith('__SYS_');
 
+  /// 展示名：系统歌单 `__SYS_PLAYLIST_MARKED/LIKED` 显示为「我标记的 / 我喜欢的」。
+  String get displayName {
+    final raw = name.isNotEmpty ? name : id;
+    if (raw == '__SYS_PLAYLIST_MARKED') return '我标记的';
+    if (raw == '__SYS_PLAYLIST_LIKED') return '我喜欢的';
+    return raw;
+  }
+
   String get privacyLabel => switch (privacy) {
     0 => '私密',
     1 => '不公开',
