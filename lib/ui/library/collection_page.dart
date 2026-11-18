@@ -338,24 +338,16 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
 
   void _ensureSelection(List<ServerPlaylist> playlists) {
     if (_selectionScheduled) return;
-    if (playlists.isEmpty) return;
-    if (_selectedOf(playlists) != null && _selectedId != null) {
-      // 已有选中歌单但首次还没拉取作品。
-      if (_works.isEmpty && !_loadingWorks && _worksError == null) {
-        _selectionScheduled = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          _selectionScheduled = false;
-          if (!mounted) return;
-          _loadWorks(playlistId: _selectedId!, reset: true);
-        });
-      }
-      return;
-    }
+    final selected = _selectedOf(playlists);
+    if (selected == null || _selectedId == selected.id) return;
+    // 首次进入 / 选中项被删除后：晚一帧再选中并拉取作品，避免 build 期间 setState。
+    // 注意不要在这里根据「作品为空」重复拉取，否则空歌单会陷入
+    // 「正在加载 → 歌单还是空的」循环。
     _selectionScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _selectionScheduled = false;
       if (!mounted) return;
-      _selectPlaylist(playlists.first.id);
+      _selectPlaylist(selected.id);
     });
   }
 
@@ -645,7 +637,6 @@ class _AccountPlaylistHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 2, 16, 0),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Flexible(
             child: PopupMenuButton<String>(
@@ -704,13 +695,12 @@ class _AccountPlaylistHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              '$count 个作品',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+          const Spacer(),
+          // 数量贴右，并与歌单名垂直居中对齐。
+          Text(
+            '$count 个作品',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
           ),
         ],

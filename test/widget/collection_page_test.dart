@@ -5,6 +5,7 @@ import 'package:flutter/material.dart'
         BackdropFilter,
         BoxDecoration,
         BoxShadow,
+        CircularProgressIndicator,
         DecoratedBox,
         TextField,
         ValueKey;
@@ -174,6 +175,16 @@ void main() {
     expect(find.text('我喜欢的'), findsOneWidget);
     expect(find.text('0 个作品'), findsOneWidget);
     expect(find.text('歌单还是空的'), findsOneWidget);
+    // 空歌单不能反复触发加载（不得在「正在加载」与空态之间来回跳）。
+    await pumpFrames(tester, count: 12);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('歌单还是空的'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    // 数量小字贴右，并与歌单名垂直居中。
+    final titleRect = tester.getRect(find.text('我喜欢的'));
+    final countRect = tester.getRect(find.text('0 个作品'));
+    expect((titleRect.center.dy - countRect.center.dy).abs(), lessThan(1.5));
+    expect(countRect.right, greaterThan(300));
 
     // 下拉切到「我的收藏列表」：作品直接以卡片流展示在当前页。
     await tester.tap(find.byKey(const ValueKey('account-playlist-menu')));
