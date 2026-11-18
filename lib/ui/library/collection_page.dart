@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -5,39 +6,25 @@ import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
-import '../../data/models/collection.dart';
 import '../../data/models/dedicated_playlist.dart';
-import '../../data/models/work.dart';
 import '../../state/downloads_state.dart';
+import '../../data/models/server_playlist.dart';
+import '../../state/auth_state.dart';
 import '../../state/playlist_state.dart';
-import '../../state/search_state.dart';
+import '../../state/server_playlists_state.dart';
 import '../../state/user_reviews_state.dart';
 import '../common/cloud_sync_status_icon.dart';
 import '../common/pill_widgets.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
-import '../navigation/app_routes.dart';
-import 'library_work_grid.dart';
 import 'playlist_cover.dart';
 import 'review_list_view.dart';
+import 'server_playlist_detail_page.dart';
 import 'playlist_detail_page.dart';
 import 'playlist_picker_sheet.dart';
 import 'history_section.dart';
 
-enum _FavoriteAction {
-  open,
-  addToCollection,
-  removeFromCollection,
-  removeFavorite,
-}
-
 enum _PlaylistMenuAction { rename, delete, moveUp, moveDown }
-
-/// 收藏夹菜单里的固定操作值（其余为 LocalPlaylist.id）。
-const String _kAllCollections = '__all_collections__';
-const String _kNewCollection = '__new_collection__';
-const String _kRenameCollection = '__rename_collection__';
-const String _kDeleteCollection = '__delete_collection__';
 
 /// 底部浮动 Tab 胶囊：距页面底部的外边距。
 const double _kFloatingTabsMargin = 12;
@@ -70,12 +57,8 @@ class _CollectionPageState extends State<CollectionPage>
   late final TabController _tabController;
   int _index = 0;
 
-  /// 当前选中的收藏夹；为 null 表示「全部收藏」。
-  String? _selectedPlaylistId;
-
-  /// 收藏 Tab 的列表范围；为 null 表示本地收藏，其余为服务端
-  /// 「我的评价 / 我的进度」列表（`/api/review`，需登录）。
-  ReviewListFilter? _reviewFilter;
+  /// 收藏 Tab 的列表范围：服务端「我的评价 / 我的进度」（`/api/review`，需登录）。
+  ReviewListFilter _reviewFilter = ReviewListFilter.review;
 
   @override
   void initState() {
@@ -120,7 +103,7 @@ class _CollectionPageState extends State<CollectionPage>
               controller: _tabController,
               children: [
                 _buildFavoritesTab(context),
-                const _DedicatedPlaylistsTab(),
+                const _PlaylistsTab(),
                 // 历史区网格底部留白与收藏列表一致：小于胶囊高度，滚动到底时
                 // 最后一行会部分位于半透明胶囊之后（浮在内容上）。
                 const HistorySection(
@@ -189,276 +172,40 @@ class _CollectionPageState extends State<CollectionPage>
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // 收藏（收藏夹）
-  // ---------------------------------------------------------------------------
-
-  LocalPlaylist? _selectedPlaylist(List<LocalPlaylist> playlists) {
-    final id = _selectedPlaylistId;
-    if (id == null) return null;
-    for (final playlist in playlists) {
-      if (playlist.id == id) return playlist;
-    }
-    return null;
-  }
-
   Widget _buildFavoritesTab(BuildContext context) {
-    final collection = context.watch<CollectionState>();
-    final playlists = collection.playlists;
-    final selected = _selectedPlaylist(playlists);
-    final works = selected == null
-        ? [for (final entry in collection.favorites) entry.work]
-        : selected.works;
     final filter = _reviewFilter;
+    // 收藏 = 账号的「我的评价」：列表统一使用卡片流（由 ReviewListSection
+    // 内部渲染 WorkSliverGrid），五个进度范围保持原样。
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 顶部范围切换：本地收藏 + 服务端「我的评价 / 我的进度」列表。
-        _LibraryScopeChips(selected: filter, onSelected: _handleScopeSelected),
-        // 仅本地收藏范围展示收藏夹下拉；服务端列表没有收藏夹概念。
-        if (filter == null)
-          _FavoritesHeader(
-            title: selected?.name ?? '全部收藏',
-            count: works.length,
-            playlists: playlists,
-            selected: selected,
-            onAction: (value) => _handleFolderAction(context, value),
-          ),
+        _LibraryScopeChips(
+          selected: filter,
+          onSelected: (value) {
+            if (_reviewFilter == value) return;
+            setState(() => _reviewFilter = value);
+          },
+        ),
         Expanded(
-          child: filter == null
-              ? LibraryWorkGrid(
-                  works: works,
-                  onTapWork: (work) => AppRoutes.openWork(context, work),
-                  onLongPressWork: (work) =>
-                      _showFavoriteActions(context, work, selected),
-                  onRefresh: collection.canSyncFavorites
-                      ? () => collection.autoSyncFavorites(force: true)
-                      : null,
-                  // 底部防遮挡：滚动到末尾时最后一行作品不被浮动胶囊压住。
-                  padding: const EdgeInsets.fromLTRB(
-                    16,
-                    8,
-                    16,
-                    _kFloatingTabsBottomPadding,
-                  ),
-                  emptyState: Padding(
-                    padding: const EdgeInsets.only(
-                      bottom: _kFloatingTabsBottomInset,
-                    ),
-                    child: EmptyState(
-                      title: selected == null ? '还没有收藏' : '收藏夹还是空的',
-                      subtitle: selected == null
-                          ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
-                          : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
-                      icon: Icons.favorite_border_rounded,
-                    ),
-                  ),
-                )
-              : ReviewListSection(
-                  key: ValueKey<ReviewListFilter>(filter),
-                  filter: filter,
-                  bottomPadding: _kFloatingTabsBottomPadding,
-                ),
+          child: ReviewListSection(
+            key: ValueKey<ReviewListFilter>(filter),
+            filter: filter,
+            bottomPadding: _kFloatingTabsBottomInset,
+          ),
         ),
       ],
     );
   }
 
-  /// 切换收藏 Tab 的列表范围；服务端列表由子组件按新条件重新加载。
-  void _handleScopeSelected(ReviewListFilter? filter) {
-    if (_reviewFilter == filter) return;
-    setState(() => _reviewFilter = filter);
-  }
-
-  Future<void> _handleFolderAction(BuildContext context, String value) async {
-    final collection = context.read<CollectionState>();
-    switch (value) {
-      case _kAllCollections:
-        setState(() => _selectedPlaylistId = null);
-      case _kNewCollection:
-        final name = await showPlaylistNameDialog(
-          context,
-          title: '新建收藏夹',
-          confirmLabel: '创建',
-          hint: '给收藏夹起个名字',
-        );
-        if (name == null || !context.mounted) return;
-        final playlist = await context.read<CollectionState>().createPlaylist(
-          name,
-        );
-        if (!context.mounted) return;
-        setState(() => _selectedPlaylistId = playlist.id);
-        showSnack(context, '已创建收藏夹「${playlist.name}」');
-      case _kRenameCollection:
-        final playlist = _selectedPlaylist(collection.playlists);
-        if (playlist == null) return;
-        final name = await showPlaylistNameDialog(
-          context,
-          title: '重命名收藏夹',
-          confirmLabel: '保存',
-          initialName: playlist.name,
-        );
-        if (name == null || !context.mounted) return;
-        await context.read<CollectionState>().renamePlaylist(playlist.id, name);
-        if (!context.mounted) return;
-        showSnack(context, '已重命名为「$name」');
-      case _kDeleteCollection:
-        final playlist = _selectedPlaylist(collection.playlists);
-        if (playlist == null) return;
-        final confirmed = await _confirmDeleteCollection(context, playlist);
-        if (confirmed != true || !context.mounted) return;
-        await context.read<CollectionState>().deletePlaylist(playlist.id);
-        if (!context.mounted) return;
-        setState(() => _selectedPlaylistId = null);
-        showSnack(context, '已删除收藏夹「${playlist.name}」');
-      default:
-        setState(() => _selectedPlaylistId = value);
-    }
-  }
-
-  Future<bool?> _confirmDeleteCollection(
-    BuildContext context,
-    LocalPlaylist playlist,
-  ) {
-    return showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除收藏夹'),
-        content: Text('确定删除收藏夹「${playlist.name}」吗？收藏夹内的作品不会从收藏中移除。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(dialogContext).colorScheme.error,
-              foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-            ),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showFavoriteActions(
-    BuildContext context,
-    Work work,
-    LocalPlaylist? folder,
-  ) async {
-    final collection = context.read<CollectionState>();
-    FavoriteEntry? entry;
-    for (final favorite in collection.favorites) {
-      if (favorite.work.id == work.id) {
-        entry = favorite;
-        break;
-      }
-    }
-    final inFolder =
-        folder != null && folder.works.any((item) => item.id == work.id);
-    final action = await showModalBottomSheet<_FavoriteAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _SheetHeader(
-              work: work,
-              cloudRating: entry?.cloudRating,
-              cloudProgress: entry?.cloudProgress,
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: const Text('查看详情'),
-              onTap: () => Navigator.of(sheetContext).pop(_FavoriteAction.open),
-            ),
-            ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('添加到收藏夹'),
-              onTap: () => Navigator.of(
-                sheetContext,
-              ).pop(_FavoriteAction.addToCollection),
-            ),
-            if (inFolder)
-              ListTile(
-                leading: const Icon(Icons.folder_off_outlined),
-                title: Text('从「${folder.name}」移除'),
-                onTap: () => Navigator.of(
-                  sheetContext,
-                ).pop(_FavoriteAction.removeFromCollection),
-              ),
-            ListTile(
-              leading: Icon(
-                Icons.favorite_border_rounded,
-                color: Theme.of(sheetContext).colorScheme.error,
-              ),
-              title: Text(
-                '取消收藏',
-                style: TextStyle(
-                  color: Theme.of(sheetContext).colorScheme.error,
-                ),
-              ),
-              onTap: () => Navigator.of(
-                sheetContext,
-              ).pop(_FavoriteAction.removeFavorite),
-            ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
-        ),
-      ),
-    );
-    if (action == null || !context.mounted) return;
-    switch (action) {
-      case _FavoriteAction.open:
-        await AppRoutes.openWork(context, work);
-      case _FavoriteAction.addToCollection:
-        await showAddToPlaylistSheet(context, work);
-      case _FavoriteAction.removeFromCollection:
-        if (folder == null) return;
-        await context.read<CollectionState>().removeFromPlaylist(
-          folder.id,
-          work.id,
-        );
-        if (!context.mounted) return;
-        showSnack(context, '已从「${folder.name}」移除');
-      case _FavoriteAction.removeFavorite:
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('取消收藏'),
-            content: Text('确定将「${work.title}」从收藏中移除吗？'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('移除'),
-              ),
-            ],
-          ),
-        );
-        if (confirmed != true || !context.mounted) return;
-        await context.read<CollectionState>().removeFavorite(work.id);
-        if (!context.mounted) return;
-        showSnack(context, '已取消收藏');
-    }
-  }
 }
 
-/// 收藏 Tab 顶部的范围切换：本地收藏 + 服务端「我的评价 / 进度」列表。
 class _LibraryScopeChips extends StatelessWidget {
   const _LibraryScopeChips({required this.selected, required this.onSelected});
 
-  /// 当前范围；null 表示本地收藏。
-  final ReviewListFilter? selected;
+  /// 当前范围（我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置）。
+  final ReviewListFilter selected;
 
-  final ValueChanged<ReviewListFilter?> onSelected;
+  final ValueChanged<ReviewListFilter> onSelected;
 
   /// 范围对应的测试 key 后缀（「我的评价」的 filter 为 null，用 reviews）。
   static String _scopeKey(ReviewListFilter filter) =>
@@ -471,15 +218,9 @@ class _LibraryScopeChips extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
       child: Row(
         children: [
-          _scopeChip(
-            context,
-            key: 'library-scope-local',
-            label: '收藏',
-            selected: selected == null,
-            onTap: () => onSelected(null),
-          ),
           for (final filter in ReviewListFilter.values) ...[
-            const SizedBox(width: 8),
+            if (filter != ReviewListFilter.values.first)
+              const SizedBox(width: 8),
             _scopeChip(
               context,
               key: 'library-scope-${_scopeKey(filter)}',
@@ -521,102 +262,155 @@ class _LibraryScopeChips extends StatelessWidget {
   }
 }
 
-/// 收藏 Tab 顶部：当前收藏夹标题 + 倒三角菜单（切换 / 新建 / 重命名 / 删除）。
-class _FavoritesHeader extends StatelessWidget {
-  const _FavoritesHeader({
-    required this.title,
-    required this.count,
-    required this.playlists,
-    required this.selected,
-    required this.onAction,
-  });
+// ---------------------------------------------------------------------------
+// 播放列表 Tab（专门播放列表管理）
+// ---------------------------------------------------------------------------
 
-  final String title;
-  final int count;
-  final List<LocalPlaylist> playlists;
-  final LocalPlaylist? selected;
-  final ValueChanged<String> onAction;
+class _PlaylistsTab extends StatefulWidget {
+  const _PlaylistsTab();
+
+  @override
+  State<_PlaylistsTab> createState() => _PlaylistsTabState();
+}
+
+/// 资料库「播放列表」Tab：账号播放列表（服务端同步）+ 本地歌单。
+class _PlaylistsTabState extends State<_PlaylistsTab> {
+  bool _loadScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleLoad();
+  }
+
+  void _scheduleLoad() {
+    if (_loadScheduled) return;
+    _loadScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadScheduled = false;
+      if (!mounted) return;
+      final state = context.read<ServerPlaylistsState>();
+      if (!state.canUse) return;
+      if (state.initialized || state.isLoading) return;
+      unawaited(state.load());
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 16, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final loggedIn = context.watch<AuthState>().isLoggedIn;
+    final server = context.watch<ServerPlaylistsState>();
+    final local = context.watch<PlaylistState>();
+    final accountPlaylists = server.playlists
+        .where((item) => !item.isSystem)
+        .toList(growable: false);
+    if (loggedIn &&
+        !server.initialized &&
+        !server.isLoading &&
+        server.error == null) {
+      _scheduleLoad();
+    }
+    return RefreshIndicator(
+      onRefresh: () async {
+        if (!loggedIn) return;
+        await context.read<ServerPlaylistsState>().refresh();
+      },
+      child: ListView(
+        key: const ValueKey<String>('library-playlists-list'),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
         children: [
-          Flexible(
-            child: PopupMenuButton<String>(
-              tooltip: '收藏夹',
-              onSelected: onAction,
-              itemBuilder: (context) => [
-                CheckedPopupMenuItem<String>(
-                  value: _kAllCollections,
-                  checked: selected == null,
-                  child: const Text('全部收藏'),
-                ),
-                for (final playlist in playlists)
-                  CheckedPopupMenuItem<String>(
-                    value: playlist.id,
-                    checked: selected?.id == playlist.id,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
-                      child: Text(playlist.name, softWrap: true),
+          _sectionHeader(
+            context,
+            title: '账号播放列表',
+            trailing: loggedIn
+                ? IconButton(
+                    key: const ValueKey<String>(
+                      'library-server-playlist-create',
                     ),
-                  ),
-                const PopupMenuDivider(),
-                const PopupMenuItem<String>(
-                  value: _kNewCollection,
-                  child: _MenuRow(
-                    icon: Icons.create_new_folder_outlined,
-                    label: '新建收藏夹',
-                  ),
-                ),
-                PopupMenuItem<String>(
-                  value: _kRenameCollection,
-                  enabled: selected != null,
-                  child: const _MenuRow(
-                    icon: Icons.edit_rounded,
-                    label: '重命名收藏夹',
-                  ),
-                ),
-                PopupMenuItem<String>(
-                  value: _kDeleteCollection,
-                  enabled: selected != null,
-                  child: _MenuRow(
-                    icon: Icons.delete_outline_rounded,
-                    label: '删除收藏夹',
-                    color: scheme.error,
-                  ),
-                ),
-              ],
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        title,
-                        softWrap: true,
-                        style: theme.textTheme.titleMedium,
-                      ),
-                    ),
-                    Icon(
-                      Icons.arrow_drop_down_rounded,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ],
-                ),
+                    tooltip: '新建播放列表',
+                    onPressed: () => _createServerPlaylist(context),
+                    icon: const Icon(Icons.add_rounded),
+                  )
+                : null,
+          ),
+          if (!loggedIn)
+            _hintCard(
+              context,
+              key: 'server-playlist-login',
+              icon: Icons.cloud_outlined,
+              text: '登录后可查看并同步账号播放列表',
+            )
+          else if (server.isLoading && accountPlaylists.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: CircularProgressIndicator(strokeWidth: 2.2),
               ),
+            )
+          else if (server.error != null && accountPlaylists.isEmpty)
+            _hintCard(
+              context,
+              key: 'server-playlist-error',
+              icon: Icons.cloud_off_rounded,
+              text: server.error!,
+              action: TextButton(
+                onPressed: () => unawaited(server.load(force: true)),
+                child: const Text('重试'),
+              ),
+            )
+          else if (accountPlaylists.isEmpty)
+            _hintCard(
+              context,
+              key: 'server-playlist-empty',
+              icon: Icons.queue_music_rounded,
+              text: '还没有账号播放列表，点右上角新建，或在详情页长按收藏加入',
+            )
+          else
+            for (final playlist in accountPlaylists)
+              _ServerPlaylistCard(
+                key: ValueKey<String>('server-playlist-${playlist.id}'),
+                playlist: playlist,
+                onTap: () => _openServerPlaylist(context, playlist),
+                onAction: (action) =>
+                    _handleServerAction(context, playlist, action),
+              ),
+          const SizedBox(height: 20),
+          _sectionHeader(
+            context,
+            title: '本地歌单',
+            trailing: IconButton(
+              key: const ValueKey<String>('library-local-playlist-create'),
+              tooltip: '新建本地歌单',
+              onPressed: () => _createLocalPlaylist(context),
+              icon: const Icon(Icons.add_rounded),
             ),
           ),
-          const SizedBox(width: 8),
+          if (local.playlists.isEmpty)
+            _hintCard(
+              context,
+              key: 'local-playlist-empty',
+              icon: Icons.playlist_add_rounded,
+              text: '还没有本地歌单，可在作品多选中把文件加入歌单',
+            )
+          else
+            for (var i = 0; i < local.playlists.length; i++)
+              _LocalPlaylistCard(
+                playlist: local.playlists[i],
+                index: i,
+                onTap: () => _openLocalPlaylist(context, local.playlists[i]),
+                onAction: (action) => _handleLocalAction(
+                  context,
+                  local.playlists[i],
+                  action,
+                ),
+              ),
           Padding(
-            padding: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
             child: Text(
-              '$count 个作品',
+              '账号播放列表与 asmr.one 同步；本地歌单只保存在本机',
               style: theme.textTheme.labelSmall?.copyWith(
                 color: scheme.onSurfaceVariant,
               ),
@@ -626,151 +420,173 @@ class _FavoritesHeader extends StatelessWidget {
       ),
     );
   }
-}
 
-class _MenuRow extends StatelessWidget {
-  const _MenuRow({required this.icon, required this.label, this.color});
-
-  final IconData icon;
-  final String label;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final effective = color ?? Theme.of(context).colorScheme.onSurface;
-    return Row(
-      children: [
-        Icon(icon, size: 20, color: effective),
-        const SizedBox(width: 12),
-        Flexible(
-          child: Text(
-            label,
-            softWrap: true,
-            style: TextStyle(color: effective),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 播放列表 Tab（专门播放列表管理）
-// ---------------------------------------------------------------------------
-
-class _DedicatedPlaylistsTab extends StatelessWidget {
-  const _DedicatedPlaylistsTab();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<PlaylistState>();
-    final playlists = state.playlists;
-    final totalEntries = playlists.fold<int>(
-      0,
-      (sum, playlist) => sum + playlist.length,
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '播放列表',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '${playlists.length} 个列表 · $totalEntries 条',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
+  Widget _sectionHeader(
+    BuildContext context, {
+    required String title,
+    Widget? trailing,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 2, right: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
-              FilledButton.tonalIcon(
-                key: const ValueKey<String>('playlist-create'),
-                onPressed: () => _createPlaylist(context),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('新建播放列表'),
-              ),
-            ],
+            ),
           ),
-        ),
-        Expanded(
-          child: playlists.isEmpty
-              ? Padding(
-                  // 空态整体上移，避免被底部浮动胶囊遮挡。
-                  padding: const EdgeInsets.only(
-                    bottom: _kFloatingTabsBottomInset,
-                  ),
-                  child: EmptyState(
-                    title: '还没有播放列表',
-                    subtitle: '把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序',
-                    icon: Icons.queue_music_rounded,
-                    actionLabel: '新建播放列表',
-                    onAction: () => _createPlaylist(context),
-                  ),
-                )
-              : ReorderableListView.builder(
-                  // 底部防遮挡：最后一张列表卡不被浮动胶囊压住。
-                  padding: const EdgeInsets.fromLTRB(
-                    12,
-                    0,
-                    12,
-                    _kFloatingTabsBottomPadding,
-                  ),
-                  buildDefaultDragHandles: false,
-                  itemCount: playlists.length,
-                  onReorder: (oldIndex, newIndex) => context
-                      .read<PlaylistState>()
-                      .reorderPlaylists(oldIndex, newIndex),
-                  itemBuilder: (context, index) {
-                    final playlist = playlists[index];
-                    return Padding(
-                      key: ValueKey<String>('playlist-card-${playlist.id}'),
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: _PlaylistCard(
-                        playlist: playlist,
-                        index: index,
-                        onTap: () => _openPlaylist(context, playlist),
-                        onAction: (action) => _handlePlaylistAction(
-                          context,
-                          playlist,
-                          index,
-                          action,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
+          if (trailing != null) trailing,
+        ],
+      ),
     );
   }
 
-  Future<void> _createPlaylist(BuildContext context) async {
+  Widget _hintCard(
+    BuildContext context, {
+    required String key,
+    required IconData icon,
+    required String text,
+    Widget? action,
+  }) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      key: ValueKey<String>(key),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+      decoration: BoxDecoration(
+        color: AppSurfaces.card(scheme),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                height: 1.4,
+              ),
+            ),
+          ),
+          if (action != null) action,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _createServerPlaylist(BuildContext context) async {
     final name = await showPlaylistNameDialog(
       context,
       title: '新建播放列表',
-      confirmLabel: '创建',
-      hint: '给播放列表起个名字',
+      hint: '给账号播放列表起个名字',
+    );
+    if (name == null || !context.mounted) return;
+    final error = await context.read<ServerPlaylistsState>().createPlaylist(
+      name,
+    );
+    if (!context.mounted) return;
+    if (error != null) {
+      showSnack(context, error, error: true);
+    } else {
+      showSnack(context, '已创建播放列表「$name」');
+    }
+  }
+
+  Future<void> _createLocalPlaylist(BuildContext context) async {
+    final name = await showPlaylistNameDialog(
+      context,
+      title: '新建本地歌单',
+      hint: '给本地歌单起个名字',
     );
     if (name == null || !context.mounted) return;
     final playlist = await context.read<PlaylistState>().createPlaylist(
       name: name,
     );
     if (!context.mounted) return;
-    showSnack(context, '已创建「${playlist.name}」');
+    await _openLocalPlaylist(context, playlist);
   }
 
-  Future<void> _openPlaylist(
+  Future<void> _handleServerAction(
+    BuildContext context,
+    ServerPlaylist playlist,
+    _PlaylistMenuAction action,
+  ) async {
+    switch (action) {
+      case _PlaylistMenuAction.rename:
+        final name = await showPlaylistNameDialog(
+          context,
+          title: '重命名播放列表',
+          hint: '输入新的播放列表名称',
+          initialName: playlist.name,
+        );
+        if (name == null || !context.mounted) return;
+        final error = await context
+            .read<ServerPlaylistsState>()
+            .renamePlaylist(playlist.id, name);
+        if (!context.mounted) return;
+        if (error != null) showSnack(context, error, error: true);
+      case _PlaylistMenuAction.delete:
+        final confirmed = await _confirmDelete(
+          context,
+          title: '删除播放列表',
+          message: '确定删除「${playlist.name}」吗？此操作会同步到账号。',
+        );
+        if (!confirmed || !context.mounted) return;
+        final error = await context
+            .read<ServerPlaylistsState>()
+            .deletePlaylist(playlist.id);
+        if (!context.mounted) return;
+        if (error != null) showSnack(context, error, error: true);
+      case _PlaylistMenuAction.moveUp:
+      case _PlaylistMenuAction.moveDown:
+        return;
+    }
+  }
+
+  Future<bool> _confirmDelete(
+    BuildContext context, {
+    required String title,
+    required String message,
+  }) async {
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
+  Future<void> _openServerPlaylist(
+    BuildContext context,
+    ServerPlaylist playlist,
+  ) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ServerPlaylistDetailPage(playlist: playlist),
+      ),
+    );
+  }
+
+  Future<void> _openLocalPlaylist(
     BuildContext context,
     DedicatedPlaylist playlist,
   ) async {
@@ -781,60 +597,125 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
     );
   }
 
-  Future<void> _handlePlaylistAction(
+  Future<void> _handleLocalAction(
     BuildContext context,
     DedicatedPlaylist playlist,
-    int index,
     _PlaylistMenuAction action,
   ) async {
-    final state = context.read<PlaylistState>();
     switch (action) {
       case _PlaylistMenuAction.rename:
         final name = await showPlaylistNameDialog(
           context,
-          title: '重命名播放列表',
-          confirmLabel: '保存',
-          hint: '给播放列表起个名字',
+          title: '重命名本地歌单',
+          hint: '输入新的歌单名称',
           initialName: playlist.name,
         );
         if (name == null || !context.mounted) return;
-        await state.renamePlaylist(playlist.id, name);
+        await context.read<PlaylistState>().renamePlaylist(playlist.id, name);
       case _PlaylistMenuAction.delete:
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('删除播放列表'),
-            content: Text('确定删除「${playlist.name}」吗？列表内的文件不会被删除。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: Theme.of(dialogContext).colorScheme.error,
-                  foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-                ),
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('删除'),
-              ),
-            ],
-          ),
+        final confirmed = await _confirmDelete(
+          context,
+          title: '删除歌单',
+          message: '确定删除「${playlist.name}」吗？',
         );
-        if (confirmed != true || !context.mounted) return;
-        await state.deletePlaylist(playlist.id);
-        if (!context.mounted) return;
-        showSnack(context, '已删除「${playlist.name}」');
+        if (!confirmed || !context.mounted) return;
+        await context.read<PlaylistState>().deletePlaylist(playlist.id);
       case _PlaylistMenuAction.moveUp:
-        await state.reorderPlaylists(index, index - 1);
       case _PlaylistMenuAction.moveDown:
-        await state.reorderPlaylists(index, index + 2);
+        return;
     }
   }
 }
 
-class _PlaylistCard extends StatelessWidget {
-  const _PlaylistCard({
+class _ServerPlaylistCard extends StatelessWidget {
+  const _ServerPlaylistCard({
+    super.key,
+    required this.playlist,
+    required this.onTap,
+    required this.onAction,
+  });
+
+  final ServerPlaylist playlist;
+  final VoidCallback onTap;
+  final ValueChanged<_PlaylistMenuAction> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Material(
+      color: AppSurfaces.card(scheme),
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+          child: Row(
+            children: [
+              Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.sm),
+                ),
+                child: Icon(
+                  playlist.isSystem
+                      ? Icons.bookmark_rounded
+                      : Icons.queue_music_rounded,
+                  size: 28,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      playlist.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${playlist.worksCount} 个作品 · ${playlist.privacyLabel}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<_PlaylistMenuAction>(
+                key: ValueKey<String>('server-playlist-more-${playlist.id}'),
+                tooltip: '播放列表操作',
+                onSelected: onAction,
+                itemBuilder: (context) => [
+                  const PopupMenuItem<_PlaylistMenuAction>(
+                    value: _PlaylistMenuAction.rename,
+                    child: Text('重命名'),
+                  ),
+                  PopupMenuItem<_PlaylistMenuAction>(
+                    value: _PlaylistMenuAction.delete,
+                    child: Text('删除', style: TextStyle(color: scheme.error)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalPlaylistCard extends StatelessWidget {
+  const _LocalPlaylistCard({
     required this.playlist,
     required this.index,
     required this.onTap,
@@ -851,6 +732,7 @@ class _PlaylistCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Material(
+      key: ValueKey<String>('playlist-card-${playlist.id}'),
       color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(AppRadius.md),
       clipBehavior: Clip.antiAlias,
@@ -859,7 +741,6 @@ class _PlaylistCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               DedicatedPlaylistCover(
                 playlist: playlist,
@@ -873,88 +754,32 @@ class _PlaylistCard extends StatelessWidget {
                   children: [
                     Text(
                       playlist.name,
-                      softWrap: true,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyLarge?.copyWith(
                         fontWeight: FontWeight.w600,
-                        height: 1.3,
                       ),
                     ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (!playlist.isWorkScoped)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 9,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
-                            ),
-                            child: Text(
-                              '跨作品',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          '${playlist.length} 条 · ${FormatUtils.duration(playlist.totalDuration)}',
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (playlist.isWorkScoped &&
-                        playlist.workTitle.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        playlist.workTitle,
-                        softWrap: true,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant.withValues(
-                            alpha: 0.85,
-                          ),
-                          height: 1.3,
-                        ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${playlist.length} 条 · ${FormatUtils.duration(playlist.totalDuration)}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),
-              ReorderableDragStartListener(
-                index: index,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 8,
-                  ),
-                  child: Icon(
-                    Icons.drag_handle_rounded,
-                    size: 20,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
               PopupMenuButton<_PlaylistMenuAction>(
-                key: ValueKey<String>('playlist-more-${playlist.id}'),
-                tooltip: '列表操作',
+                key: ValueKey<String>('local-playlist-more-${playlist.id}'),
+                tooltip: '歌单操作',
                 onSelected: onAction,
                 itemBuilder: (context) => [
                   const PopupMenuItem<_PlaylistMenuAction>(
-                    key: ValueKey<String>('playlist-rename'),
                     value: _PlaylistMenuAction.rename,
                     child: Text('重命名'),
                   ),
                   PopupMenuItem<_PlaylistMenuAction>(
-                    key: const ValueKey<String>('playlist-delete'),
                     value: _PlaylistMenuAction.delete,
                     child: Text('删除', style: TextStyle(color: scheme.error)),
                   ),
@@ -965,9 +790,6 @@ class _PlaylistCard extends StatelessWidget {
                   ),
                   PopupMenuItem<_PlaylistMenuAction>(
                     value: _PlaylistMenuAction.moveDown,
-                    enabled:
-                        index <
-                        context.read<PlaylistState>().playlists.length - 1,
                     child: const Text('下移'),
                   ),
                 ],
@@ -983,136 +805,6 @@ class _PlaylistCard extends StatelessWidget {
 // ---------------------------------------------------------------------------
 // 公共组件
 // ---------------------------------------------------------------------------
-
-class _SheetHeader extends StatelessWidget {
-  const _SheetHeader({
-    required this.work,
-    this.cloudRating,
-    this.cloudProgress,
-  });
-
-  final Work work;
-
-  /// 云端收藏评分（`/api/review` 返回），可选展示。
-  final int? cloudRating;
-
-  /// 云端收藏进度枚举（marked/listening/listened/replay/postponed）。
-  final String? cloudProgress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cloudLabel = _cloudProgressLabel(cloudProgress);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(work.title, softWrap: true, style: theme.textTheme.titleSmall),
-          const SizedBox(height: 3),
-          Text(
-            work.displayCircle.isEmpty ? work.workNo : work.displayCircle,
-            softWrap: true,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          if (cloudRating != null || cloudLabel != null) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Icon(
-                  Icons.cloud_done_rounded,
-                  size: 13,
-                  color: theme.colorScheme.primary,
-                ),
-                if (cloudRating != null)
-                  _CloudBadge(
-                    text: '$cloudRating',
-                    icon: Icons.star_rounded,
-                    background: Colors.amber.withValues(alpha: 0.18),
-                    foreground: Colors.amber.shade800,
-                  ),
-                if (cloudLabel != null)
-                  _CloudBadge(
-                    text: cloudLabel,
-                    background: theme.colorScheme.primaryContainer,
-                    foreground: theme.colorScheme.onPrimaryContainer,
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// 云端收藏进度枚举 → 中文小标签。
-String? _cloudProgressLabel(String? progress) {
-  switch ((progress ?? '').trim().toLowerCase()) {
-    case 'marked':
-      return '想听';
-    case 'listening':
-      return '在听';
-    case 'listened':
-      return '听过';
-    case 'replay':
-      return '重听';
-    case 'postponed':
-      return '搁置';
-    default:
-      return null;
-  }
-}
-
-class _CloudBadge extends StatelessWidget {
-  const _CloudBadge({
-    required this.text,
-    required this.background,
-    required this.foreground,
-    this.icon,
-  });
-
-  final String text;
-  final Color background;
-  final Color foreground;
-
-  /// 可选 Google Material Icons（如评分星标）。
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: foreground),
-            const SizedBox(width: 2),
-          ],
-          Text(
-            text,
-            style: TextStyle(
-              fontSize: 10.5,
-              height: 1.2,
-              color: foreground,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ---------------------------------------------------------------------------
 // 云端收藏同步 / 下载管理入口

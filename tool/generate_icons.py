@@ -7,23 +7,24 @@
 
 依赖: Pillow（DSH 内置 Python 已包含；其它环境 ``pip install Pillow``）。
 
-设计（第十五轮界面规范）::
+设计（第十五轮界面规范 / 第二十四轮改浅粉底）::
 
     - 图形：Google Material Symbols Outlined「earbuds」
       （https://fonts.google.com/icons?icon.query=ear 中选择 earbuds，
       FILL 0 / wght 400 / GRAD 0 / opsz 24；原始 SVG 见
       ``tool/icon_source/earbuds_material_symbols_outlined.svg``，Apache-2.0）。
-    - 整体**顺时针旋转 45°**，白色图形居中于 Material 3 primary 纯色背景
-      （#8A4A64，即默认淡粉主题种子色 ColorScheme.fromSeed(#F8BBD0)
-      的浅色 primary），无渐变/阴影，符合 Material You 扁平图标规范。
-    - Android 使用自适应图标：background = 纯色资源；foreground = 矢量图形
-      （108dp 画布、48dp 视觉尺寸，位于 66dp 安全区内）；另提供 monochrome
-      层供 Android 13+「主题图标」着色。
+    - 整体**顺时针旋转 45°**，白色图形（#FFFFFF）居中于**浅粉色扁平纯色背景
+      （Material Pink 100 #F8BBD0，与默认淡粉主题种子色一致）**，无渐变/阴影，
+      符合 Material You 扁平图标规范。
+    - Android 使用自适应图标：background = 纯色资源（颜色值由本脚本写入
+      ``values/colors.xml``）；foreground = 矢量图形（108dp 画布、48dp 视觉尺寸，
+      位于 66dp 安全区内）；另提供 monochrome 层供 Android 13+「主题图标」着色。
     - 旧版 Android / iOS / Windows 由同一主图（1024）高质量缩放，保证一致。
 
 产物::
 
     assets/icon/app_icon.png                                     1024x1024 主图标
+    android/app/src/main/res/values/colors.xml                   启动图标背景 / 启动画面颜色资源
     android/app/src/main/res/drawable/ic_launcher_foreground.xml 自适应前景矢量
     android/app/src/main/res/drawable/ic_launcher_monochrome.xml 主题图标矢量
     android/app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher.png
@@ -50,8 +51,13 @@ except Exception:  # pragma: no cover
 ROOT = Path(__file__).resolve().parents[1]
 SVG_SOURCE = ROOT / 'tool/icon_source/earbuds_material_symbols_outlined.svg'
 
-# 扁平纯色背景：Material 3 ColorScheme.fromSeed(#F8BBD0) 的 primary（浅色）。
-BACKGROUND = (138, 74, 100)  # #8A4A64
+# 扁平纯色背景：Material Pink 100 浅粉（#F8BBD0），与默认淡粉主题种子色一致；
+# 白色图形置于其上，无渐变/阴影。
+BACKGROUND = (248, 187, 208)  # #F8BBD0
+# 启动画面底色：与默认淡粉主题种子色一致（Material Pink 100）。
+BRAND_SPLASH = (248, 187, 208)  # #F8BBD0
+# 暗色启动画面：与深色主题 surface 一致，避免亮色闪烁。
+BRAND_SPLASH_DARK = (25, 17, 20)  # #191114
 WHITE = (255, 255, 255, 255)
 SUPERSAMPLE = 4
 BASE_SIZE = 1024
@@ -393,6 +399,42 @@ _MONOCHROME_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
 
 
 # ---------------------------------------------------------------------------
+# 颜色资源（values/colors.xml，与图标背景同源，避免手改不同步）
+# ---------------------------------------------------------------------------
+
+_COLORS_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 默认主题色：淡粉（Material 3 ColorScheme.fromSeed(#F8BBD0)），用于 Android 12+ 启动画面背景 -->
+    <color name="brand_splash">{brand_splash}</color>
+    <!-- 暗色启动画面：与深色主题 surface 一致，避免亮色闪烁 -->
+    <color name="brand_splash_dark">{brand_splash_dark}</color>
+    <!-- 自适应图标背景：Material Pink 100 浅粉纯色（#F8BBD0，无渐变/阴影），白色图形置于其上。 -->
+    <color name="ic_launcher_background">{icon_background}</color>
+</resources>
+"""
+
+
+def _argb(color: tuple[int, int, int]) -> str:
+    """RGB → Android 颜色资源格式（不透明 #AARRGGBB）。"""
+    red, green, blue = color
+    return f'#FF{red:02X}{green:02X}{blue:02X}'
+
+
+def write_colors_xml(path: Path) -> None:
+    """写 Android 颜色资源：背景色与 [BACKGROUND] 常量保持同源。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        _COLORS_TEMPLATE.format(
+            brand_splash=_argb(BRAND_SPLASH),
+            brand_splash_dark=_argb(BRAND_SPLASH_DARK),
+            icon_background=_argb(BACKGROUND),
+        ),
+        encoding='utf-8',
+    )
+    print(f'  ✓ {path.relative_to(ROOT)}  ({path.stat().st_size:,} bytes)')
+
+
+# ---------------------------------------------------------------------------
 # 栅格输出（Pillow）
 # ---------------------------------------------------------------------------
 
@@ -450,7 +492,7 @@ def _glyph_alpha(size: int, fraction: float) -> Image.Image:
 
 
 def render_icon(size: int = BASE_SIZE, *, rounded: bool = True) -> Image.Image:
-    """渲染一张方形图标：Material 3 primary 纯色底 + 白色旋转图形。"""
+    """渲染一张方形图标：Material Pink 100 浅粉纯色底 + 白色旋转图形。"""
     background = Image.new('RGBA', (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(background)
     if rounded:
@@ -487,10 +529,13 @@ def _write_vector(path: Path, template: str, path_data: str) -> None:
 
 
 def main() -> None:
-    print('生成 Kikoe 应用图标（Material Symbols earbuds / 顺时针 45° / Material You）…')
+    print('生成 Kikoe 应用图标（Material Symbols earbuds / 顺时针 45° / 浅粉底 Material You）…')
 
     rounded_master = render_icon(rounded=True)
     square_master = render_icon(rounded=False)
+
+    # 0) Android 颜色资源：自适应图标背景色 / 启动画面底色（与常量同源）。
+    write_colors_xml(ROOT / 'android/app/src/main/res/values/colors.xml')
 
     # 1) 主图标（1024，Material You 圆角方形）
     _save(rounded_master, ROOT / 'assets/icon/app_icon.png')

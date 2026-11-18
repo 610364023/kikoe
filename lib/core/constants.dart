@@ -118,56 +118,138 @@ enum SortDirection {
   final String label;
 }
 
-/// 带方向的排序预设（对应 asmr.one 作品页排序下拉）。
+/// 排序字段：排序面板中每种字段只占一行，升序/降序由右侧控件单独切换。
 ///
-/// asmr.one 把「字段 + 方向」合并在一个下拉里（例如「发售日期倒序」），
-/// 因此客户端也用预设列表表达，避免用户先选字段再猜方向。
-class WorkSortOption {
-  const WorkSortOption(this.label, this.order, this.sort);
+/// 字段顺序与 asmr.one 作品页排序下拉一致；随机类字段不参与方向切换。
+enum WorkSortField {
+  release(WorkOrder.release, '发售日期', SortDirection.desc),
+  createDate(WorkOrder.createDate, '最新收录', SortDirection.desc),
+  userRating(WorkOrder.userRating, '我的评价', SortDirection.desc),
+  dlCount(WorkOrder.dlCount, '销量', SortDirection.desc),
+  price(WorkOrder.price, '价格', SortDirection.asc),
+  rate(WorkOrder.rate, '评价', SortDirection.desc),
+  reviewCount(WorkOrder.reviewCount, '评论数', SortDirection.desc),
+  id(WorkOrder.id, 'RJ号', SortDirection.desc),
+  nsfw(WorkOrder.nsfw, '年龄分级', SortDirection.asc),
+  random(WorkOrder.random, '随机排序', SortDirection.desc),
+  betterRandom(WorkOrder.betterRandom, '更好随机', SortDirection.desc);
 
-  final String label;
+  const WorkSortField(this.order, this.label, this.defaultSort);
+
   final WorkOrder order;
-  final SortDirection sort;
+  final String label;
 
-  /// 唯一键：`order:direction`。
-  String get key => '${order.value}:${sort.value}';
+  /// 首次选中该字段时使用的方向（用户之后可随时切换）。
+  final SortDirection defaultSort;
+
+  /// 是否需要/支持升序、降序切换；随机排序下 UI 隐藏方向控件。
+  bool get supportsDirection => order.supportsDirection;
 }
 
-/// asmr.one 作品页 / 搜索页的完整排序选项（顺序与官方前端一致）。
+/// 排序预设：字段 + 方向。
 ///
-/// 末尾额外保留 ASMR One 分叉的「更好随机」，便于自建服务器使用。
-const List<WorkSortOption> workSortOptions = [
-  WorkSortOption('发售日期倒序', WorkOrder.release, SortDirection.desc),
-  WorkSortOption('最新收录', WorkOrder.createDate, SortDirection.desc),
-  WorkSortOption('我的评价倒序', WorkOrder.userRating, SortDirection.desc),
-  WorkSortOption('发售日期顺序', WorkOrder.release, SortDirection.asc),
-  WorkSortOption('销量倒序', WorkOrder.dlCount, SortDirection.desc),
-  WorkSortOption('价格顺序', WorkOrder.price, SortDirection.asc),
-  WorkSortOption('价格倒序', WorkOrder.price, SortDirection.desc),
-  WorkSortOption('评价倒序', WorkOrder.rate, SortDirection.desc),
-  WorkSortOption('评论数量倒序', WorkOrder.reviewCount, SortDirection.desc),
-  WorkSortOption('RJ号倒序', WorkOrder.id, SortDirection.desc),
-  WorkSortOption('RJ号顺序', WorkOrder.id, SortDirection.asc),
-  WorkSortOption('全年龄顺序', WorkOrder.nsfw, SortDirection.asc),
-  WorkSortOption('随机排序', WorkOrder.random, SortDirection.desc),
-  WorkSortOption('更好随机', WorkOrder.betterRandom, SortDirection.desc),
-];
+/// 面板按字段逐行展示，右侧切换方向；[label] 附加方向文案，例如
+/// 「最新收录 · 降序」，便于在筛选 / 高级搜索里展示当前选择。
+class WorkSortOption {
+  const WorkSortOption(this.field, this.sort);
 
-/// 找到与 [order]/[sort] 对应的排序预设；没有匹配时返回第一项。
-WorkSortOption workSortOptionFor(WorkOrder order, SortDirection sort) {
-  for (final option in workSortOptions) {
-    if (option.order == order && option.sort == sort) return option;
+  final WorkSortField field;
+  final SortDirection sort;
+
+  WorkOrder get order => field.order;
+
+  /// 展示文案：方向字段附加「 · 升序/降序」，随机字段只展示字段名。
+  String get label =>
+      field.supportsDirection ? '${field.label} · ${sort.label}' : field.label;
+
+  /// 唯一键：`order:direction`（随机字段方向固定为默认方向）。
+  String get key => '${order.value}:${sort.value}';
+
+  @override
+  bool operator ==(Object other) =>
+      other is WorkSortOption && other.order == order && other.sort == sort;
+
+  @override
+  int get hashCode => Object.hash(order, sort);
+}
+
+/// 全部「字段 + 方向」组合（随机字段只有默认方向一项）。
+///
+/// 仅用于需要枚举所有预设的场景；排序面板本身按 [WorkSortField] 逐行展示。
+final List<WorkSortOption> workSortOptions = List.unmodifiable([
+  for (final field in WorkSortField.values)
+    if (field.supportsDirection) ...[
+      WorkSortOption(field, SortDirection.desc),
+      WorkSortOption(field, SortDirection.asc),
+    ] else
+      WorkSortOption(field, field.defaultSort),
+]);
+
+/// 按 [order] 查找排序字段；未知字段回退到「最新收录」。
+WorkSortField workSortFieldFor(WorkOrder order) {
+  for (final field in WorkSortField.values) {
+    if (field.order == order) return field;
   }
-  return workSortOptions.first;
+  return WorkSortField.createDate;
+}
+
+/// 由 [order]/[sort] 组装当前排序预设；随机字段忽略方向。
+WorkSortOption workSortOptionFor(WorkOrder order, SortDirection sort) {
+  final field = workSortFieldFor(order);
+  return WorkSortOption(
+    field,
+    field.supportsDirection ? sort : field.defaultSort,
+  );
 }
 
 /// 按 [key] 查找排序预设（用于持久化恢复）；找不到时返回 null。
 WorkSortOption? workSortOptionFromKey(String? key) {
   if (key == null || key.isEmpty) return null;
-  for (final option in workSortOptions) {
-    if (option.key == key) return option;
+  final index = key.lastIndexOf(':');
+  if (index <= 0 || index >= key.length - 1) return null;
+  final orderValue = key.substring(0, index);
+  final sortValue = key.substring(index + 1);
+  WorkSortField? field;
+  for (final candidate in WorkSortField.values) {
+    if (candidate.order.value == orderValue) {
+      field = candidate;
+      break;
+    }
   }
-  return null;
+  SortDirection? sort;
+  for (final candidate in SortDirection.values) {
+    if (candidate.value == sortValue) {
+      sort = candidate;
+      break;
+    }
+  }
+  if (field == null || sort == null) return null;
+  return WorkSortOption(
+    field,
+    field.supportsDirection ? sort : field.defaultSort,
+  );
+}
+
+/// 首页信息流数据源：默认普通作品流，可切换为热门 / 推荐。
+enum HomeFeedSource {
+  latest('latest', '最新作品'),
+  popular('popular', '热门作品'),
+  recommend('recommend', '推荐作品');
+
+  const HomeFeedSource(this.value, this.label);
+
+  final String value;
+  final String label;
+
+  static HomeFeedSource fromValue(String? raw) {
+    for (final source in values) {
+      if (source.value == raw || source.name == raw) return source;
+    }
+    return HomeFeedSource.latest;
+  }
+
+  /// 是否走普通 `/api/works`（可叠加排序字段 / 随机 seed）。
+  bool get usesWorksApi => this == HomeFeedSource.latest;
 }
 
 /// 收听进度标记（asmr.one `/api/review` 的 `progress` 枚举）。

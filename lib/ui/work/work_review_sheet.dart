@@ -4,7 +4,6 @@ import 'package:provider/provider.dart';
 import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../data/models/work.dart';
-import '../../state/search_state.dart';
 import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
 
@@ -35,7 +34,6 @@ class _WorkReviewSheetState extends State<_WorkReviewSheet> {
   static const int _maxReviewLength = 500;
 
   late final UserReviewsState _reviews = context.read<UserReviewsState>();
-  late final CollectionState _collection = context.read<CollectionState>();
   late final TextEditingController _text = TextEditingController(
     text: _reviews.snapshotForWork(widget.work).reviewText ?? '',
   );
@@ -102,11 +100,8 @@ class _WorkReviewSheetState extends State<_WorkReviewSheet> {
       showSnack(context, error, error: true);
       return;
     }
-    // asmr.one 的删除会同时移除收藏标记：本地收藏也要一起移除，
-    // 避免下一次云端同步把 progress=marked 又推回服务器。
-    if (_collection.isFavorite(widget.work.id)) {
-      await _collection.removeFavorite(widget.work.id);
-    }
+    // asmr.one 的删除会同时移除收藏标记；本地收藏由「我的评价」同步逻辑维护，
+    // 这里不再单独操作本地收藏缓存。
     if (!mounted) return;
     Navigator.of(context).pop(true);
     showSnack(context, '已删除评价');

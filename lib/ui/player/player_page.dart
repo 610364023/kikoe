@@ -12,9 +12,10 @@ import '../../data/models/playback_track.dart';
 import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
+import '../../state/auth_state.dart';
 import '../../state/playback/playback_controller.dart';
 import '../../state/playback_source_state.dart';
-import '../../state/search_state.dart';
+import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
 import 'lyric_source_sheet.dart';
@@ -1713,11 +1714,11 @@ class _SecondaryActionsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final track = controller.current;
-    final collection = context.watch<CollectionState>();
+    final reviews = context.watch<UserReviewsState>();
     final work = track == null
         ? null
         : workForTrack(track, controller.currentWork);
-    final isFavorite = work != null && collection.isFavorite(work.id);
+    final isFavorite = work != null && reviews.isMarked(work);
     final sleep = controller.sleepTimer;
     final loop = controller.abLoop;
 
@@ -1753,10 +1754,10 @@ class _SecondaryActionsRow extends StatelessWidget {
           _RoundAction(
             key: const Key('player-favorite'),
             icon: isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-            tooltip: isFavorite ? '取消收藏' : '收藏',
+            tooltip: isFavorite ? '取消收藏（在听）' : '收藏并标记为在听',
             active: isFavorite,
             activeColor: Colors.amber,
-            onTap: () => unawaited(_toggleFavorite(context, collection, work)),
+            onTap: () => unawaited(_toggleFavorite(context, work, isFavorite)),
           ),
           const Spacer(),
           _RoundAction(
@@ -1793,13 +1794,21 @@ class _SecondaryActionsRow extends StatelessWidget {
 
   static Future<void> _toggleFavorite(
     BuildContext context,
-    CollectionState collection,
     Work? work,
+    bool marked,
   ) async {
     if (work == null) return;
-    final added = await collection.toggleFavorite(work);
+    if (!context.read<AuthState>().isLoggedIn) {
+      showSnack(context, '请先登录后再收藏', error: true);
+      return;
+    }
+    final error = await context.read<UserReviewsState>().toggleListening(work);
     if (!context.mounted) return;
-    showSnack(context, added ? '已收藏' : '已取消收藏');
+    if (error != null) {
+      showSnack(context, error, error: true);
+      return;
+    }
+    showSnack(context, marked ? '已取消收藏（在听）' : '已收藏，进度标记为在听');
   }
 
   /// A-B 按钮单击状态循环：初始 → 标记 A → 标记 B 并循环 → 取消。

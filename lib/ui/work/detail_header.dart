@@ -14,11 +14,10 @@ import '../../state/app_settings.dart';
 import '../../state/auth_state.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
-import '../../state/search_state.dart';
 import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
 import '../common/work_cover.dart';
-import '../library/playlist_picker_sheet.dart';
+import 'work_playlist_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'detail_meta_pills.dart';
 import 'work_actions.dart';
@@ -544,121 +543,52 @@ class _FavoriteCircle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Selector<CollectionState, bool>(
-      selector: (_, state) => state.isFavorite(work.id),
-      builder: (context, favorite, _) {
-        return _CircleButton(
-          tooltip: favorite ? '取消收藏（长按收藏到歌单）' : '收藏（长按收藏到歌单）',
-          onPressed: () async {
-            final added = await context.read<CollectionState>().toggleFavorite(
-              work,
-            );
-            if (!context.mounted) return;
-            showSnack(context, added ? '已加入收藏' : '已取消收藏');
-          },
-          onLongPress: () => showFavoritePlaylistSheet(context, work),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            transitionBuilder: (child, animation) =>
-                ScaleTransition(scale: animation, child: child),
-            child: Icon(
-              favorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-              key: ValueKey<bool>(favorite),
-              size: 20,
-              color: favorite
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurface,
-            ),
-          ),
+    final reviews = context.watch<UserReviewsState>();
+    final snapshot = reviews.snapshotForWork(work);
+    final marked = !snapshot.isEmpty;
+    final progress = ReviewProgress.fromValue(snapshot.progress);
+    final loggedIn = context.watch<AuthState>().isLoggedIn;
+    final tooltip = marked
+        ? '已收藏（进度：${progress?.label ?? '在听'}；长按加入播放列表）'
+        : '收藏并标记为在听（长按加入播放列表）';
+    return _CircleButton(
+      tooltip: tooltip,
+      onPressed: () async {
+        if (!loggedIn) {
+          showSnack(context, '请先登录后再收藏', error: true);
+          return;
+        }
+        final error = await context.read<UserReviewsState>().toggleListening(
+          work,
         );
+        if (!context.mounted) return;
+        if (error != null) {
+          showSnack(context, error, error: true);
+          return;
+        }
+        showSnack(context, marked ? '已取消收藏（在听）' : '已收藏，进度标记为在听');
       },
+      onLongPress: () => showWorkPlaylistSheet(context, work),
+      child: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 240),
+        transitionBuilder: (child, animation) =>
+            ScaleTransition(scale: animation, child: child),
+        child: Icon(
+          marked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+          key: ValueKey<bool>(marked),
+          size: 20,
+          color: marked
+              ? theme.colorScheme.primary
+              : theme.colorScheme.onSurface,
+        ),
+      ),
     );
   }
 }
 
-/// 长按收藏：把作品加入指定歌单（收藏夹），可新建。
-Future<void> showFavoritePlaylistSheet(BuildContext context, Work work) async {
-  final pageContext = context;
-  final collection = pageContext.read<CollectionState>();
-  await showModalBottomSheet<void>(
-    context: pageContext,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (sheetContext) => SafeArea(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '收藏到歌单',
-                    style: Theme.of(sheetContext).textTheme.titleSmall,
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    work.title,
-                    softWrap: true,
-                    style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(
-                        sheetContext,
-                      ).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.add_rounded),
-              title: const Text('新建收藏夹'),
-              onTap: () async {
-                Navigator.of(sheetContext).pop();
-                final name = await showPlaylistNameDialog(
-                  pageContext,
-                  title: '新建收藏夹',
-                  hint: '给收藏夹起个名字',
-                );
-                if (name == null || !pageContext.mounted) return;
-                final playlist = await collection.createPlaylist(name);
-                await collection.addToPlaylist(playlist.id, work);
-                if (!pageContext.mounted) return;
-                showSnack(pageContext, '已添加到「${playlist.name}」');
-              },
-            ),
-            for (final playlist in collection.playlists)
-              ListTile(
-                leading: const Icon(Icons.playlist_play_rounded),
-                title: Text(playlist.name, softWrap: true),
-                subtitle: Text('${playlist.works.length} 个作品'),
-                onTap: () async {
-                  Navigator.of(sheetContext).pop();
-                  await collection.addToPlaylist(playlist.id, work);
-                  if (!pageContext.mounted) return;
-                  showSnack(pageContext, '已添加到「${playlist.name}」');
-                },
-              ),
-            if (collection.playlists.isEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  '还没有歌单，先新建一个吧',
-                  style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(sheetContext).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            SizedBox(height: MediaQuery.paddingOf(sheetContext).bottom + 8),
-          ],
-        ),
-      ),
-    ),
-  );
-}
+/// 长按收藏：把作品加入账号播放列表 / 本地歌单。
+Future<void> showFavoritePlaylistSheet(BuildContext context, Work work) =>
+    showWorkPlaylistSheet(context, work);
 
 // ---------------------------------------------------------------------------
 // 评级 / 销量

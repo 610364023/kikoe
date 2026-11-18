@@ -390,27 +390,6 @@ class _SettingsPageState extends State<SettingsPage> {
             children: [
               _buildAccountSection(context, auth),
               _buildAppearanceSection(context, settings),
-              _SettingsSection(
-                title: '个性化推荐',
-                subtitle: '首页热门 / 推荐作品区块（asmr.one 同款）',
-                icon: Icons.recommend_rounded,
-                children: [
-                  SwitchListTile(
-                    key: const ValueKey<String>('settings-show-popular-home'),
-                    title: const Text('显示热门作品'),
-                    subtitle: const Text('在首页显示本周全站热门作品'),
-                    value: settings.showPopularAtHome,
-                    onChanged: (value) => settings.showPopularAtHome = value,
-                  ),
-                  SwitchListTile(
-                    key: const ValueKey<String>('settings-show-recommend-home'),
-                    title: const Text('显示推荐作品'),
-                    subtitle: const Text('根据收听偏好显示个性化推荐作品'),
-                    value: settings.showRecommendAtHome,
-                    onChanged: (value) => settings.showRecommendAtHome = value,
-                  ),
-                ],
-              ),
               _buildPlaybackSection(context, settings),
               _buildLyricSection(context, settings),
               _SettingsSection(

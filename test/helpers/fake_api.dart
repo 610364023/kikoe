@@ -3,6 +3,7 @@ import 'package:kikoe/data/api/api_exception.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
 import 'package:kikoe/data/models/auth.dart';
 import 'package:kikoe/data/models/review.dart';
+import 'package:kikoe/data/models/server_playlist.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
 
@@ -470,5 +471,141 @@ class FakeKikoeruApi extends KikoeruApi {
     deleteReviewCalls.add(workId);
     await _maybeDelay();
     _maybeFail();
+  }
+
+  // -------------------------------------------------------------------------
+  // 账号播放列表（/api/playlist）
+  // -------------------------------------------------------------------------
+
+  List<ServerPlaylist> serverPlaylists = [];
+  Map<String, List<Work>> playlistWorks = {};
+  List<ServerPlaylist> workPlaylists = [];
+  final List<ServerPlaylist> createdPlaylists = [];
+  final List<({String id, String name})> editedPlaylists = [];
+  final List<String> deletedPlaylistIds = [];
+  final List<({String id, int workId, bool member})> playlistWorkCalls = [];
+  int fetchMyPlaylistsCalls = 0;
+
+  @override
+  Future<ServerPlaylistPage> fetchMyPlaylists({
+    int page = 1,
+    int pageSize = 20,
+    String filterBy = 'owned',
+  }) async {
+    fetchMyPlaylistsCalls++;
+    await _maybeDelay();
+    _maybeFail();
+    final start = (page - 1) * pageSize;
+    final slice = start >= serverPlaylists.length
+        ? <ServerPlaylist>[]
+        : serverPlaylists.sublist(
+            start,
+            (start + pageSize).clamp(0, serverPlaylists.length),
+          );
+    return ServerPlaylistPage(
+      playlists: slice,
+      pagination: Pagination(
+        currentPage: page,
+        pageSize: pageSize,
+        totalCount: serverPlaylists.length,
+      ),
+    );
+  }
+
+  @override
+  Future<WorkPage> fetchPlaylistWorks(
+    String id, {
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+  }) async {
+    await _maybeDelay();
+    _maybeFail();
+    final source = playlistWorks[id] ?? const <Work>[];
+    final start = (page - 1) * pageSize;
+    final slice = start >= source.length
+        ? <Work>[]
+        : source.sublist(start, (start + pageSize).clamp(0, source.length));
+    return WorkPage(
+      works: slice,
+      pagination: Pagination(
+        currentPage: page,
+        pageSize: pageSize,
+        totalCount: source.length,
+      ),
+    );
+  }
+
+  @override
+  Future<ServerPlaylist> createPlaylist({
+    required String name,
+    int privacy = 0,
+    String description = '',
+  }) async {
+    await _maybeDelay();
+    _maybeFail();
+    final playlist = ServerPlaylist(
+      id: 'playlist-${serverPlaylists.length + 1}',
+      name: name,
+      privacy: privacy,
+      description: description,
+    );
+    serverPlaylists = [...serverPlaylists, playlist];
+    createdPlaylists.add(playlist);
+    return playlist;
+  }
+
+  @override
+  Future<void> editPlaylistMetadata({
+    required String id,
+    required String name,
+    int privacy = 0,
+    String description = '',
+  }) async {
+    editedPlaylists.add((id: id, name: name));
+    serverPlaylists = [
+      for (final item in serverPlaylists)
+        if (item.id == id) item.copyWith(name: name) else item,
+    ];
+    await _maybeDelay();
+    _maybeFail();
+  }
+
+  @override
+  Future<void> deletePlaylist(String id) async {
+    deletedPlaylistIds.add(id);
+    serverPlaylists = serverPlaylists.where((item) => item.id != id).toList();
+    await _maybeDelay();
+    _maybeFail();
+  }
+
+  @override
+  Future<void> addWorksToPlaylist({
+    required String id,
+    required List<int> works,
+  }) async {
+    for (final workId in works) {
+      playlistWorkCalls.add((id: id, workId: workId, member: true));
+    }
+    await _maybeDelay();
+    _maybeFail();
+  }
+
+  @override
+  Future<void> removeWorksFromPlaylist({
+    required String id,
+    required List<int> works,
+  }) async {
+    for (final workId in works) {
+      playlistWorkCalls.add((id: id, workId: workId, member: false));
+    }
+    await _maybeDelay();
+    _maybeFail();
+  }
+
+  @override
+  Future<List<ServerPlaylist>> fetchWorkPlaylists(int workId) async {
+    await _maybeDelay();
+    _maybeFail();
+    return workPlaylists;
   }
 }

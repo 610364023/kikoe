@@ -10,6 +10,7 @@ import '../../core/constants.dart';
 import '../models/auth.dart';
 import '../models/track.dart';
 import '../models/review.dart';
+import '../models/server_playlist.dart';
 import '../models/work.dart';
 import 'api_exception.dart';
 
@@ -595,6 +596,130 @@ class KikoeruApi {
   /// 删除收藏标记。
   Future<void> deleteReview(int workId) async {
     await _requestJson('DELETE', '/review', query: {'work_id': workId});
+  }
+
+  // ---------------------------------------------------------------------------
+  // 播放列表（账号歌单，/api/playlist，需登录）
+  // ---------------------------------------------------------------------------
+
+  /// 我的播放列表（`filterBy`: all / owned / liked）。
+  Future<ServerPlaylistPage> fetchMyPlaylists({
+    int page = 1,
+    int pageSize = 20,
+    String filterBy = 'owned',
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/playlist/get-playlists',
+      query: {'page': page, 'pageSize': pageSize, 'filterBy': filterBy},
+    );
+    return ServerPlaylistPage.fromJson(json);
+  }
+
+  /// 播放列表内的作品（分页）。
+  Future<WorkPage> fetchPlaylistWorks(
+    String id, {
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+  }) async {
+    final json = await _requestJson(
+      'GET',
+      '/playlist/get-playlist-works',
+      query: {'id': id, 'page': page, 'pageSize': pageSize},
+    );
+    return WorkPage.fromJson(json);
+  }
+
+  /// 新建播放列表；服务端若只返回成功消息，则回查列表按名称匹配。
+  Future<ServerPlaylist> createPlaylist({
+    required String name,
+    int privacy = 0,
+    String description = '',
+  }) async {
+    final json = await _requestJson(
+      'POST',
+      '/playlist/create-playlist',
+      body: {
+        'name': name,
+        'privacy': privacy,
+        'locale': 'zh-CN',
+        'description': description,
+        'works': <int>[],
+      },
+    );
+    final direct = json['playlist'] is Map
+        ? Map<String, dynamic>.from(json['playlist'] as Map)
+        : json;
+    if ((direct['id'] ?? '').toString().isNotEmpty) {
+      return ServerPlaylist.fromJson(direct);
+    }
+    final page = await fetchMyPlaylists(pageSize: 100);
+    for (final playlist in page.playlists) {
+      if (playlist.name == name) return playlist;
+    }
+    throw ApiException('创建播放列表失败', type: ApiErrorType.parse);
+  }
+
+  /// 修改播放列表元信息（名称 / 描述 / 可见性）。
+  Future<void> editPlaylistMetadata({
+    required String id,
+    required String name,
+    int privacy = 0,
+    String description = '',
+  }) async {
+    await _requestJson(
+      'POST',
+      '/playlist/edit-playlist-metadata',
+      body: {
+        'id': id,
+        'data': {'name': name, 'privacy': privacy, 'description': description},
+      },
+    );
+  }
+
+  Future<void> deletePlaylist(String id) async {
+    await _requestJson('POST', '/playlist/delete-playlist', body: {'id': id});
+  }
+
+  Future<void> addWorksToPlaylist({
+    required String id,
+    required List<int> works,
+  }) async {
+    await _requestJson(
+      'POST',
+      '/playlist/add-works-to-playlist',
+      body: {'id': id, 'works': works},
+    );
+  }
+
+  Future<void> removeWorksFromPlaylist({
+    required String id,
+    required List<int> works,
+  }) async {
+    await _requestJson(
+      'POST',
+      '/playlist/remove-works-from-playlist',
+      body: {'id': id, 'works': works},
+    );
+  }
+
+  /// 某作品位于我的哪些播放列表中（`exist` 字段由模型忽略，仅用于回填勾选）。
+  Future<List<ServerPlaylist>> fetchWorkPlaylists(int workId) async {
+    final json = await _requestJson(
+      'GET',
+      '/playlist/get-work-exist-status-in-my-playlists',
+      query: {'workID': workId, 'page': 1, 'pageSize': 50, 'version': 2},
+    );
+    final raw = json['playlists'];
+    final result = <ServerPlaylist>[];
+    if (raw is List) {
+      for (final item in raw.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(item);
+        if ((map['id'] ?? '').toString().isEmpty) continue;
+        result.add(ServerPlaylist.fromJson(map));
+      }
+    }
+    return result;
   }
 
   /// 带登录态的分页 JSON 请求（PUT/DELETE 兼容）。

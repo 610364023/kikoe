@@ -26,6 +26,7 @@ import 'package:kikoe/state/playback_list_state.dart';
 import 'package:kikoe/state/playback_source_state.dart';
 import 'package:kikoe/state/playlist_state.dart';
 import 'package:kikoe/state/search_state.dart';
+import 'package:kikoe/state/server_playlists_state.dart';
 import 'package:kikoe/state/user_reviews_state.dart';
 import 'package:provider/provider.dart';
 
@@ -52,6 +53,7 @@ class TestHarness {
     required this.asr,
     required this.search,
     required this.userReviews,
+    required this.serverPlaylists,
     required this.collection,
     required this.tagCatalog,
     required this.markerStore,
@@ -73,6 +75,7 @@ class TestHarness {
   final AsrState asr;
   final SearchState search;
   final UserReviewsState userReviews;
+  final ServerPlaylistsState serverPlaylists;
   final CollectionState collection;
   final TagCatalog tagCatalog;
   final MarkerStore markerStore;
@@ -138,6 +141,7 @@ class TestHarness {
         searchBuilder?.call(fakeApi, settings.searchHistoryLimit) ??
         SearchState(api: fakeApi, historyLimit: settings.searchHistoryLimit);
     final userReviews = UserReviewsState(api: fakeApi, auth: auth);
+    final serverPlaylists = ServerPlaylistsState(api: fakeApi, auth: auth);
     final downloads =
         downloadsBuilder?.call(services) ?? DownloadsState(services);
     final asr = asrBuilder?.call(services) ?? AsrState(services);
@@ -164,6 +168,7 @@ class TestHarness {
       asr: asr,
       search: search,
       userReviews: userReviews,
+      serverPlaylists: serverPlaylists,
       collection: collection,
       tagCatalog: tagCatalog,
       markerStore: markerStore,
@@ -230,6 +235,9 @@ class TestHarness {
         ChangeNotifierProvider<AsrState>.value(value: asr),
         ChangeNotifierProvider<SearchState>.value(value: search),
         ChangeNotifierProvider<UserReviewsState>.value(value: userReviews),
+        ChangeNotifierProvider<ServerPlaylistsState>.value(
+          value: serverPlaylists,
+        ),
         ChangeNotifierProvider<CollectionState>.value(value: collection),
         ChangeNotifierProvider<TagCatalog>.value(value: tagCatalog),
         ChangeNotifierProvider<MarkerStore>.value(value: markerStore),
@@ -284,6 +292,7 @@ class TestHarness {
     asr.dispose();
     search.dispose();
     userReviews.dispose();
+    serverPlaylists.dispose();
     collection.dispose();
     tagCatalog.dispose();
     markerStore.dispose();

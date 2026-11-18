@@ -187,46 +187,84 @@ void main() {
       );
     });
 
-    test('WorkOrder / SortDirection / CoverSize / AudioQuality', () {
-      expect(WorkOrder.release.value, 'release');
-      expect(WorkOrder.release.label, '发售日期');
-      expect(WorkOrder.dlCount.value, 'dl_count');
-      expect(WorkOrder.rate.value, 'rate_average_2dp');
-      // asmr.one 作品页排序：新增「我的评价 / RJ号 / 年龄分级」三种字段。
-      expect(WorkOrder.userRating.value, 'rating');
-      expect(WorkOrder.id.value, 'id');
-      expect(WorkOrder.nsfw.value, 'nsfw');
-      expect(WorkOrder.values.length, 11);
-      // 随机排序：random / betterRandom 不是列排序，且与升降序无关。
-      expect(WorkOrder.random.value, 'random');
-      expect(WorkOrder.random.label, '随机');
-      expect(WorkOrder.betterRandom.value, 'betterRandom');
-      expect(WorkOrder.betterRandom.label, '更好随机');
-      expect(WorkOrder.random.isRandom, isTrue);
-      expect(WorkOrder.betterRandom.isRandom, isTrue);
-      expect(WorkOrder.release.isRandom, isFalse);
-      expect(WorkOrder.random.supportsDirection, isFalse);
-      expect(WorkOrder.betterRandom.supportsDirection, isFalse);
-      expect(WorkOrder.release.supportsDirection, isTrue);
-      // 排序预设：13 个官方排序 + 更好随机，字段与方向合并为一项。
-      expect(workSortOptions.length, 14);
-      expect(workSortOptions.first.label, '发售日期倒序');
-      expect(workSortOptions[1].label, '最新收录');
-      expect(workSortOptions[1].order, WorkOrder.createDate);
-      expect(workSortOptions[1].sort, SortDirection.desc);
-      expect(
-        workSortOptionFor(WorkOrder.nsfw, SortDirection.asc).label,
-        '全年龄顺序',
-      );
-      expect(workSortOptionFromKey('id:asc')?.order, WorkOrder.id);
-      expect(workSortOptionFromKey('missing:asc'), isNull);
-      expect(SortDirection.desc.value, 'desc');
-      expect(SortDirection.asc.label, '升序');
-      expect(CoverSize.thumbnail.queryValue, '240x240');
-      expect(CoverSize.sam.queryValue, 'sam');
-      expect(AudioQuality.lossless.value, 'high');
-      expect(AudioQuality.compressed.value, 'low');
-    });
+    test(
+      'WorkOrder / WorkSortField / SortDirection / CoverSize / AudioQuality',
+      () {
+        expect(WorkOrder.release.value, 'release');
+        expect(WorkOrder.release.label, '发售日期');
+        expect(WorkOrder.dlCount.value, 'dl_count');
+        expect(WorkOrder.rate.value, 'rate_average_2dp');
+        // asmr.one 作品页排序：新增「我的评价 / RJ号 / 年龄分级」三种字段。
+        expect(WorkOrder.userRating.value, 'rating');
+        expect(WorkOrder.id.value, 'id');
+        expect(WorkOrder.nsfw.value, 'nsfw');
+        expect(WorkOrder.values.length, 11);
+        // 随机排序：random / betterRandom 不是列排序，且与升降序无关。
+        expect(WorkOrder.random.value, 'random');
+        expect(WorkOrder.random.label, '随机');
+        expect(WorkOrder.betterRandom.value, 'betterRandom');
+        expect(WorkOrder.betterRandom.label, '更好随机');
+        expect(WorkOrder.random.isRandom, isTrue);
+        expect(WorkOrder.betterRandom.isRandom, isTrue);
+        expect(WorkOrder.release.isRandom, isFalse);
+        expect(WorkOrder.random.supportsDirection, isFalse);
+        expect(WorkOrder.betterRandom.supportsDirection, isFalse);
+        expect(WorkOrder.release.supportsDirection, isTrue);
+
+        // 排序面板按「字段」逐行展示，每种字段只出现一行，方向由右侧控件切换。
+        expect(WorkSortField.values.length, 11);
+        expect(WorkSortField.release.label, '发售日期');
+        expect(WorkSortField.createDate.label, '最新收录');
+        expect(WorkSortField.release.defaultSort, SortDirection.desc);
+        expect(WorkSortField.nsfw.defaultSort, SortDirection.asc);
+        expect(WorkSortField.release.supportsDirection, isTrue);
+        expect(WorkSortField.random.supportsDirection, isFalse);
+        expect(WorkSortField.betterRandom.supportsDirection, isFalse);
+        // 字段 + 方向组合的展示文案，例如「最新收录 · 降序」。
+        expect(workSortOptions.length, 20);
+        expect(
+          workSortOptionFor(WorkOrder.createDate, SortDirection.desc).label,
+          '最新收录 · 降序',
+        );
+        expect(
+          workSortOptionFor(WorkOrder.release, SortDirection.asc).label,
+          '发售日期 · 升序',
+        );
+        // 随机字段忽略方向，文案只展示字段名。
+        expect(
+          workSortOptionFor(WorkOrder.random, SortDirection.asc).label,
+          '随机排序',
+        );
+        expect(
+          workSortOptionFor(WorkOrder.nsfw, SortDirection.asc).label,
+          '年龄分级 · 升序',
+        );
+        expect(workSortOptionFromKey('id:asc')?.order, WorkOrder.id);
+        expect(workSortOptionFromKey('id:asc')?.sort, SortDirection.asc);
+        expect(workSortOptionFromKey('missing:asc'), isNull);
+        expect(workSortOptionFromKey(null), isNull);
+        expect(SortDirection.desc.value, 'desc');
+        expect(SortDirection.asc.label, '升序');
+
+        // 首页信息流数据源：最新 / 热门 / 推荐。
+        expect(HomeFeedSource.values.length, 3);
+        expect(HomeFeedSource.latest.label, '最新作品');
+        expect(HomeFeedSource.popular.label, '热门作品');
+        expect(HomeFeedSource.recommend.label, '推荐作品');
+        expect(HomeFeedSource.fromValue('popular'), HomeFeedSource.popular);
+        expect(HomeFeedSource.fromValue('recommend'), HomeFeedSource.recommend);
+        expect(HomeFeedSource.fromValue('missing'), HomeFeedSource.latest);
+        expect(HomeFeedSource.fromValue(null), HomeFeedSource.latest);
+        expect(HomeFeedSource.latest.usesWorksApi, isTrue);
+        expect(HomeFeedSource.popular.usesWorksApi, isFalse);
+        expect(HomeFeedSource.recommend.usesWorksApi, isFalse);
+
+        expect(CoverSize.thumbnail.queryValue, '240x240');
+        expect(CoverSize.sam.queryValue, 'sam');
+        expect(AudioQuality.lossless.value, 'high');
+        expect(AudioQuality.compressed.value, 'low');
+      },
+    );
 
     test('默认配置', () {
       expect(ApiDefaults.defaultBaseUrl, 'https://api.asmr.one');

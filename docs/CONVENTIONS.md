@@ -88,20 +88,29 @@
   浮层**。展开 / 收起会改变 PageView 视口高度，需在帧末校准回当前页；切换图片时重建面板自动
   翻译当前页；译文区域独立滚动，图片仍须可缩放 / 拖动 / 翻页。
 - **首页信息流**：默认排序固定为 asmr.one 的 **「最新收录」`order=create_date&sort=desc`**；排序选择统一使用
-  `workSortOptions`（`WorkSortOption` 把「字段 + 方向」合并为一项），禁止在首页 / 搜索 / 分类页各造一套
-  「字段下拉 + 升降序」控件；随机排序必须带固定 `seed`（0–99）且不显示方向；「更好随机」只返回单条。
-- **首页热门 / 推荐区块**：受 `AppSettings.showPopularAtHome` / `showRecommendAtHome` 控制（默认均开启），
-  仅在首页第一页且无关键词时展示；分别调用 `POST /api/recommender/popular` 与
-  `POST /api/recommender/recommend-for-user`；推荐前 3 条与热门前 3 条相同则隐藏推荐区块。
-  「随心听」= `order=betterRandom` 取第一条作品并打开详情（失败回退 `random`）。
-- **收藏页「我的评价 / 我的进度」**：统一由 `UserReviewsState` 走 `GET /api/review`（「我的评价」不带
-  `filter`，进度列表带 `filter=marked|listening|listened|replay|postponed`）；排序映射为
+  `WorkSortField` / `WorkSortOption`（**每种字段只出现一行，右侧切换升序 / 降序**），禁止在首页 / 搜索 /
+  分类页各造一套「字段下拉 + 升降序」控件，也禁止再同时列出「XX 顺序 / XX 倒序」两个重复项；随机排序
+  必须带固定 `seed`（0–99）且不显示方向；「更好随机」只返回单条。
+- **首页数据源**：信息流可切换 **最新作品 / 热门作品 / 推荐作品**（热门 = `POST /api/recommender/popular`，
+  推荐 = `POST /api/recommender/recommend-for-user`），数据源与排序一起持久化（`AppSettings.homeFeedSource`）；
+  **热门 / 推荐不再做成首页横向区块**，也不再有设置页「个性化推荐」开关。首页工具条**不再提供「仅字幕」**
+  （搜索筛选面板的「仅中文字幕」保留）。「随心听」= `order=betterRandom` 取第一条作品并打开详情（失败回退 `random`）。
+- **收藏 = 账号「我的评价」**：资料库收藏页由 `UserReviewsState` 直接走 `GET /api/review`（我的评价不带
+  `filter`，进度范围带 `filter=marked|listening|listened|replay|postponed`）；排序映射为
   `updated_at` / `userRating` / `release` / `review_count` / `dl_count` / `nsfw asc`（全年龄新作）/
   `nsfw desc`（18禁新作），分页使用服务端返回的 `pagination`；UI 不得自行拼 `/api/review` 请求。
+- **歌单 = 账号播放列表**：客户端「歌单」必须优先使用服务端 `/api/playlist/*`（`ServerPlaylistsState`：
+  get-playlists / get-playlist-works / create / edit-metadata / delete / add/remove works /
+  get-work-exist-status），与账号同步；**本地歌单**（`DedicatedPlaylist`，文件顺序表）作为可选的本机能力
+  继续保留，UI 明确区分「账号播放列表」与「本地歌单」，禁止把两者混为一个列表。
+- **收藏按钮语义**：详情页 / 播放页点击收藏 = **自动标记进度「在听」**（已在听则取消；有评分 / 评价文字时
+  只清空进度、保留评价），**长按 = 加入账号播放列表 / 本地歌单**；禁止再把收藏按钮接回本地收藏夹。
 - **评价 / 进度写接口**：评价面板保存使用整体覆盖语义（`putReview(..., replaceAll: true)`，评分 0 发送
-  `null`）；收藏同步等增量场景保持 `replaceAll: false`，只发送非空字段，避免清掉用户已有评分 / 评论。
-  进度枚举只有 `marked` / `listening` / `listened` / `replay` / `postponed`；删除评价
-  （`DELETE /api/review?work_id=`）时必须同时移除本地收藏，避免下次同步把 `marked` 推回服务器。
+  `null`）；增量场景保持 `replaceAll: false`，只发送非空字段，避免清掉用户已有评分 / 评论。
+  进度枚举只有 `marked` / `listening` / `listened` / `replay` / `postponed`（五个进度 UI 保持原样）。
+- **资料库作品列表**：收藏 / 账号播放列表详情 / 历史等**任何作品列表都必须使用 `WorkCard` masonry
+  卡片流**（`WorkSliverGrid` / `WorkGrid`），禁止再为某个列表单独做特殊列表行样式。
+- **专辑模式**：默认列表**不显示序号**；命名的专门播放列表保留序号；两种行高保持一致。
 - 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
   文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
 - 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。
@@ -109,7 +118,8 @@
   由 `test/icon_policy_test.dart` 守卫）；**应用启动图标**是例外（系统自适应图标，不是 UI 图标）：
   使用 Material Symbols，统一由 `tool/generate_icons.py` 生成（Android 自适应三层 +
   iOS / Windows / 商店主图），规范由 `test/launcher_icon_test.dart` 守卫；禁止手改生成的
-  图标文件，改设计请改生成脚本并重跑。
+  图标文件，改设计请改生成脚本并重跑。**启动图标配色固定为浅粉色背景 `#F8BBD0` + 白色图形**
+  （白色 108dp 前景、66dp safe zone、monochrome 层与 iOS/Windows 同源保持不变）。
 
 ## 5. 数据访问
 
@@ -120,10 +130,9 @@
 - 快照数据：`LocalJsonStore(scope)`，scope 全局唯一并在 `docs/DB_SCHEMA.md` 登记。
 - 文件缓存：只通过 `AppPaths` 获取目录；临时文件用 `.part` + rename。
 - 解析外部 JSON：边界处校验类型，禁止 `as Map` 直接强转（用 `is Map` + `from`）。
-- **云端收藏同步**：自动、静默，不提供显式同步按钮；触发时机为启动 / 回到前台 / 下拉刷新，
-  成功后 5 分钟冷却；只拉取 `filter=marked`（`/api/review` 是进度+收藏混合列表，不能整表
-  当收藏）；失败不弹 SnackBar，仅通过 `CloudSyncStatusIcon`（档案页/资料库右上角）提示离线，
-  点击重试。禁止在页面里新增「立即同步」入口或同步失败 SnackBar。
+- **本地收藏缓存（兼容旧数据）**：`CollectionState` 的本地收藏仅用于历史数据 / 备份导入导出，
+  不再作为收藏页数据源；旧的 `filter=marked` 云端同步代码保留为兼容逻辑，**新增收藏功能一律走
+  `/api/review` 的进度写入**，禁止再扩展 `CollectionState` 收藏夹 UI。
 - **翻译渠道**：文本渠道实现 `TranslationApi`（`translateText` / `translateLines` / `ping`），
   视觉渠道额外实现 `ImageTranslationApi`。免费无鉴权渠道（Bing / 哔哩哔哩）不得要求 API Key；
   对接 Index-Translate 这类翻译模型时必须使用官方提示词模板、带 `User-Agent` 并显式关闭思考

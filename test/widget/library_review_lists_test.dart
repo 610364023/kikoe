@@ -1,8 +1,9 @@
-// 资料库收藏页：本地收藏 + 服务端「我的评价 / 我的进度」列表。
-import 'package:flutter/material.dart' show Icons, Offset, ValueKey;
+// 资料库收藏页：「我的评价 / 我的进度」服务端列表统一使用卡片流。
+import 'package:flutter/material.dart'
+    show Icons, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/data/models/review.dart';
+import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/library/collection_page.dart';
 
 import '../helpers/settle.dart';
@@ -39,197 +40,84 @@ void main() {
     await settleRealAsync(tester, ms: 40);
   }
 
-  /// 点击收藏 Tab 顶部的范围 chip（先滚动到可见，兼容窄屏被裁掉的项）。
+  Future<void> login(WidgetTester tester) async {
+    await tester.runAsync(() => harness.auth.login('u', 'p'));
+    await tester.pump();
+  }
+
   Future<void> tapScope(WidgetTester tester, String key) async {
     final finder = find.byKey(ValueKey('library-scope-$key'));
     await tester.ensureVisible(finder);
     await tester.pump();
     await tester.tap(finder);
     await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 40);
   }
 
-  /// 结束用例前排空图片缓存定时器与 JSON 合并写入定时器。
   Future<void> finish(WidgetTester tester) async {
     await drainImageCacheTimers(tester);
     await flushTimers(tester);
   }
 
-  testWidgets('未登录时服务端范围显示登录提示，切回后恢复本地收藏', (tester) async {
+  testWidgets('未登录时收藏页显示登录提示（收藏 = 账号「我的评价」）', (tester) async {
     await pumpLibrary(tester);
-    expect(harness.api.fetchMyReviewsCalls, 0);
-
-    await tapScope(tester, 'marked');
-    // 未登录不发起 /api/review 请求，展示登录提示空态。
     expect(harness.api.fetchMyReviewsCalls, 0);
     expect(find.byKey(const ValueKey('review-login-required')), findsOneWidget);
     expect(find.text('登录后可查看我的评价与进度'), findsOneWidget);
-
-    await tapScope(tester, 'local');
-    expect(find.text('还没有收藏'), findsOneWidget);
-    expect(find.byKey(const ValueKey('review-login-required')), findsNothing);
+    // 不再有本地收藏夹入口。
+    expect(find.byKey(const ValueKey('library-scope-local')), findsNothing);
+    expect(find.text('全部收藏'), findsNothing);
     await finish(tester);
   });
 
-  testWidgets('登录后「想听」按 marked 加载服务端列表并展示进度标签', (tester) async {
-    harness.api.myReviews = [
-      review(0, progress: 'marked'),
-      review(1, progress: 'marked'),
-    ];
-    await tester.runAsync(() => harness.auth.login('u', 'p'));
-    await tester.pump();
+  testWidgets('登录后默认加载「我的评价」并以卡片流展示', (tester) async {
+    harness.api.myReviews = [review(0, rating: 4, text: '深夜听很治愈')];
+    await login(tester);
     await pumpLibrary(tester);
 
-    // 本地收藏范围不请求服务端列表。
-    expect(harness.api.fetchMyReviewsCalls, 0);
-
-    await tapScope(tester, 'marked');
-    expect(harness.api.fetchMyReviewsCallsDetailed, isNotEmpty);
-    final call = harness.api.fetchMyReviewsCallsDetailed.first;
-    expect(call.filter, 'marked');
-    expect(call.page, 1);
-
-    final work = TestData.work(0);
-    final itemFinder = find.byKey(ValueKey('review-item-${work.id}'));
-    expect(itemFinder, findsOneWidget);
-    expect(find.text(work.title), findsWidgets);
-    expect(
-      find.descendant(of: itemFinder, matching: find.text('想听')),
-      findsOneWidget,
-      reason: '进度标签应使用 ReviewProgress 的中文 label',
-    );
-    // 两条记录都应渲染为列表项。
-    expect(
-      find.byKey(ValueKey('review-item-${TestData.work(1).id}')),
-      findsOneWidget,
-    );
+    expect(harness.api.fetchMyReviewsCalls, greaterThan(0));
+    expect(harness.api.fetchMyReviewsCallsDetailed.first.filter, isNull);
+    expect(find.byType(WorkCard), findsOneWidget);
+    expect(find.text(TestData.work(0).title), findsWidgets);
+    expect(find.byKey(const ValueKey('review-list')), findsOneWidget);
     await finish(tester);
   });
 
-  testWidgets('「我的评价」展示评价文字与 amber 评分星星', (tester) async {
-    final work = TestData.work(0);
-    const reviewText = '深夜听很治愈，耳朵按摩的部分特别舒服。';
+  testWidgets('切换进度范围按对应 filter 重新加载并展示卡片', (tester) async {
     harness.api.myReviews = [
-      review(0, rating: 4, text: reviewText, progress: 'listened'),
+      review(0, progress: 'listening'),
+      review(1, progress: 'listening'),
     ];
-    await tester.runAsync(() => harness.auth.login('u', 'p'));
-    await tester.pump();
+    await login(tester);
     await pumpLibrary(tester);
+    await tapScope(tester, 'listening');
 
-    await tapScope(tester, 'reviews');
     final call = harness.api.fetchMyReviewsCallsDetailed.last;
-    expect(call.filter, isNull, reason: '「我的评价」不带 filter 查询参数');
-
-    final itemFinder = find.byKey(ValueKey('review-item-${work.id}'));
-    expect(itemFinder, findsOneWidget);
-    expect(
-      find.descendant(of: itemFinder, matching: find.text(reviewText)),
-      findsOneWidget,
-      reason: '「我的评价」范围应展示评价文字',
-    );
-    final starsFinder = find.byKey(ValueKey('review-item-stars-${work.id}'));
-    expect(starsFinder, findsOneWidget);
-    expect(
-      find.descendant(
-        of: starsFinder,
-        matching: find.byIcon(Icons.star_rounded),
-      ),
-      findsNWidgets(4),
-    );
-    expect(
-      find.descendant(
-        of: starsFinder,
-        matching: find.byIcon(Icons.star_border_rounded),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: itemFinder, matching: find.text('听过')),
-      findsOneWidget,
-    );
-    await finish(tester);
-  });
-
-  testWidgets('切换排序下拉触发带新 order 的重新加载', (tester) async {
-    harness.api.myReviews = [
-      review(0, rating: 4, text: '很喜欢', progress: 'listened'),
-      review(1, rating: 5, text: '也很喜欢', progress: 'listened'),
-    ];
-    await tester.runAsync(() => harness.auth.login('u', 'p'));
-    await tester.pump();
-    await pumpLibrary(tester);
-    await tapScope(tester, 'reviews');
-    final callsBefore = harness.api.fetchMyReviewsCalls;
-
-    await tester.tap(find.byKey(const ValueKey('review-sort-dropdown')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.text('评价').last);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 8);
-
-    expect(harness.api.fetchMyReviewsCalls, greaterThan(callsBefore));
-    final call = harness.api.fetchMyReviewsCallsDetailed.last;
-    expect(call.order, 'userRating');
-    expect(call.sort, 'desc');
-    expect(call.filter, isNull, reason: '排序不应改变当前列表范围');
+    expect(call.filter, 'listening');
     expect(call.page, 1);
+    expect(find.byType(WorkCard), findsNWidgets(2));
     await finish(tester);
   });
 
-  testWidgets('点击编辑按钮打开评价面板', (tester) async {
-    final work = TestData.work(0);
-    harness.api.myReviews = [
-      review(0, rating: 3, text: '还行', progress: 'marked'),
-    ];
-    await tester.runAsync(() => harness.auth.login('u', 'p'));
-    await tester.pump();
+  testWidgets('长按评价卡片打开评价面板', (tester) async {
+    harness.api.myReviews = [review(0, rating: 4)];
+    await login(tester);
     await pumpLibrary(tester);
-    await tapScope(tester, 'marked');
 
-    await tester.tap(find.byKey(ValueKey('review-item-edit-${work.id}')));
+    await tester.longPress(find.byType(WorkCard));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 4);
+    expect(find.byKey(const ValueKey('review-rating-4')), findsOneWidget);
     expect(find.byKey(const ValueKey('review-save')), findsOneWidget);
-    expect(find.text('评分'), findsOneWidget);
-
-    // 关闭面板，避免用例结束时残留路由。
-    await tester.tap(find.byTooltip('关闭'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('review-save')), findsNothing);
     await finish(tester);
   });
 
-  testWidgets('滚动到底自动加载下一页', (tester) async {
-    final pageSize = ApiDefaults.reviewPageSize;
-    final total = pageSize + 2;
-    harness.api.myReviews = [
-      for (var index = 0; index < total; index++)
-        review(index, progress: 'marked'),
-    ];
-    await tester.runAsync(() => harness.auth.login('u', 'p'));
-    await tester.pump();
+  testWidgets('空态：我的评价无记录时提示去详情页评分', (tester) async {
+    await login(tester);
     await pumpLibrary(tester);
-    await tapScope(tester, 'marked');
-
-    expect(harness.userReviews.reviews.length, pageSize);
-    expect(harness.api.fetchMyReviewsCallsDetailed.first.page, 1);
-
-    final listFinder = find.byKey(const ValueKey('review-list'));
-    expect(listFinder, findsOneWidget);
-    // 一次大幅上滑直接到底，触发滚动监听里的翻页。
-    await tester.drag(listFinder, const Offset(0, -5000));
-    await tester.pump();
-    await pumpFrames(tester, count: 10);
-
-    expect(
-      harness.api.fetchMyReviewsCallsDetailed.map((call) => call.page),
-      contains(2),
-      reason: '滚动到底应请求第 2 页',
-    );
-    expect(harness.userReviews.reviews.length, total);
+    expect(find.byKey(const ValueKey('review-empty')), findsOneWidget);
+    expect(find.text('还没有评价过作品'), findsOneWidget);
+    expect(find.byIcon(Icons.rate_review_outlined), findsWidgets);
     await finish(tester);
   });
 }

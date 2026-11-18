@@ -226,20 +226,30 @@ class AppSettings extends ChangeNotifier {
     return generated;
   }
 
-  /// 首页是否显示「热门作品」横向区块（asmr.one 默认显示）。
-  bool get showPopularAtHome => _values['showPopularAtHome'] != false;
+  /// 首页信息流数据源：最新作品 / 热门作品 / 推荐作品（排序面板顶部选择）。
+  HomeFeedSource get homeFeedSource =>
+      HomeFeedSource.fromValue(_values['homeFeedSource']?.toString());
 
-  set showPopularAtHome(bool value) {
-    _values['showPopularAtHome'] = value;
+  set homeFeedSource(HomeFeedSource value) {
+    _values['homeFeedSource'] = value.value;
     _scheduleSave();
     notifyListeners();
   }
 
-  /// 首页是否显示「推荐作品」横向区块（asmr.one 默认显示）。
-  bool get showRecommendAtHome => _values['showRecommendAtHome'] != false;
-
-  set showRecommendAtHome(bool value) {
-    _values['showRecommendAtHome'] = value;
+  /// 一次性保存首页信息流的数据源与排序（只通知一次，避免列表重复重建）。
+  void updateHomeFeed({
+    required HomeFeedSource source,
+    required WorkOrder order,
+    required SortDirection sort,
+  }) {
+    if (homeFeedSource == source &&
+        defaultOrder == order &&
+        defaultSort == sort) {
+      return;
+    }
+    _values['homeFeedSource'] = source.value;
+    _values['defaultOrder'] = order.value;
+    _values['defaultSort'] = sort.value;
     _scheduleSave();
     notifyListeners();
   }

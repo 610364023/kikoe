@@ -50,12 +50,18 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
     expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
-    // 第十五轮：热门 / 推荐信息流已移除，底部胶囊切换控件不再存在。
+    // 热门 / 推荐已改为信息流数据源，不再有底部胶囊切换控件。
     expect(find.text('热门'), findsNothing);
     expect(find.text('推荐'), findsNothing);
     expect(find.text('最新'), findsNothing);
     expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
     expect(find.byKey(const ValueKey('home-tab-popular')), findsNothing);
+    // 信息流工具条：数据源 / 排序入口 + 随心听，不再有「仅字幕」筛选。
+    expect(find.byKey(const ValueKey('feed-sort-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('feed-subtitle-chip')), findsNothing);
+    expect(find.text('仅字幕'), findsNothing);
+    expect(find.text('最新收录 · 降序'), findsOneWidget);
+    expect(find.byKey(const ValueKey('feed-shuffle')), findsOneWidget);
     // 首页不再有布局切换/列表分支。
     expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(find.byKey(ValueKey('work-row-${work.id}')), findsNothing);
@@ -118,7 +124,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('首页信息流默认「最新收录」，并加载热门 / 推荐区块', (tester) async {
+  testWidgets('首页信息流默认「最新收录」，不拉取热门 / 推荐区块', (tester) async {
     await pumpHome(tester);
     expect(harness.api.workCalls, isNotEmpty);
     expect(
@@ -126,41 +132,104 @@ void main() {
       isTrue,
       reason: '首页信息流默认与 asmr.one 一致，使用「最新收录」排序',
     );
-    // asmr.one 首页默认显示热门 / 推荐区块（开关默认开启）。
-    expect(harness.api.fetchPopularCalls, greaterThanOrEqualTo(1));
-    expect(harness.api.fetchRecommendationsCalls, greaterThanOrEqualTo(1));
-    expect(find.text('热门作品'), findsOneWidget);
-    // 假数据下热门与推荐前 3 条相同，按 asmr.one 规则隐藏重复的推荐区块。
+    // 热门 / 推荐不再是首页固定区块，只有用户主动切换数据源时才请求。
+    expect(harness.api.fetchPopularCalls, 0);
+    expect(harness.api.fetchRecommendationsCalls, 0);
+    expect(find.text('热门作品'), findsNothing);
     expect(find.text('推荐作品'), findsNothing);
     expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
     await drainImageCacheTimers(tester);
   });
 
-  testWidgets('关闭个性化推荐后首页不再拉取热门 / 推荐', (tester) async {
-    harness.settings.showPopularAtHome = false;
-    harness.settings.showRecommendAtHome = false;
-    await tester.pump(const Duration(milliseconds: 400));
+  testWidgets('信息流面板可切换热门 / 推荐数据源并立即生效', (tester) async {
     await pumpHome(tester);
-    expect(harness.api.fetchPopularCalls, 0);
-    expect(harness.api.fetchRecommendationsCalls, 0);
-    expect(find.text('热门作品'), findsNothing);
-    expect(find.text('推荐作品'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('feed-sort-button')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // 面板最上方是数据源选项：最新 / 热门 / 推荐。
+    expect(find.byKey(const ValueKey('feed-source-latest')), findsOneWidget);
+    expect(find.byKey(const ValueKey('feed-source-popular')), findsOneWidget);
+    expect(find.byKey(const ValueKey('feed-source-recommend')), findsOneWidget);
+    expect(find.text('热门作品'), findsOneWidget);
+    expect(find.text('推荐作品'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('feed-source-popular')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(harness.api.fetchPopularCalls, greaterThanOrEqualTo(1));
+    expect(harness.settings.homeFeedSource, HomeFeedSource.popular);
+    // 面板仍在，工具条标签已切换为「热门作品」（面板 chip + 工具条）。
+    expect(find.text('热门作品'), findsNWidgets(2));
+
+    await tester.tap(find.byKey(const ValueKey('feed-source-recommend')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(harness.api.fetchRecommendationsCalls, greaterThanOrEqualTo(1));
+    expect(harness.settings.homeFeedSource, HomeFeedSource.recommend);
+
+    // 切回最新作品：重新走普通作品接口，排序字段恢复可用。
+    final workCallsBefore = harness.api.workCalls.length;
+    await tester.tap(find.byKey(const ValueKey('feed-source-latest')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    expect(harness.api.workCalls.length, greaterThan(workCallsBefore));
+    expect(harness.settings.homeFeedSource, HomeFeedSource.latest);
+
+    await tester.tap(find.byKey(const ValueKey('work-sort-done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('最新收录 · 降序'), findsOneWidget);
     await drainImageCacheTimers(tester);
+    await flushTimers(tester);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('首页工具条可切换「仅字幕」并重建信息流', (tester) async {
+  testWidgets('信息流排序面板按字段逐行展示，方向切换立即应用', (tester) async {
     await pumpHome(tester);
-    final callsBefore = harness.api.workCalls.length;
-    await tester.tap(find.byKey(const ValueKey('feed-subtitle-chip')));
+
+    await tester.tap(find.byKey(const ValueKey('feed-sort-button')));
     await tester.pump();
-    await pumpFrames(tester, count: 6);
-    expect(harness.api.workCalls.length, greaterThan(callsBefore));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 每种排序字段只出现一行，不再同时列出「发售日期倒序 / 顺序」。
     expect(
-      harness.api.workCalls.last.subtitleOnly,
-      isTrue,
-      reason: '「仅字幕」应作为 subtitle=1 传给作品列表接口',
+      find.byKey(const ValueKey('work-sort-field-create_date')),
+      findsOneWidget,
     );
+    expect(
+      find.byKey(const ValueKey('work-sort-field-release')),
+      findsOneWidget,
+    );
+    expect(find.text('发售日期'), findsOneWidget);
+    expect(find.text('发售日期倒序'), findsNothing);
+    expect(find.text('发售日期顺序'), findsNothing);
+    expect(find.text('最新收录 · 降序'), findsOneWidget);
+
+    // 选择新字段：默认方向为该字段预设方向（发售日期 → 降序）。
+    await tester.tap(find.byKey(const ValueKey('work-sort-field-release')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    var last = harness.api.workCalls.last;
+    expect(last.order, WorkOrder.release);
+    expect(last.sort, SortDirection.desc);
+
+    // 选中行右侧的升序按钮：点击后立即以 asc 重新加载信息流。
+    await tester.tap(find.byKey(const ValueKey('work-sort-direction-asc')));
+    await tester.pump();
+    await pumpFrames(tester, count: 8);
+    last = harness.api.workCalls.last;
+    expect(last.order, WorkOrder.release);
+    expect(last.sort, SortDirection.asc);
+    expect(harness.settings.defaultSort, SortDirection.asc);
+
+    await tester.tap(find.byKey(const ValueKey('work-sort-done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('发售日期 · 升序'), findsOneWidget);
     await drainImageCacheTimers(tester);
+    await flushTimers(tester);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('全局布局设置不影响首页：始终 masonry 卡片', (tester) async {

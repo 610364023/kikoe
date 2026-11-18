@@ -1302,17 +1302,21 @@ void main() {
     await pumpFrames(tester, count: 4);
     expect(find.byKey(const Key('player-work-title-bar')), findsOneWidget);
   });
-  testWidgets('收藏按钮切换收藏状态', (tester) async {
+  testWidgets('收藏按钮：点击自动标记进度「在听」', (tester) async {
     harness.playback.seedPlayingTrack();
+    await tester.runAsync(() => harness.auth.login('u', 'p'));
+    await tester.pump();
     await pumpPlayer(tester);
 
     await tester.tap(find.byKey(const Key('player-favorite')));
     await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await pumpFrames(tester, count: 6);
     await flushTimers(tester);
 
-    final workId = harness.playback.currentWork!.id;
-    expect(harness.collection.isFavorite(workId), isTrue);
+    final work = harness.playback.currentWork!;
+    expect(harness.api.putReviewCalls, isNotEmpty);
+    expect(harness.api.putReviewCalls.last.progress, 'listening');
+    expect(harness.userReviews.snapshotForWork(work).progress, 'listening');
   });
 
   testWidgets('播放错误显示提示', (tester) async {

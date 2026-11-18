@@ -513,7 +513,7 @@ void main() {
     expect(find.text('仅中文字幕'), findsNothing);
   });
 
-  testWidgets('筛选面板支持随机排序：应用后随搜索生效', (tester) async {
+  testWidgets('筛选面板支持随机排序：字段 + 方向选择后随搜索生效', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
 
@@ -532,21 +532,26 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('筛选'), findsWidgets);
+    // 排序展示为「字段 · 方向」。
+    expect(find.text('最新收录 · 降序'), findsOneWidget);
 
-    // 排序改为「字段 + 方向」合并的预设（与 asmr.one 作品页一致）。
     await tester.tap(find.byKey(const ValueKey('filter-sort')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+
+    // 排序面板每字段一行；随机排序不提供方向切换。
     await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('work-sort-option-random:desc')),
-      120,
+      find.byKey(const ValueKey('work-sort-field-random')),
+      100,
       scrollable: find.byType(Scrollable).last,
     );
-    await tester.tap(
-      find.byKey(const ValueKey('work-sort-option-random:desc')),
-    );
+    await tester.tap(find.byKey(const ValueKey('work-sort-field-random')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('work-sort-done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('随机排序'), findsWidgets);
 
     await tester.tap(find.text('应用'));
     await tester.pump();
@@ -566,8 +571,10 @@ void main() {
     expect(find.text('高级搜索'), findsWidgets);
     expect(find.text('应用并搜索'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
+    // 首屏预选框展开时首页信息流仍在台下，工具条同样展示默认排序文案。
+    expect(find.text('最新收录 · 降序'), findsWidgets);
 
-    // 高级搜索同样使用排序预设，并提供 DSL 数值筛选。
+    // 高级搜索共用「字段 + 方向」排序面板：切换为升序后展示组合文案。
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('advanced-sort')),
       100,
@@ -577,12 +584,19 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('advanced-sort')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(
-      find.byKey(const ValueKey('work-sort-option-create_date:desc')),
+    expect(
+      find.byKey(const ValueKey('work-sort-field-create_date')),
+      findsOneWidget,
     );
+    await tester.tap(find.byKey(const ValueKey('work-sort-field-create_date')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('work-sort-direction-asc')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('最新收录'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('work-sort-done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('最新收录 · 升序'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('评分下限'),
       150,

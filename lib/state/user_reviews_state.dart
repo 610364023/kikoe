@@ -94,6 +94,34 @@ class UserReviewsState extends ChangeNotifier {
   UserReviewSnapshot snapshotFor(int workId) =>
       _snapshots[workId] ?? UserReviewSnapshot.empty;
 
+  /// 作品是否已有评价 / 进度标记（详情页收藏按钮的填充状态）。
+  bool isMarked(Work work) => !snapshotForWork(work).isEmpty;
+
+  /// 详情页 / 播放页「收藏」按钮：自动标记进度「在听」。
+  ///
+  /// 已经是「在听」时再次点击取消进度；若没有评分 / 评论文字则直接删除记录，
+  /// 否则保留评分与评论、只清空进度。
+  Future<String?> toggleListening(Work work) async {
+    final snapshot = snapshotForWork(work);
+    if (snapshot.progress == ReviewProgress.listening.value) {
+      final hasRating = snapshot.rating != null;
+      final hasText = (snapshot.reviewText ?? '').trim().isNotEmpty;
+      if (!hasRating && !hasText) return deleteReview(work.id);
+      return saveReview(
+        work,
+        rating: snapshot.rating,
+        reviewText: snapshot.reviewText,
+        progress: null,
+      );
+    }
+    return saveReview(
+      work,
+      rating: snapshot.rating,
+      reviewText: snapshot.reviewText,
+      progress: ReviewProgress.listening.value,
+    );
+  }
+
   /// 优先使用本地已知快照，否则用作品详情里的个人字段。
   UserReviewSnapshot snapshotForWork(Work work) =>
       _snapshots[work.id] ?? UserReviewSnapshot.fromWork(work);

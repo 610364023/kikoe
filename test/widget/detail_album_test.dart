@@ -77,14 +77,17 @@ void main() {
     await settleRealAsync(tester, ms: 40);
   }
 
-  testWidgets('无命名播放列表时仍显示默认列表：编号条目、无标题行、可播放', (tester) async {
+  testWidgets('无命名播放列表时仍显示默认列表：无序号条目、无标题行、可播放', (tester) async {
     await pumpAlbum(tester, tracks: defaultTracks, playlists: const []);
 
     expect(defaultTracks, isNotEmpty);
     for (var i = 0; i < defaultTracks.length; i++) {
+      final row = find.byKey(ValueKey<String>('album-default-track-$i'));
+      expect(row, findsOneWidget);
+      // 默认列表不显示序号：行内不存在「1.」「2.」等编号文本。
       expect(
-        find.byKey(ValueKey<String>('album-default-track-$i')),
-        findsOneWidget,
+        find.descendant(of: row, matching: find.text('${i + 1}.')),
+        findsNothing,
       );
     }
     // 默认列表无标题行 / 播放全部 / 更多菜单，也不出现空状态。
@@ -141,32 +144,53 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('默认列表与命名列表编号：字号 15、灰色、基线对齐', (tester) async {
+  testWidgets('默认列表无序号且标题左对齐；命名列表保留序号（字号 15、灰色、基线对齐）', (
+    tester,
+  ) async {
     final named = playlist();
     await pumpAlbum(tester, tracks: defaultTracks, playlists: [named]);
 
-    void checkNumber(String rowKey, String number) {
-      final row = find.byKey(ValueKey<String>(rowKey));
-      expect(row, findsOneWidget);
-      final numberFinder = find.descendant(
-        of: row,
-        matching: find.text(number),
-      );
-      final numberText = tester.widget<Text>(numberFinder);
-      final context = tester.element(row);
-      final scheme = Theme.of(context).colorScheme;
-      expect(numberText.style?.fontSize, 15);
-      expect(numberText.style?.color, scheme.onSurfaceVariant);
+    // 默认列表：不显示序号；标题与下方命名列表卡片标题左边缘对齐。
+    final defaultRow = find.byKey(
+      const ValueKey<String>('album-default-track-0'),
+    );
+    expect(defaultRow, findsOneWidget);
+    expect(
+      find.descendant(of: defaultRow, matching: find.text('1.')),
+      findsNothing,
+    );
+    final defaultTitleLeft = tester
+        .getTopLeft(find.text(defaultTracks.first.title))
+        .dx;
+    final cardTitleLeft = tester.getTopLeft(find.text(named.name)).dx;
+    expect(defaultTitleLeft, cardTitleLeft);
 
-      final rowWidget = tester.widget<Row>(
-        find.ancestor(of: numberFinder, matching: find.byType(Row)).first,
-      );
-      expect(rowWidget.crossAxisAlignment, CrossAxisAlignment.baseline);
-      expect(rowWidget.textBaseline, TextBaseline.alphabetic);
-    }
+    // 无序号行的行高与命名列表序号行一致（移除序号不改变行高）。
+    final namedRow = find.byKey(
+      ValueKey<String>('album-track-${named.id}-1'),
+    );
+    expect(
+      tester.getSize(defaultRow).height,
+      tester.getSize(namedRow).height,
+    );
 
-    checkNumber('album-default-track-0', '1.');
-    checkNumber('album-track-${named.id}-1', '2.');
+    // 命名列表：序号样式与基线对齐保持原状。
+    final numberFinder = find.descendant(
+      of: namedRow,
+      matching: find.text('2.'),
+    );
+    expect(numberFinder, findsOneWidget);
+    final numberText = tester.widget<Text>(numberFinder);
+    final context = tester.element(namedRow);
+    final scheme = Theme.of(context).colorScheme;
+    expect(numberText.style?.fontSize, 15);
+    expect(numberText.style?.color, scheme.onSurfaceVariant);
+
+    final rowWidget = tester.widget<Row>(
+      find.ancestor(of: numberFinder, matching: find.byType(Row)).first,
+    );
+    expect(rowWidget.crossAxisAlignment, CrossAxisAlignment.baseline);
+    expect(rowWidget.textBaseline, TextBaseline.alphabetic);
   });
 
   testWidgets('默认列表与命名列表都为空时保持原空状态', (tester) async {

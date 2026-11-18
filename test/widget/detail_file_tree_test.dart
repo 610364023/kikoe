@@ -121,17 +121,32 @@ void main() {
       tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
       Icons.folder_rounded,
     );
+    // 展开 / 收起只切换图标形状：两种状态使用同一颜色（onSurfaceVariant），
+    // 展开态不再用 primary 高亮。
+    final scheme = Theme.of(tester.element(folderIcon(['音频']))).colorScheme;
+    expect(
+      tester.widget<Icon>(folderIcon(['音频'])).color,
+      scheme.onSurfaceVariant,
+    );
+    final collapsedIconColor = tester
+        .widget<Icon>(folderIcon(['音频', '插画']))
+        .color;
+    expect(collapsedIconColor, scheme.onSurfaceVariant);
     // 整个列表不再出现 chevron 箭头。
     expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
     expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
 
-    // 点击「插画」文件夹行展开：图标切换为打开状态。
+    // 点击「插画」文件夹行展开：图标切换为打开状态，颜色保持不变。
     await tester.tap(find.text('插画'));
     await settleExpand(tester);
     expect(fileRow('1707990/3001'), findsOneWidget);
     expect(
       tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
       Icons.folder_open_rounded,
+    );
+    expect(
+      tester.widget<Icon>(folderIcon(['音频', '插画'])).color,
+      collapsedIconColor,
     );
 
     // 再次点击收起：图标切回闭合状态。

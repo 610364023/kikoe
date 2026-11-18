@@ -23,7 +23,8 @@ import '../translation/translated_text.dart';
 /// - 默认只展开「偏好版本目录」（[WorkFilePlan.preferredPath]）路径上的文件夹；
 /// - 每个目录渲染顺序：普通文件（含图片）→ 子目录；
 /// - 文件夹行用「文件夹/打开文件夹」Material 图标提示展开状态（不用 chevron），
-///   副行子项概览把「子文件夹」空心图标放在最后，可播放该目录直接音频；
+///   展开与收起使用同一图标颜色（仅形状变化），副行子项概览把「子文件夹」空心
+///   图标放在最后，可播放该目录直接音频；
 /// - 文件夹行复用文件行的行高/上下内边距/主行字号与配色，只把标题字重调轻，
 ///   行首文件夹图标在整行（含副行）中垂直居中；
 /// - 相邻两行之间的分隔线缩进取「较浅一层」（= 相邻两行应有线长中更长的一条），
@@ -618,13 +619,12 @@ class _FolderRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               // 层级只由缩进表达；用文件夹图标本身提示展开/收起，不使用箭头。
+              // 展开 / 收起只切换图标形状，颜色保持一致，避免展开态过于抢眼。
               Icon(
                 key: ValueKey<String>('detail-folder-icon-$rowKey'),
                 expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
                 size: _folderIconSize,
-                color: expanded
-                    ? theme.colorScheme.primary
-                    : theme.colorScheme.onSurfaceVariant,
+                color: theme.colorScheme.onSurfaceVariant,
               ),
               // 图标与文件夹名之间留出更舒展的间距；缩进步长同步为
               // 图标宽 + 间距，保证子项标题与父文件夹名左对齐。

@@ -3,14 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/format_utils.dart';
 import '../../data/models/review.dart';
 import '../../state/auth_state.dart';
 import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
-import '../common/work_cover.dart';
+import '../common/work_grid.dart';
 import '../navigation/app_routes.dart';
 import '../work/work_review_sheet.dart';
 
@@ -223,26 +221,34 @@ class _ReviewListSectionState extends State<ReviewListSection> {
     if (reviews.isEmpty) {
       return _buildScrollablePlaceholder(_buildEmptyState());
     }
+    // 与首页 / 收藏一致：作品列表统一使用 masonry 卡片流，不再为评价列表
+    // 单独做「列表行」样式。长按卡片打开评价面板。
     return RefreshIndicator(
       onRefresh: state.refresh,
-      child: ListView.builder(
+      child: CustomScrollView(
         key: const ValueKey<String>('review-list'),
         controller: _scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: EdgeInsets.fromLTRB(16, 4, 16, widget.bottomPadding),
-        itemCount: reviews.length + (state.hasMore ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index >= reviews.length) {
-            return _buildLoadMoreFooter(context, state);
-          }
-          final review = reviews[index];
-          return _ReviewListItem(
-            key: ValueKey<String>('review-item-${review.work.id}'),
-            review: review,
-            showReviewText: widget.filter == ReviewListFilter.review,
-            onEdit: () => _openReviewSheet(review),
-          );
-        },
+        slivers: [
+          WorkSliverGrid(
+            works: [for (final review in reviews) review.work],
+            onTapWork: (work) => AppRoutes.openWork(context, work),
+            onLongPressWork: (work) {
+              for (final review in reviews) {
+                if (review.work.id == work.id) {
+                  unawaited(_openReviewSheet(review));
+                  return;
+                }
+              }
+            },
+            loadingMore: state.isLoadingMore,
+            hasMore: state.hasMore,
+            onLoadMore: () => unawaited(state.loadMore()),
+            padding: EdgeInsets.fromLTRB(12, 4, 12, widget.bottomPadding),
+          ),
+          if (state.hasMore && !state.isLoadingMore)
+            SliverToBoxAdapter(child: _buildLoadMoreFooter(context, state)),
+        ],
       ),
     );
   }
@@ -362,184 +368,5 @@ class _ReviewListSectionState extends State<ReviewListSection> {
         subtitle: '把作品标记为「搁置」，就会显示在这里',
         icon: Icons.pause_circle_outline_rounded,
       );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 列表项
-// ---------------------------------------------------------------------------
-
-/// 一条服务端评价 / 进度记录：封面 + 标题 + 社团 / 发售日 + 评分 + 进度标签。
-class _ReviewListItem extends StatelessWidget {
-  const _ReviewListItem({
-    super.key,
-    required this.review,
-    required this.showReviewText,
-    required this.onEdit,
-  });
-
-  final RemoteReview review;
-
-  /// 「我的评价」范围展示评价文字（2 行）；进度范围只展示标记信息。
-  final bool showReviewText;
-
-  final VoidCallback onEdit;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final work = review.work;
-    final rating = review.rating ?? work.userRating?.round();
-    final hasRating = rating != null && rating > 0;
-    final reviewText = (review.reviewText ?? work.reviewText ?? '').trim();
-    final progress = ReviewProgress.fromValue(review.progress ?? work.progress);
-    final meta = [
-      if (work.displayCircle.isNotEmpty) work.displayCircle,
-      if ((work.release ?? '').isNotEmpty) FormatUtils.date(work.release),
-    ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Material(
-        color: AppSurfaces.card(scheme),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => AppRoutes.openWork(context, work),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                WorkCover(
-                  work: work,
-                  size: CoverSize.thumbnail,
-                  showRjBadge: false,
-                  showDateBadge: false,
-                  width: 56,
-                  borderRadius: AppRadius.sm,
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        work.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
-                      ),
-                      if (meta.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          meta,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                      if (hasRating || progress != null) ...[
-                        const SizedBox(height: 5),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            if (hasRating)
-                              _StarRating(
-                                key: ValueKey<String>(
-                                  'review-item-stars-${work.id}',
-                                ),
-                                rating: rating,
-                              ),
-                            if (progress != null)
-                              _ProgressBadge(progress: progress),
-                          ],
-                        ),
-                      ],
-                      if (showReviewText && reviewText.isNotEmpty) ...[
-                        const SizedBox(height: 5),
-                        Text(
-                          reviewText,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                IconButton(
-                  key: ValueKey<String>('review-item-edit-${work.id}'),
-                  tooltip: '编辑评价',
-                  visualDensity: VisualDensity.compact,
-                  onPressed: onEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 20),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 我的评分星星（amber 实心 / 灰色空心，固定 5 颗）。
-class _StarRating extends StatelessWidget {
-  const _StarRating({super.key, required this.rating});
-
-  final int rating;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final value = rating.clamp(0, 5);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var star = 1; star <= 5; star++)
-          Icon(
-            star <= value ? Icons.star_rounded : Icons.star_border_rounded,
-            size: 14,
-            color: star <= value
-                ? Colors.amber.shade600
-                : scheme.onSurfaceVariant.withValues(alpha: 0.45),
-          ),
-      ],
-    );
-  }
-}
-
-/// 收听进度小标签（想听 / 在听 / 听过 / 重听 / 搁置）。
-class _ProgressBadge extends StatelessWidget {
-  const _ProgressBadge({required this.progress});
-
-  final ReviewProgress progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(AppRadius.xs),
-      ),
-      child: Text(
-        progress.label,
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: scheme.onPrimaryContainer,
-          fontWeight: FontWeight.w600,
-          height: 1.3,
-        ),
-      ),
-    );
   }
 }

@@ -45,6 +45,7 @@ void main() {
       expect(settings.pageSize, ApiDefaults.pageSize);
       expect(settings.defaultOrder, WorkOrder.createDate);
       expect(settings.defaultSort, SortDirection.desc);
+      expect(settings.homeFeedSource, HomeFeedSource.latest);
       expect(settings.hideNsfwInHome, isFalse);
       expect(settings.preferLowQuality, isTrue);
       expect(settings.autoPlayNext, isTrue);
@@ -79,6 +80,7 @@ void main() {
         ..pageSize = 12
         ..defaultOrder = WorkOrder.dlCount
         ..defaultSort = SortDirection.asc
+        ..homeFeedSource = HomeFeedSource.popular
         ..hideNsfwInHome = true
         ..preferLowQuality = true
         ..autoPlayNext = false
@@ -111,6 +113,7 @@ void main() {
       expect(reloaded.pageSize, 12);
       expect(reloaded.defaultOrder, WorkOrder.dlCount);
       expect(reloaded.defaultSort, SortDirection.asc);
+      expect(reloaded.homeFeedSource, HomeFeedSource.popular);
       expect(reloaded.hideNsfwInHome, isTrue);
       expect(reloaded.preferLowQuality, isTrue);
       expect(reloaded.autoPlayNext, isFalse);
@@ -133,6 +136,34 @@ void main() {
       expect(reloaded.asrConcurrency, 4);
       expect(reloaded.asrAutoSave, isFalse);
       expect(reloaded.hasAsrApiKey, isTrue);
+    });
+
+    test('updateHomeFeed 一次性保存数据源与排序（单次通知）', () async {
+      var notifications = 0;
+      void listener() => notifications++;
+      settings.addListener(listener);
+      settings.updateHomeFeed(
+        source: HomeFeedSource.recommend,
+        order: WorkOrder.release,
+        sort: SortDirection.asc,
+      );
+      expect(notifications, 1);
+      expect(settings.homeFeedSource, HomeFeedSource.recommend);
+      expect(settings.defaultOrder, WorkOrder.release);
+      expect(settings.defaultSort, SortDirection.asc);
+      // 值未变化时不重复通知，避免首页信息流被无谓重建。
+      settings.updateHomeFeed(
+        source: HomeFeedSource.recommend,
+        order: WorkOrder.release,
+        sort: SortDirection.asc,
+      );
+      expect(notifications, 1);
+      await settings.flush();
+      final reloaded = await AppSettings.load();
+      expect(reloaded.homeFeedSource, HomeFeedSource.recommend);
+      expect(reloaded.defaultOrder, WorkOrder.release);
+      expect(reloaded.defaultSort, SortDirection.asc);
+      settings.removeListener(listener);
     });
 
     test('seedColorValue 可清除', () async {

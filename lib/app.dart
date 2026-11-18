@@ -23,6 +23,7 @@ import 'state/playback_list_state.dart';
 import 'state/playback_source_state.dart';
 import 'state/playlist_state.dart';
 import 'state/search_state.dart';
+import 'state/server_playlists_state.dart';
 import 'state/user_reviews_state.dart';
 import 'ui/shell/app_shell.dart';
 
@@ -42,6 +43,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
   late final CollectionState _collection;
   late final SearchState _search;
   late final UserReviewsState _userReviews;
+  late final ServerPlaylistsState _serverPlaylists;
   late final DownloadsState _downloads;
   late final AsrState _asr;
   late final PlaybackController _playback;
@@ -67,6 +69,10 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
       historyLimit: _services.settings.searchHistoryLimit,
     );
     _userReviews = UserReviewsState(api: _services.api, auth: _services.auth);
+    _serverPlaylists = ServerPlaylistsState(
+      api: _services.api,
+      auth: _services.auth,
+    );
     _downloads = DownloadsState(_services);
     _downloads.initialize();
     _asr = AsrState(_services);
@@ -129,6 +135,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
     _asr.dispose();
     _search.dispose();
     _userReviews.dispose();
+    _serverPlaylists.dispose();
     _translation.dispose();
     _playbackList.dispose();
     _playlists.dispose();
@@ -151,6 +158,9 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<AsrState>.value(value: _asr),
         ChangeNotifierProvider<SearchState>.value(value: _search),
         ChangeNotifierProvider<UserReviewsState>.value(value: _userReviews),
+        ChangeNotifierProvider<ServerPlaylistsState>.value(
+          value: _serverPlaylists,
+        ),
         ChangeNotifierProvider<PlaybackListState>.value(value: _playbackList),
         ChangeNotifierProvider<PlaylistState>.value(value: _playlists),
         ChangeNotifierProvider<PlaybackSourceState>.value(

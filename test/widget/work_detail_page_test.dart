@@ -166,17 +166,31 @@ void main() {
     expect(harness.playbackSource.playlistName, isNull);
   });
 
-  testWidgets('收藏按钮切换收藏状态', (tester) async {
+  testWidgets('收藏按钮：点击自动标记进度「在听」，长按打开播放列表面板', (tester) async {
+    await tester.runAsync(() => harness.auth.login('u', 'p'));
+    await tester.pump();
     await pumpDetail(tester);
     expect(find.byIcon(Icons.favorite_border_rounded), findsWidgets);
-    final favorite = find.byTooltip('收藏（长按收藏到歌单）');
+    final favorite = find.byTooltip('收藏并标记为在听（长按加入播放列表）');
     await ensureInList(tester, favorite);
     await tester.tap(favorite);
     await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await pumpFrames(tester, count: 6);
     await flushTimers(tester);
 
-    expect(harness.collection.isFavorite(TestData.work(0).id), isTrue);
+    final calls = harness.api.putReviewCalls;
+    expect(calls, isNotEmpty);
+    expect(calls.last.progress, 'listening');
+    expect(
+      harness.userReviews.snapshotForWork(TestData.work(0)).progress,
+      'listening',
+    );
+
+    // 长按打开「加入播放列表」面板（此时工具提示已变为「已收藏」）。
+    await tester.longPress(find.byIcon(Icons.favorite_rounded).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('加入播放列表'), findsOneWidget);
   });
 
   testWidgets('第六轮头部：封面+完整标题、标签无 #/DLsite、社团+声优合并、操作区圆形图标', (tester) async {
@@ -194,7 +208,7 @@ void main() {
     expect(find.text('播放全部'), findsOneWidget);
     expect(find.text('下载全部'), findsNothing);
     expect(find.byTooltip('下载全部'), findsOneWidget);
-    expect(find.byTooltip('收藏（长按收藏到歌单）'), findsOneWidget);
+    expect(find.byTooltip('收藏并标记为在听（长按加入播放列表）'), findsOneWidget);
     // 标题字号收紧到 16（保持 w600 加粗、不截断）。
     final titleText = tester.widget<Text>(find.text(work.title).first);
     expect(titleText.style?.fontSize, 16);

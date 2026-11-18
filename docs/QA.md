@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-18（第二十三轮：asmr.one 首页排序 / 搜索 / 收藏·评价·进度列表对齐）
+> 负责人：qa-verifier · 最后更新：2026-11-18（资料库 / 收藏与歌单整理：首页排序合并升降序、热门推荐入信息流、收藏=我的评价、歌单=账号播放列表、卡片流统一、启动图标浅粉底）
 
 ## 1. 结论摘要
 
@@ -14,7 +14,7 @@
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **60 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 第二十三轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,849,326 bytes / 64.71 MB**，**2026-11-18 15:53:44** 构建，Gradle 154.5s，SHA256 `12541C1E5A3623AA680527D2F1FF868FFE4D8C3E3DCD729D4DBC746A24375558`）；3 个 ABI `libapp.so` 无真实 Key（`sk-` 仅为输入框占位提示）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,891,390 bytes / 64.74 MB**，**2026-11-18 17:54:00** 构建，Gradle 131.9s，SHA256 `2245F3CE4AF7273B58CE16CBD82151C879C1C49B0B3A36151BC17F6ACEFF53F5`）；3 个 ABI `libapp.so` 无真实 Key（`sk-` 仅为输入框占位提示）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -131,6 +131,20 @@
 | 卡片元信息 | 作品卡片「编号 + 发布日期」行硬约束：辅助小字缩放封顶 1.2×、两段各占半宽 + `FittedBox(scaleDown)`，系统超大字号 / 窄卡片下不重叠、不截断 | `work_card_test` 新增 2.5× / 3.0× 字号 + 120dp 窄卡片回归（7 用例） |
 | 暗色标签 | 作品卡片 / 列表行标签 pill 暗色下提亮一档 + 0.8dp 细描边（`AppSurfaces.pillTint` / `pillBorder`），浅色模式不变 | `work_card_test`（暗色标签底色亮度 > 卡片、描边存在） |
 | 详情文件树 | 目录行标题 w400→w600（高于文件行 w500）、图标与名称间距 4→10dp、缩进步长 24→30dp（子项标题仍与父文件夹名左对齐）；展开 / 收起改用 `SliverAnimatedList` + `SizeTransition/FadeTransition` 180ms 动画 | `detail_file_tree_test`（14 用例，含动画中途高度断言） |
+| 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
+
+### 1.12 资料库 / 收藏与歌单整理（2026-11-18，build 10）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 首页信息流 | 移除「仅字幕」；排序按 `WorkSortField` 每字段一行，右侧升序 / 降序切换（选中行显示方向按钮，随机字段无方向）；数据源 chips：最新作品 / 热门作品 / 推荐作品，选择后信息流走对应接口并分页；删除首页热门 / 推荐横向区块与设置「个性化推荐」分组 | `home_page_test`、`home_search_test`、`utils_test`、`state_test`；设备截图 `round24_04_sort_direction.png` / `round24_05_popular_feed.png` |
+| 收藏 = 账号我的评价 | 资料库收藏页改为 `UserReviewsState` 服务端列表，默认「我的评价」；范围 chips（我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置）保留；统一 masonry `WorkCard` 卡片流，长按卡片打开评价面板；移除本地收藏夹入口 | `library_review_lists_test`、`collection_page_test`；设备截图 `round24_06_library_favorites.png`（真实账号 109 个作品） |
+| 歌单 = 账号播放列表 | 新增 `/api/playlist/*` API、`ServerPlaylist`、`ServerPlaylistsState`；资料库播放列表页分「账号播放列表」（新建 / 重命名 / 删除，隐藏 `__SYS_` 系统列表）与「本地歌单」；账号播放列表详情作品使用卡片流，长按可移出 | `collection_page_test`（账号列表展示 / 新建 / 详情卡片流）、fake API 覆盖；设备截图 `round24_07_library_playlists.png` |
+| 收藏按钮语义 | 详情页 / 播放页点击收藏 = 自动标记进度「在听」（再次点击取消；有评分 / 文字时只清进度），长按 = 加入账号播放列表 / 本地歌单；五个进度与评价面板不变 | `work_detail_page_test`、`player_page_test`、`user_reviews_state` |
+| 资料库作品列表统一 | 收藏 / 账号播放列表详情 / 历史均使用 `WorkCard` masonry 卡片流，无特殊列表行 | `collection_page_test`、`library_review_lists_test` |
+| 详情文件树 | 已展开与未展开文件夹图标同色（`onSurfaceVariant`）；图标与名称间距 10dp、缩进 30dp、目录字重 w600；展开 / 收起 180ms 动画（上一轮特性保持） | `detail_file_tree_test`（14 用例）；设备截图 `round24_09_detail_tree.png` |
+| 专辑模式 | 默认列表不显示序号，命名播放列表保留序号；两种行高一致 | `detail_album_test` |
+| 启动图标 | 背景 `#F8BBD0`（浅粉）+ 白色图形；自适应 108dp / 66dp safe zone / monochrome / iOS / Windows 同源保留 | `launcher_icon_test`（含真实 PNG 像素守卫）；设备截图 `round24_08_launcher_icon.png` |
 | 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
 
 ## 2. 测试矩阵
@@ -264,8 +278,9 @@ All tests passed!   (710 / 710)
 | Android 真机运行（第二十一轮 细节修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十一轮验收通过**：① **歌词页**：标题区无封面缩略图，作品名（多行完整换行、不跑马灯）与文件名（16-17sp 换行）正常；② **详情页**：WAV 目录副信息行「子文件夹数量」图标为实心（♪5 🎬5 ■1），仍排最后；③ **迷你播放器**：第一行/第二行跑马灯正常，文字裁切在控件内、不再越界（长标题下与右侧播放/队列按钮不重叠）；④ **资料库**：底部浮动切换改为**始终模糊的半透明玻璃胶囊**（不再走 `GlassContainer` 的降级实心背景），列表/网格底部留白小于胶囊高度——滚动到底时最后一行会部分位于胶囊之后，可透过玻璃看到模糊内容，形成真正的「浮在内容上」效果，且无阴影；⑤ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
 | Android Release APK（第二十二轮 Bilibili 翻译 + 图片翻译） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,635,834 bytes / 64.50 MB**，debug 签名；**2026-11-18 12:36:47** 构建，Gradle **113.4s**，SHA256 `5748C4980ADB2751E8D413416AA32A6038E1F27ABFCF69A2F81C7AF9B816647C`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key**（`sk-...` 仅为设置页 API Key 输入框占位提示）；体积较上轮 +262,364 bytes（新增 Bilibili 客户端 / 图片压缩 / 并列面板） |
 | Android 真机运行（第二十二轮 Bilibili 翻译 + 图片翻译） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ release 包 + ASMR One 真实网络 + 哔哩哔哩 Index-Translate 真实免费接口 | ✅ **第二十二轮验收通过**：① **设置 → 翻译**：场景渠道下拉为「LLM / Bing / B站」，新增「图片翻译」场景（固定 B站 视觉渠道）；「哔哩哔哩免费通道」说明为「B站 Index-Translate · 无需 Key · 支持文本与图片翻译」，模型尺寸 chips = **2B 轻量 / 9B 均衡（默认）/ 35B-A3B 旗舰**；「测试连接」同时返回三行：`LLM 未配置 API Key`、`Bing 免费通道正常 · 1119 ms`、`哔哩哔哩免费通道正常 · 127 ms`；② **文本翻译**：作品标题场景切到 B站 后，首页/详情标题被翻译为中文（如「魔性继女的反向NTR造人性爱…」「由你的小弟弟决定预算的学生会」）；③ **图片翻译（并列不弹窗）**：RJ01699648「02 【愛里】.png」（1750×1313 / 2.28 MB，第三方 CDN）→ 图集右上角翻译按钮 → 图片下方出现内嵌译文面板，图片仍可缩放/翻页；9B 结果出现重复行，切 **35B-A3B** chips 后立即重译出逐行译文（CHARACTER / cv. 日向葵ゆか様 / 黑崎爱里 / 年龄 15 岁 职业 继女JK / …）；④ **翻页联动**：面板开启时左滑到 3/8「03 ストーリー.png」自动重建面板并翻译（❤️ 故事 / STORY / 逆NTR×财产榨取 / …），图片与译文同时可见；⑤ **收起同步**：收起面板后回到 3/8 全屏图（页码与图片一致；修复了收起后错位到相邻页的问题）；⑥ **无文字图片**：8/8 纯插画翻译结果为「图片中没有检测到可翻译的文字」，复制禁用；⑦ 冒烟：首页/详情/播放/资料库/档案/设置正常，无 overflow。截图见 §5 |
-| Android Release APK（第二十三轮 asmr.one 页面逻辑对齐） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,849,326 bytes / 64.71 MB**，debug 签名；**2026-11-18 15:53:44** 构建，Gradle **154.5s**，SHA256 `12541C1E5A3623AA680527D2F1FF868FFE4D8C3E3DCD729D4DBC746A24375558`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**无真实 API Key**（`sk-` 仅设置页占位提示、`api.deepseek.com` 为默认 Endpoint 常量，无 `sk-`+长随机串）；体积较上轮 +131,572 bytes（新增首页区块 / 排序预设 / 评价面板 / 服务端列表，另含卡片元信息硬约束修复，体积不变） |
+| Android Release APK（资料库 / 收藏与歌单整理） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,891,390 bytes / 64.74 MB**，debug 签名；**2026-11-18 17:54:00** 构建，Gradle **131.9s**，SHA256 `2245F3CE4AF7273B58CE16CBD82151C879C1C49B0B3A36151BC17F6ACEFF53F5`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**无真实 API Key**（`sk-` 仅设置页占位提示、`api.deepseek.com` 为默认 Endpoint 常量，无 `sk-`+长随机串）；体积较上轮 +42,064 bytes（首页信息流数据源与排序方向、账号播放列表、收藏=我的评价卡片流、启动图标与专辑序号调整） |
 | Android 真机运行（第二十三轮 asmr.one 页面逻辑对齐） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + ASMR One 真实网络 | ✅ **第二十三轮验收通过**：① **首页**：信息流工具条显示「最新收录」+ 仅字幕 + 随心听；顶部「热门作品」横向区块（`recommender/popular` 真实数据，推荐与热门前 3 相同按规则隐藏）；② **排序**：打开排序面板可见 14 项（发售日期倒序 / 最新收录（勾选）/ 我的评价倒序 / … / RJ号倒序 / RJ号顺序 / 全年龄顺序 / 随机排序 / 更好随机）；选「随机排序」后标签与信息流立即切换、筛选入口出现条件角标（1）；③ **筛选 / 高级搜索**：筛选面板「排序方式 → 最新收录」+ 仅中文字幕 / 隐藏 R18 开关；高级搜索含标签 / 社团 / 声优 + 排序预设 + **评分下限 4.7+/4.75+/4.8+/4.85+/4.9+/4.95+**、销量 / 价格 / 时长（20m+…1.2h+）/ 年龄分级 / 语言 chips + DSL 提示；④ **详情评价入口**：详情操作行新增评价圆按钮，匿名点击提示「请先登录后再评价或标记进度」；详情元信息行显示服务器返回的「进度：在听」；⑤ **资料库**：收藏 Tab 顶部范围 chips（收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置），本地收藏正常（1 个作品）；切「想听」显示「登录后可查看我的评价与进度」登录提示；⑥ **系统超大字号（font_scale=2.0）**：卡片「编号 + 日期」行仍单行左右对齐、无重叠 / 无截断（辅助小字限幅 1.2×），其余 UI 按系统字号放大；恢复 1.0 后布局正常；⑦ **暗色模式**：卡片标签（普通 tag / 全年龄 / R18 / 社团 / 声优）提亮并有细描边、不再与卡片融合；**详情文件树**：目录标题字重明显重于文件行、文件夹图标与名称间距加大且子项标题与父文件夹名左对齐、展开 / 收起动画自然；⑧ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常，无 overflow。截图见 §5 |
+| Android 真机运行（资料库 / 收藏与歌单整理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实账号 / ASMR One 网络 | ✅ **本整理轮验收通过**：① 首页工具条**无「仅字幕」**，排序面板每字段一行 + 选中行右侧升序 / 降序（随机字段无方向），数据源 chips 最新 / 热门 / 推荐可选（切「最新收录 · 降序」生效）；② **收藏页**（真实账号 109 个作品）为「我的评价」卡片流 + 五个进度 chips + 排序下拉，无本地收藏夹入口；③ **播放列表页**分「账号播放列表」（系统 `__SYS_` 列表已隐藏）与「本地歌单」，两者均有新建入口；④ **详情**：账号已有「进度：在听」时收藏按钮为实心；已展开目录（mp3）与收起目录（插图）的文件夹图标**同色**，目录图标与名称间距加大、子项标题与父文件夹名左对齐；⑤ **启动图标**为浅粉 `#F8BBD0` 底 + 白色图形；⑥ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常。写操作（新建播放列表 / 加入 / 移出 / 收藏标记「在听」）由 widget 测试 + fake API 验证（未在真实账号创建测试数据），截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -299,6 +314,8 @@ All tests passed!   (710 / 710)
 第二十三轮（asmr.one 首页 / 搜索 / 收藏页逻辑对齐）验收截图（本地、gitignored，不提交）：`r23_01_home.png`（首页工具条「最新收录 / 仅字幕 / 随心听」+ 热门作品横向区块）、`r23_02_sort_picker.png`（14 种排序预设，最新收录勾选）、`r23_03_home_random_sort.png`（切换随机排序后标签与条件角标）、`r23_05_detail_progress.png`（详情操作行新增评价按钮 + 元信息「进度：在听」）、`r23_06_review_login_gate.png`（匿名点评价提示「请先登录后再评价或标记进度」）、`r23_07_filter_sheet.png`（筛选面板「排序方式 → 最新收录」+ 仅中文字幕 / 隐藏 R18）、`r23_08_advanced_top.png` / `r23_09_advanced_filters.png`（高级搜索：评分下限 4.7+~4.95+、销量 / 价格 / 时长 20m+~1.2h+ / 年龄分级 / 语言 chips）、`r23_11_library_scopes.png`（资料库收藏 Tab 范围 chips：收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置）、`r23_12_library_login_required.png`（服务端范围未登录提示「登录后可查看我的评价与进度」）。
 
 卡片元信息硬约束验收截图（本地、gitignored，不提交）：`r24_01_card_fontscale1.png`（系统字号 1.0：编号左 / 日期右，正常小灰字）、`r24_02_card_fontscale2.png`（系统字号 **2.0×**：其余文字明显放大，卡片「编号 + 日期」行仍完整单行、左右对齐、无重叠无截断，验证限幅 + 等比缩小生效）。
+
+本整理轮验收截图（本地、gitignored，不提交）：`round24_02_sort_panel.png`（首页信息流面板：数据源 最新 / 热门 / 推荐 + 排序字段，无「仅字幕」）、`round24_04_sort_direction.png`（「最新收录」选中行右侧的升序 / 降序按钮）、`round24_05_popular_feed.png`（首页信息流切换后的卡片流与工具条）、`round24_06_library_favorites.png`（收藏页 = 真实账号「我的评价」卡片流 + 五个进度 chips）、`round24_07_library_playlists.png`（账号播放列表 + 本地歌单两段）、`round24_08_launcher_icon.png`（启动器中的浅粉底白色图标）、`round24_09_detail_tree.png`（详情：进度在听 / 收藏实心，展开与收起文件夹图标同色、目录与子项左对齐）。
 
 第二十三轮细节修复验收截图（本地、gitignored，不提交）：`r25_01_card_dark.png`（**暗色模式**首页卡片：普通标签 / R18 / 声优标签底色明显亮于卡片并带细描边，不再与背景融合）、`r25_02_folder_tree_light.png`（详情文件树：目录「mp3 / 无音效版」标题字重高于文件行、文件夹图标与名称间距加大，子项音频标题与父文件夹名左对齐）。
 
