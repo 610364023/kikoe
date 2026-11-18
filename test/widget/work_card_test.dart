@@ -5,6 +5,7 @@ import 'package:flutter/material.dart'
         Center,
         Container,
         Icons,
+        RichText,
         Scaffold,
         SingleChildScrollView,
         SizedBox,
@@ -12,6 +13,7 @@ import 'package:flutter/material.dart'
         TextAlign,
         Theme,
         ValueKey;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/data/models/work.dart';
@@ -34,7 +36,16 @@ void main() {
   });
 
   /// 以手机网格列宽（约 177）渲染单张卡片，避免桌面宽度下的布局差异。
-  Future<void> pumpCard(WidgetTester tester, Work work) async {
+  ///
+  /// [textScale] 用于模拟用户把系统字号调大；[width] 用于模拟窄卡片。
+  Future<void> pumpCard(
+    WidgetTester tester,
+    Work work, {
+    double textScale = 1.0,
+    double width = 177,
+  }) async {
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
     await setPhoneSurface(tester);
     await drainImageCacheTimers(tester);
     await tester.pumpWidget(
@@ -42,7 +53,7 @@ void main() {
         Scaffold(
           body: SingleChildScrollView(
             child: Center(
-              child: SizedBox(width: 177, child: WorkCard(work: work)),
+              child: SizedBox(width: width, child: WorkCard(work: work)),
             ),
           ),
         ),
@@ -221,5 +232,64 @@ void main() {
     expect(find.text('无日期作品'), findsOneWidget);
     expect(find.text('RJ0999999'), findsOneWidget);
     expect(find.text('无糖可乐'), findsOneWidget);
+  });
+
+  testWidgets('卡片硬约束：系统超大字号下编号与日期不重叠、不截断', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work, textScale: 2.5);
+    expect(tester.takeException(), isNull, reason: '不得出现 Row overflow');
+
+    final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
+    final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
+    expect(workNoFinder, findsOneWidget);
+    expect(dateFinder, findsOneWidget);
+
+    final cardRect = tester.getRect(cardFinder());
+    final workNoRect = tester.getRect(workNoFinder);
+    final dateRect = tester.getRect(dateFinder);
+    // 编号在左、日期在右，二者绝不重叠；且都收在卡片内容区内。
+    expect(
+      workNoRect.right,
+      lessThanOrEqualTo(dateRect.left + 0.5),
+      reason: '编号与日期不得相撞',
+    );
+    expect(workNoRect.left, greaterThanOrEqualTo(cardRect.left));
+    expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
+    // 不截断：单行文本没有触发 maxLines 截断。
+    expect(
+      tester.renderObject<RenderParagraph>(workNoFinder).didExceedMaxLines,
+      isFalse,
+    );
+    expect(
+      tester.renderObject<RenderParagraph>(dateFinder).didExceedMaxLines,
+      isFalse,
+    );
+
+    // 11sp 辅助小字的缩放封顶 1.2×（不随系统字号无限放大）。
+    final workNoRichText = tester.widget<RichText>(
+      find.descendant(of: workNoFinder, matching: find.byType(RichText)),
+    );
+    expect(
+      workNoRichText.textScaler.scale(11),
+      lessThanOrEqualTo(11 * 1.2 + 0.01),
+      reason: '编号 / 日期属于辅助小字，最大只允许放大到 1.2 倍',
+    );
+  });
+
+  testWidgets('卡片硬约束：窄卡片 + 超大字号时等比缩小而不越界', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work, textScale: 3.0, width: 120);
+    expect(tester.takeException(), isNull);
+
+    final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
+    final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
+    final cardRect = tester.getRect(cardFinder());
+    final workNoRect = tester.getRect(workNoFinder);
+    final dateRect = tester.getRect(dateFinder);
+    expect(workNoRect.right, lessThanOrEqualTo(dateRect.left + 0.5));
+    expect(workNoRect.left, greaterThanOrEqualTo(cardRect.left));
+    expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
+    expect(find.text(work.workNo), findsOneWidget);
+    expect(find.text('2026-10-01'), findsOneWidget);
   });
 }

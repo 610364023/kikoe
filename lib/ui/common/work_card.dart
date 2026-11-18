@@ -105,32 +105,14 @@ class WorkCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // 编号与日期同一行：编号左对齐、日期右对齐（小灰字）。
+                    // 硬约束：系统超大字号下也不得换行 / 截断 / 相互挤压，
+                    // 见 [_WorkCardMetaLine]（字号放大幅度封顶 + FittedBox 等比缩小）。
                     if (workNo.isNotEmpty || release.isNotEmpty) ...[
-                      Row(
-                        children: [
-                          if (workNo.isNotEmpty)
-                            Expanded(
-                              child: Text(
-                                workNo,
-                                key: ValueKey('work-card-workno-${work.id}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                textAlign: TextAlign.left,
-                                style: metaStyle,
-                              ),
-                            )
-                          else
-                            const Spacer(),
-                          if (release.isNotEmpty)
-                            Text(
-                              FormatUtils.date(work.release),
-                              key: ValueKey('work-card-date-${work.id}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: metaStyle,
-                            ),
-                        ],
+                      _WorkCardMetaLine(
+                        workId: work.id,
+                        workNo: workNo,
+                        releaseDate: release,
+                        style: metaStyle,
                       ),
                       const SizedBox(height: 2),
                     ],
@@ -553,6 +535,83 @@ class WorkListTile extends StatelessWidget {
       subtitle: subtitle,
       showProgress: showProgress,
       progress: progress,
+    );
+  }
+}
+
+/// 卡片顶部「编号（左）+ 发布日期（右）」元信息行。
+///
+/// 硬约束（用户反馈：系统字号调大后编号与日期相撞 / 截断）：
+/// 1. 该行属于 11sp 辅助信息，**文字缩放最大只跟随系统到 1.2×**
+///    （`MediaQuery.withClampedTextScaling`），不再无限放大；
+/// 2. 编号与日期各占一半可用宽度，内容超宽时由 `FittedBox(scaleDown)`
+///    等比缩小，**绝不换行、绝不省略号截断、绝不越界挤压另一侧**；
+/// 3. 两侧保持「编号贴左、日期贴右」，正常字号下视觉与之前一致。
+class _WorkCardMetaLine extends StatelessWidget {
+  const _WorkCardMetaLine({
+    required this.workId,
+    required this.workNo,
+    required this.releaseDate,
+    required this.style,
+  });
+
+  /// 元信息行允许的最大文字缩放倍数（辅助小字，避免跟随系统字号无限放大）。
+  static const double maxTextScaleFactor = 1.2;
+
+  final int workId;
+  final String workNo;
+  final String releaseDate;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasWorkNo = workNo.isNotEmpty;
+    final hasDate = releaseDate.isNotEmpty;
+    if (!hasWorkNo && !hasDate) return const SizedBox.shrink();
+    final row = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        if (hasWorkNo)
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                workNo,
+                key: ValueKey('work-card-workno-$workId'),
+                maxLines: 1,
+                softWrap: false,
+                textAlign: TextAlign.left,
+                style: style,
+              ),
+            ),
+          )
+        else
+          const Spacer(),
+        if (hasWorkNo && hasDate) const SizedBox(width: 6),
+        if (hasDate)
+          Flexible(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  FormatUtils.date(releaseDate),
+                  key: ValueKey('work-card-date-$workId'),
+                  maxLines: 1,
+                  softWrap: false,
+                  textAlign: TextAlign.right,
+                  style: style,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: maxTextScaleFactor,
+      child: row,
     );
   }
 }

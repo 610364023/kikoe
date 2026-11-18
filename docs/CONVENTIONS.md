@@ -48,6 +48,10 @@
 - **作品卡片**：统一用 `WorkCard`（masonry 场景）；卡片**无阴影**，用 `outlineVariant` α0.55 的
   1px 淡描边；圆角 12、标题 13sp；信息区顺序固定为「编号 + 日期同一行（编号左、日期右）→ 标题 →
   社团灰字（前置组/社团小图标，不用 pill）→ 其它 pill」；不展示评分/销量；封面不叠编号/日期徽章。
+  **编号 + 日期元信息行必须使用 `_WorkCardMetaLine` 硬约束**：文字缩放封顶 **1.2×**
+  （`MediaQuery.withClampedTextScaling`）、两段各占一半可用宽度、超宽时 `FittedBox(scaleDown)`
+  等比缩小；**禁止**退回普通 `Row` + 无约束 `Text`（系统超大字号下会相撞 / 省略号截断）。
+  该行必须保持单行 `softWrap: false`，号码贴左、日期贴右；回归测试见 `work_card_test.dart`（2.5× / 3.0× 字号 + 120dp 窄卡片）。
 - **设置页**：整体密度由 `SettingsPage._compactSettingsTheme` 统一控制（字号、ListTile 上下对称
   `minVerticalPadding/contentPadding`、`titleAlignment.center`）；分组卡片内**不逐行画分割线**
   （用卡片 + 行间距区分）；长说明优先缩短/换行，不用 ellipsis 截断。
