@@ -64,6 +64,7 @@ Future<TranslationController> _controller({
     cache: TranslationCache.memory(),
     deepseekApi: _FakeApi()..refuse = refuse,
     bingApi: _FakeApi()..refuse = refuse,
+    bilibiliApi: _FakeApi()..refuse = refuse,
   );
   await controller.initialize();
   return controller;
@@ -306,6 +307,8 @@ void main() {
       expect(find.text('LLM Endpoint'), findsOneWidget);
       expect(find.text('LLM API Key'), findsOneWidget);
       expect(find.text('Bing 免费通道'), findsOneWidget);
+      expect(find.text('哔哩哔哩免费通道'), findsOneWidget);
+      expect(find.text('模型尺寸'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
       // 渠道名统一显示 LLM（不再出现 DeepSeek 用户可见文案）。
       expect(find.textContaining('DeepSeek'), findsNothing);
@@ -336,6 +339,45 @@ void main() {
       controller.dispose();
     });
 
+    testWidgets('哔哩哔哩模型尺寸可切换，图片场景仅支持 B站 渠道', (tester) async {
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      expect(controller.bilibiliModel, BilibiliModelSize.medium);
+      final smallChip = find.byKey(
+        const Key('translation-bilibili-model-small'),
+      );
+      await tester.ensureVisible(smallChip);
+      await tester.pumpAndSettle();
+      await tester.tap(smallChip);
+      await tester.pumpAndSettle();
+      expect(controller.bilibiliModel, BilibiliModelSize.small);
+
+      final imageTile = find.widgetWithText(ListTile, '图片翻译');
+      await tester.ensureVisible(imageTile);
+      await tester.pumpAndSettle();
+      expect(find.text('作品图片中的文字（视觉翻译，需视觉渠道）'), findsOneWidget);
+      final dropdown = find.descendant(
+        of: imageTile,
+        matching: find.byType(DropdownButton<TranslationProvider>),
+      );
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      // 图片场景下拉只有 B站 一项（当前值 + 菜单项）。
+      expect(find.text('B站'), findsNWidgets(2));
+      await tester.tap(find.text('B站').last);
+      await tester.pumpAndSettle();
+      expect(
+        controller.providerFor(TranslationScene.image),
+        TranslationProvider.bilibili,
+      );
+      controller.dispose();
+    });
+
     testWidgets('思考等级为文本框：默认 none，可自由填写并保存', (tester) async {
       final controller = await _controller();
       await tester.pumpWidget(
@@ -346,10 +388,7 @@ void main() {
       );
       final field = find.byKey(const Key('translation-thinking-field'));
       expect(field, findsOneWidget);
-      expect(
-        (tester.widget<TextField>(field).controller?.text),
-        'none',
-      );
+      expect((tester.widget<TextField>(field).controller?.text), 'none');
 
       await tester.enterText(field, 'medium');
       await tester.testTextInput.receiveAction(TextInputAction.done);

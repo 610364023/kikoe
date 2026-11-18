@@ -72,6 +72,10 @@
   「硬背景卡片」）；**不使用阴影**；列表/网格内部底部留白要**小于胶囊占用高度**，滚动到底时
   最后一行可部分位于胶囊之后（透过半透明玻璃可见），以形成「浮在内容上」的效果；空态用
   非滚动内边距避免被遮挡。
+- **图片翻译面板**：翻译结果必须与图片预览**并列同时展示**（`ImageTranslationPanel`）——竖屏
+  图片在上 / 译文在下，横屏图片在左 / 译文在右；**禁止使用弹窗、BottomSheet 或任何遮挡图片的
+  浮层**。展开 / 收起会改变 PageView 视口高度，需在帧末校准回当前页；切换图片时重建面板自动
+  翻译当前页；译文区域独立滚动，图片仍须可缩放 / 拖动 / 翻页。
 - 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
   文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
 - 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。
@@ -94,6 +98,16 @@
   成功后 5 分钟冷却；只拉取 `filter=marked`（`/api/review` 是进度+收藏混合列表，不能整表
   当收藏）；失败不弹 SnackBar，仅通过 `CloudSyncStatusIcon`（档案页/资料库右上角）提示离线，
   点击重试。禁止在页面里新增「立即同步」入口或同步失败 SnackBar。
+- **翻译渠道**：文本渠道实现 `TranslationApi`（`translateText` / `translateLines` / `ping`），
+  视觉渠道额外实现 `ImageTranslationApi`。免费无鉴权渠道（Bing / 哔哩哔哩）不得要求 API Key；
+  对接 Index-Translate 这类翻译模型时必须使用官方提示词模板、带 `User-Agent` 并显式关闭思考
+  （`chat_template_kwargs.enable_thinking=false`）；失败一律回退原文，不向 UI 抛错。
+- **图片翻译**：上传前按最长边 1600px 缩放 / 压缩（BMP/GIF 统一转 PNG），image URL 使用
+  `data:<mime>;base64,...`；提示词必须约束「只输出文字译文、不描述画面、无文字输出
+  `NO_TEXT`」；无文字标记在 UI 显示友好提示且禁用复制。图片缓存 key = 场景 + 语言 + 渠道模型
+  尺寸 + 图片字节 sha256；切换模型尺寸后必须重新请求。
+- **第三方 CDN 鉴权**：图片 / 资源与服务器不同源时**禁止携带服务器 token**；`KikoeruApi` 的
+  Dio 拦截器通过 `extra['kikoe_skip_auth'] = true` 跳过注入（`fetchBytes` 已自动设置）。
 
 ## 6. 测试
 

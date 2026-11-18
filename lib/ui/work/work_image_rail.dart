@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,6 +9,7 @@ import '../../app_services.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../common/states.dart';
+import '../translation/image_translation_panel.dart';
 
 /// 打开作品图片全屏图集（供图片轨道与文件列表的图片行共用）。
 Future<void> showWorkImageGallery(
@@ -203,62 +205,99 @@ class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
     super.dispose();
   }
 
+  /// 当前是否展开「图片翻译」面板（与图片预览并列，非弹窗）。
+  bool _translationVisible = false;
+
+  /// 用哔哩哔哩 Index-Translate 视觉接口翻译当前图片中的文字。
+  ///
+  /// 翻译结果以内嵌面板形式与图片同时展示：竖屏在图片下方、横屏在图片右侧，
+  /// 图片仍可缩放 / 翻页，译文可独立滚动。
+  void _setTranslationVisible(bool visible) {
+    if (_translationVisible == visible) return;
+    setState(() => _translationVisible = visible);
+    // 面板展开 / 收起会改变 PageView 视口高度，部分机型上分页偏移会被
+    // 修正到相邻页；帧末跳回当前页，保证图片与页码一致。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final page = _controller.page;
+      if (page == null || page.round() != _index) {
+        _controller.jumpToPage(_index);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Dialog.fullscreen(
-      backgroundColor: Colors.black,
-      child: SafeArea(
-        child: Stack(
-          children: [
-            PageView.builder(
-              controller: _controller,
-              itemCount: widget.urls.length,
-              onPageChanged: (value) => setState(() => _index = value),
-              itemBuilder: (context, index) {
-                return InteractiveViewer(
-                  minScale: 1,
-                  maxScale: 4,
-                  child: Center(
-                    child: CachedNetworkImage(
-                      imageUrl: widget.urls[index],
-                      httpHeaders: context
-                          .read<AppServices>()
-                          .api
-                          .authHeadersFor(widget.urls[index]),
-                      fit: BoxFit.contain,
-                      placeholder: (_, __) => const Center(
-                        child: SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: CircularProgressIndicator(strokeWidth: 2.4),
-                        ),
-                      ),
-                      errorWidget: (_, __, ___) => const Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.broken_image_outlined,
-                              color: Colors.white54,
-                              size: 40,
-                            ),
-                            SizedBox(height: 8),
-                            Text(
-                              '图片加载失败',
-                              style: TextStyle(color: Colors.white54),
-                            ),
-                          ],
-                        ),
-                      ),
+    final services = context.read<AppServices>();
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height;
+    final currentUrl = widget.urls[_index];
+
+    final imageArea = Stack(
+      children: [
+        PageView.builder(
+          controller: _controller,
+          itemCount: widget.urls.length,
+          onPageChanged: (value) => setState(() => _index = value),
+          itemBuilder: (context, index) {
+            return InteractiveViewer(
+              minScale: 1,
+              maxScale: 4,
+              child: Center(
+                child: CachedNetworkImage(
+                  imageUrl: widget.urls[index],
+                  httpHeaders: context.read<AppServices>().api.authHeadersFor(
+                    widget.urls[index],
+                  ),
+                  fit: BoxFit.contain,
+                  placeholder: (_, __) => const Center(
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(strokeWidth: 2.4),
                     ),
                   ),
-                );
-              },
-            ),
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
+                  errorWidget: (_, __, ___) => const Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white54,
+                          size: 40,
+                        ),
+                        SizedBox(height: 8),
+                        Text('图片加载失败', style: TextStyle(color: Colors.white54)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('image-gallery-translate'),
+                tooltip: _translationVisible ? '收起翻译' : '翻译图片',
+                onPressed: () => _setTranslationVisible(!_translationVisible),
+                style: IconButton.styleFrom(
+                  backgroundColor: _translationVisible
+                      ? Theme.of(context).colorScheme.primary
+                      : Colors.black.withValues(alpha: 0.45),
+                  foregroundColor: _translationVisible
+                      ? Theme.of(context).colorScheme.onPrimary
+                      : Colors.white,
+                ),
+                icon: const Icon(Icons.translate_rounded),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
                 tooltip: '关闭',
                 onPressed: () => Navigator.of(context).maybePop(),
                 style: IconButton.styleFrom(
@@ -267,32 +306,65 @@ class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
                 ),
                 icon: const Icon(Icons.close_rounded),
               ),
-            ),
-            if (widget.urls.length > 1)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 20,
-                child: Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      '${_index + 1} / ${widget.urls.length}',
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
-                    ),
-                  ),
+            ],
+          ),
+        ),
+        if (widget.urls.length > 1)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 20,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '${_index + 1} / ${widget.urls.length}',
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
                 ),
               ),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
+    );
+
+    final panel = ImageTranslationPanel(
+      // 切换图片时重建面板：自动翻译当前页。
+      key: ValueKey<String>('image-translation-$_index'),
+      loadImage: () => services.api.fetchBytes(currentUrl),
+      onClose: () => _setTranslationVisible(false),
+    );
+
+    final Widget content;
+    if (!_translationVisible) {
+      content = imageArea;
+    } else if (landscape) {
+      // 横屏：图片在左、译文在右，可同时浏览。
+      content = Row(
+        children: [
+          Expanded(child: imageArea),
+          SizedBox(width: math.min(420.0, size.width * 0.46), child: panel),
+        ],
+      );
+    } else {
+      // 竖屏：图片在上、译文在下，可同时浏览。
+      content = Column(
+        children: [
+          Expanded(child: imageArea),
+          SizedBox(height: math.min(520.0, size.height * 0.46), child: panel),
+        ],
+      );
+    }
+
+    return Dialog.fullscreen(
+      backgroundColor: Colors.black,
+      child: SafeArea(child: content),
     );
   }
 }

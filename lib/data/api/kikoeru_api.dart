@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io' show Platform;
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
@@ -126,7 +127,9 @@ class KikoeruApi {
     ));
     dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) {
-        if (_token != null && _token!.isNotEmpty) {
+        // 显式跳过鉴权（第三方 CDN 的图片 / 资源），避免 token 泄漏。
+        final skipAuth = options.extra['kikoe_skip_auth'] == true;
+        if (!skipAuth && _token != null && _token!.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $_token';
         }
         handler.next(options);
@@ -134,7 +137,10 @@ class KikoeruApi {
       onError: (error, handler) async {
         final options = error.requestOptions;
         final alreadyRetried = options.extra['kikoe_auth_retried'] == true;
-        if (error.response?.statusCode == 401 && !alreadyRetried) {
+        final skipAuth = options.extra['kikoe_skip_auth'] == true;
+        if (error.response?.statusCode == 401 &&
+            !alreadyRetried &&
+            !skipAuth) {
           // 并发 401 共享同一次刷新；刷新完成后每个请求各自重试一次。
           final refresh = _refreshFuture ??= _runUnauthorizedCallback();
           try {
@@ -620,6 +626,54 @@ class KikoeruApi {
         throw ApiException('字幕需要登录后访问', type: ApiErrorType.unauthorized);
       }
       throw ApiException('获取字幕失败（$status）',
+          type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
+          statusCode: status);
+    } on DioException catch (e) {
+      throw ApiException.fromDio(e);
+    }
+  }
+
+  /// 下载二进制媒体资源（图片翻译等场景）。
+  ///
+  /// - 只对同源地址附带鉴权头（第三方 CDN 不会拿到 token）；
+  /// - 默认上限 [maxBytes]（20 MB），超过时抛 [ApiException] 防止内存峰值；
+  /// - 401 / 404 与 [fetchText] 一致转换成可读错误。
+  Future<Uint8List> fetchBytes(
+    String url, {
+    int maxBytes = 20 * 1024 * 1024,
+  }) async {
+    final target = resolveMediaUrl(url);
+    final authHeaders = authHeadersFor(target);
+    try {
+      final response = await _dio.get<List<int>>(
+        target,
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: authHeaders,
+          // 第三方 CDN 不带 token（拦截器也会读取该标记跳过注入）。
+          extra: {'kikoe_skip_auth': authHeaders.isEmpty},
+          validateStatus: (status) => status != null && status < 500,
+        ),
+      );
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        final data = response.data;
+        if (data == null || data.isEmpty) {
+          throw ApiException('图片内容为空', type: ApiErrorType.parse);
+        }
+        final bytes = Uint8List.fromList(data);
+        if (bytes.length > maxBytes) {
+          throw ApiException(
+            '图片过大（${(bytes.length / 1024 / 1024).toStringAsFixed(1)} MB）',
+            type: ApiErrorType.parse,
+          );
+        }
+        return bytes;
+      }
+      if (status == 401) {
+        throw ApiException('图片需要登录后访问', type: ApiErrorType.unauthorized);
+      }
+      throw ApiException('读取图片失败（$status）',
           type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
           statusCode: status);
     } on DioException catch (e) {

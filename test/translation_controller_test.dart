@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/services/translation/translation_cache.dart';
 import 'package:kikoe/services/translation/translation_client.dart';
 import 'package:kikoe/services/translation/translation_controller.dart';
+import 'package:kikoe/services/translation/translation_image.dart';
 import 'package:kikoe/services/translation/translation_models.dart';
 import 'package:kikoe/services/translation/translation_settings.dart';
 
@@ -46,12 +49,30 @@ class _FakeApi implements TranslationApi {
   }
 }
 
+/// 假哔哩哔哩 API：同时支持文本与图片翻译。
+class _FakeBilibiliApi extends _FakeApi implements ImageTranslationApi {
+  int imageCalls = 0;
+  String? imageResult = '图片译文';
+  TranslationImage? lastImage;
+
+  @override
+  Future<String?> translateImage(TranslationImage image) async {
+    imageCalls++;
+    lastImage = image;
+    return imageResult;
+  }
+}
+
+TranslationImage _image([List<int> bytes = const [1, 2, 3]]) =>
+    TranslationImage(bytes: Uint8List.fromList(bytes), mimeType: 'image/png');
+
 TranslationSettings _settings({
   bool enabled = true,
   String? apiKey = 'sk-test-key',
   TranslationLanguage language = TranslationLanguage.zhCN,
   String thinking = 'none',
   String? model,
+  BilibiliModelSize? bilibiliModel,
   Map<TranslationScene, bool>? scenes,
   Map<TranslationScene, TranslationProvider>? sceneProviders,
 }) => TranslationSettings.memory(
@@ -60,6 +81,7 @@ TranslationSettings _settings({
   targetLanguage: language,
   thinking: thinking,
   model: model,
+  bilibiliModel: bilibiliModel,
   scenes: scenes,
   sceneProviders: sceneProviders,
 );
@@ -69,13 +91,15 @@ Future<TranslationController> _build({
   TranslationCache? cache,
   TranslationApi? deepseekApi,
   TranslationApi? bingApi,
+  TranslationApi? bilibiliApi,
 }) async {
   final controller = TranslationController(
     settings: settings ?? _settings(),
     cache: cache ?? TranslationCache.memory(),
     deepseekApi: deepseekApi ?? _FakeApi(),
-    // 默认也给一个 fake Bing，避免测试意外走真实网络。
+    // 默认也给 fake Bing / 哔哩哔哩，避免测试意外走真实网络。
     bingApi: bingApi ?? _FakeApi(),
+    bilibiliApi: bilibiliApi ?? _FakeApi(),
   );
   await controller.initialize();
   return controller;
@@ -94,14 +118,21 @@ void main() {
       expect(controller.model, TranslationSettings.defaultModel);
       for (final scene in TranslationScene.values) {
         expect(controller.isSceneEnabled(scene), isTrue);
-        // 默认渠道为 DeepSeek。
-        expect(controller.providerFor(scene), TranslationProvider.deepseek);
+        // 文本场景默认 LLM；图片翻译默认哔哩哔哩免费视觉渠道。
+        expect(
+          controller.providerFor(scene),
+          scene == TranslationScene.image
+              ? TranslationProvider.bilibili
+              : TranslationProvider.deepseek,
+        );
       }
+      expect(controller.bilibiliModel, BilibiliModelSize.medium);
+      expect(controller.imageTranslationAvailable, isTrue);
       expect(controller.maskedApiKey, 'sk-t••••-key');
       controller.dispose();
     });
 
-    test('没有 API Key 时 DeepSeek 不可用，但 Bing 场景仍可用', () async {
+    test('没有 API Key 时 DeepSeek 不可用，但 Bing / 哔哩哔哩场景仍可用', () async {
       final controller = await _build(
         settings: _settings(
           apiKey: null,
@@ -111,6 +142,7 @@ void main() {
       expect(controller.configured, isFalse);
       expect(controller.isSceneAvailable(TranslationScene.title), isFalse);
       expect(controller.isSceneAvailable(TranslationScene.lyrics), isTrue);
+      expect(controller.isSceneAvailable(TranslationScene.image), isTrue);
       expect(controller.hasAvailableChannel, isTrue);
       expect(controller.canTranslate, isTrue);
       controller.dispose();
@@ -377,42 +409,155 @@ void main() {
     });
   });
 
-  group('测试连接（双渠道）', () {
-    test('DeepSeek 与 Bing 都成功时返回 true，消息包含两行', () async {
+  group('测试连接（三渠道）', () {
+    test('LLM、Bing 与哔哩哔哩都成功时返回 true，消息包含三行', () async {
       final deepseek = _FakeApi()..pingResult = true;
       final bing = _FakeApi()..pingResult = true;
-      final controller = await _build(deepseekApi: deepseek, bingApi: bing);
+      final bilibili = _FakeApi()..pingResult = true;
+      final controller = await _build(
+        deepseekApi: deepseek,
+        bingApi: bing,
+        bilibiliApi: bilibili,
+      );
       expect(await controller.testConnection(), isTrue);
       expect(controller.testOk, isTrue);
       expect(controller.testMessage, contains('LLM 连接成功'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
+      expect(controller.testMessage, contains('哔哩哔哩免费通道正常'));
       expect(deepseek.pingCalls, 1);
       expect(bing.pingCalls, 1);
+      expect(bilibili.pingCalls, 1);
       controller.dispose();
     });
 
     test('任一渠道失败时返回 false', () async {
       final deepseek = _FakeApi()..pingResult = false;
       final bing = _FakeApi()..pingResult = true;
-      final controller = await _build(deepseekApi: deepseek, bingApi: bing);
+      final bilibili = _FakeApi()..pingResult = true;
+      final controller = await _build(
+        deepseekApi: deepseek,
+        bingApi: bing,
+        bilibiliApi: bilibili,
+      );
       expect(await controller.testConnection(), isFalse);
       expect(controller.testMessage, contains('LLM 连接失败'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
+      expect(controller.testMessage, contains('哔哩哔哩免费通道正常'));
       controller.dispose();
     });
 
-    test('未配置 Key 时只测 Bing，仍可返回 true', () async {
+    test('哔哩哔哩失败也计入失败', () async {
+      final bilibili = _FakeApi()..pingResult = false;
+      final controller = await _build(bilibiliApi: bilibili);
+      expect(await controller.testConnection(), isFalse);
+      expect(controller.testMessage, contains('哔哩哔哩免费通道连接失败'));
+      controller.dispose();
+    });
+
+    test('未配置 Key 时只测 Bing 与哔哩哔哩，仍可返回 true', () async {
       final deepseek = _FakeApi();
       final bing = _FakeApi()..pingResult = true;
+      final bilibili = _FakeApi()..pingResult = true;
       final controller = await _build(
         settings: _settings(apiKey: null),
         deepseekApi: deepseek,
         bingApi: bing,
+        bilibiliApi: bilibili,
       );
       expect(await controller.testConnection(), isTrue);
       expect(controller.testMessage, contains('LLM 未配置 API Key'));
       expect(deepseek.pingCalls, 0);
       expect(bing.pingCalls, 1);
+      expect(bilibili.pingCalls, 1);
+      controller.dispose();
+    });
+  });
+
+  group('哔哩哔哩渠道与图片翻译', () {
+    test('场景切到哔哩哔哩后使用该客户端，DeepSeek 不请求', () async {
+      final deepseek = _FakeApi()..textResult = 'DS译文';
+      final bilibili = _FakeApi()..textResult = 'B站译文';
+      final controller = await _build(
+        deepseekApi: deepseek,
+        bilibiliApi: bilibili,
+        settings: _settings(
+          sceneProviders: {
+            TranslationScene.title: TranslationProvider.bilibili,
+          },
+        ),
+      );
+      expect(await controller.translate('耳かき', TranslationScene.title), 'B站译文');
+      expect(bilibili.textCalls, 1);
+      expect(deepseek.textCalls, 0);
+      controller.dispose();
+    });
+
+    test('切换模型尺寸后缓存 key 变化并重新请求', () async {
+      final bilibili = _FakeApi()..textResult = 'B站译文';
+      final controller = await _build(
+        bilibiliApi: bilibili,
+        settings: _settings(
+          sceneProviders: {
+            TranslationScene.title: TranslationProvider.bilibili,
+          },
+        ),
+      );
+      expect(controller.bilibiliModel, BilibiliModelSize.medium);
+      await controller.translate('耳かき', TranslationScene.title);
+      expect(controller.cached('耳かき', TranslationScene.title), 'B站译文');
+
+      controller.setBilibiliModel(BilibiliModelSize.small);
+      expect(controller.bilibiliModel, BilibiliModelSize.small);
+      expect(controller.cached('耳かき', TranslationScene.title), isNull);
+      await controller.translate('耳かき', TranslationScene.title);
+      expect(bilibili.textCalls, 2);
+      controller.dispose();
+    });
+
+    test('translateImage 首次请求后可命中缓存，forceRefresh 重新请求', () async {
+      final bilibili = _FakeBilibiliApi();
+      final controller = await _build(bilibiliApi: bilibili);
+      expect(await controller.translateImage(_image()), '图片译文');
+      expect(bilibili.imageCalls, 1);
+      expect(bilibili.lastImage?.mimeType, 'image/png');
+
+      expect(await controller.translateImage(_image()), '图片译文');
+      expect(bilibili.imageCalls, 1);
+
+      expect(
+        await controller.translateImage(_image(), forceRefresh: true),
+        '图片译文',
+      );
+      expect(bilibili.imageCalls, 2);
+      controller.dispose();
+    });
+
+    test('图片场景关闭或渠道不支持时返回 null', () async {
+      final disabled = await _build(
+        bilibiliApi: _FakeBilibiliApi(),
+        settings: _settings(scenes: {TranslationScene.image: false}),
+      );
+      expect(await disabled.translateImage(_image()), isNull);
+      disabled.dispose();
+
+      final unsupported = await _build(
+        settings: _settings(
+          sceneProviders: {TranslationScene.image: TranslationProvider.bing},
+        ),
+      );
+      expect(await unsupported.translateImage(_image()), isNull);
+      unsupported.dispose();
+    });
+
+    test('setBilibiliModel 写入设置且相同值不重复通知', () async {
+      final settings = _settings();
+      final controller = await _build(settings: settings);
+      controller.setBilibiliModel(BilibiliModelSize.large);
+      expect(controller.bilibiliModel, BilibiliModelSize.large);
+      expect(settings.bilibiliModel, BilibiliModelSize.large);
+      // 相同值直接返回（不触发客户端重建 / 通知）。
+      controller.setBilibiliModel(BilibiliModelSize.large);
+      expect(controller.bilibiliModel, BilibiliModelSize.large);
       controller.dispose();
     });
   });

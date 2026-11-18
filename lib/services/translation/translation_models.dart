@@ -21,7 +21,10 @@ enum TranslationScene {
   document('document', '台本正文', '台本、说明等长文本，分块翻译'),
 
   /// 歌词 / 字幕行。
-  lyrics('lyrics', '歌词字幕', '字幕与歌词，逐行或批量翻译');
+  lyrics('lyrics', '歌词字幕', '字幕与歌词，逐行或批量翻译'),
+
+  /// 作品图片中的文字（视觉翻译，仅哔哩哔哩渠道支持）。
+  image('image', '图片翻译', '作品图片中的文字（视觉翻译，需视觉渠道）');
 
   const TranslationScene(this.value, this.label, this.description);
 
@@ -45,10 +48,14 @@ enum TranslationScene {
           '多余符号与括号内的类型标注；不要输出编号；保持简短，不要解释。',
     TranslationScene.document => '这是台本或说明正文，逐句翻译并保留原有换行与段落结构，不要合并或省略段落。',
     TranslationScene.lyrics => '这是歌词或字幕中的一行/多行文本，只翻译内容本身，保持口语化、简短，保留语气词与拟声词。',
+    TranslationScene.image => '这是图片中的文字。请识别并翻译图片里的所有文字，保持原有的阅读顺序与换行，不要添加说明。',
   };
 
   /// 是否为逐行批量场景（歌词）。
   bool get batchFriendly => this == TranslationScene.lyrics;
+
+  /// 是否为图片（视觉）翻译场景。
+  bool get isImage => this == TranslationScene.image;
 
   static TranslationScene fromValue(String? raw) {
     final value = (raw ?? '').trim();
@@ -79,7 +86,16 @@ enum TranslationProvider {
   ),
 
   /// Bing 免费通道：微软 Edge 翻译接口，无需 Key。
-  bing('bing', 'Bing 免费', '微软 Edge 免费通道，无需 Key，速度快', requiresApiKey: false);
+  bing('bing', 'Bing 免费', '微软 Edge 免费通道，无需 Key，速度快', requiresApiKey: false),
+
+  /// 哔哩哔哩 Index-Translate 免费公开接口：无需 Key，支持文本与图片翻译，
+  /// 可选三档模型尺寸（2B / 9B / 35B-A3B）。
+  bilibili(
+    'bilibili',
+    '哔哩哔哩',
+    'B站 Index-Translate 免费接口，无需 Key，支持文本与图片',
+    requiresApiKey: false,
+  );
 
   const TranslationProvider(
     this.value,
@@ -93,8 +109,11 @@ enum TranslationProvider {
   final String label;
   final String description;
 
-  /// 是否必须配置 API Key（Bing 免费通道不需要）。
+  /// 是否必须配置 API Key（Bing / 哔哩哔哩免费通道不需要）。
   final bool requiresApiKey;
+
+  /// 是否支持图片（视觉）翻译：目前仅哔哩哔哩 Index-Translate。
+  bool get supportsImage => this == TranslationProvider.bilibili;
 
   static TranslationProvider fromValue(String? raw) {
     final value = (raw ?? '').trim().toLowerCase();
@@ -102,6 +121,54 @@ enum TranslationProvider {
       if (provider.value == value || provider.name == value) return provider;
     }
     return TranslationProvider.deepseek;
+  }
+}
+
+/// 哔哩哔哩 Index-Translate 模型尺寸。
+///
+/// 公开接口无需鉴权，模型标识固定为 `Index-Translate-2B / -9B / -35B-A3B`；
+/// 三档能力侧重不同：2B 轻量最快、9B 质量与速度均衡、35B-A3B 旗舰质量最高。
+enum BilibiliModelSize {
+  small('Index-Translate-2B', '2B', '轻量', '速度最快，适合短标题与批量歌词'),
+  medium('Index-Translate-9B', '9B', '均衡', '质量与速度平衡，默认推荐'),
+  large('Index-Translate-35B-A3B', '35B-A3B', '旗舰', '译文质量最高，图片翻译推荐');
+
+  const BilibiliModelSize(this.id, this.label, this.tag, this.description);
+
+  /// 请求体中的模型标识（公开接口的稳定写法）。
+  final String id;
+
+  /// 设置页展示的短标签（2B / 9B / 35B-A3B）。
+  final String label;
+
+  /// 档位说明（轻量 / 均衡 / 旗舰）。
+  final String tag;
+
+  /// 档位详细说明。
+  final String description;
+
+  /// 默认档位：9B 均衡。
+  static const BilibiliModelSize defaultSize = BilibiliModelSize.medium;
+
+  /// 解析已保存的模型标识；未知值回退默认档位。
+  static BilibiliModelSize fromId(String? raw) {
+    final value = (raw ?? '').trim();
+    if (value.isEmpty) return defaultSize;
+    for (final size in BilibiliModelSize.values) {
+      if (value == size.id ||
+          value.toLowerCase() == size.name ||
+          value.toLowerCase() == size.label.toLowerCase() ||
+          value.toLowerCase() == size.tag.toLowerCase()) {
+        return size;
+      }
+    }
+    // 兼容 `IndexTeam/Index-Translate-9B` 之类的本地服务写法：按结尾匹配。
+    for (final size in BilibiliModelSize.values) {
+      if (value.endsWith('/${size.id}') || value.endsWith(size.id)) {
+        return size;
+      }
+    }
+    return defaultSize;
   }
 }
 
@@ -133,6 +200,14 @@ enum TranslationLanguage {
 
   /// 提示词中用于描述目标语言。
   String get promptName => '$label（$englishName）';
+
+  /// 纯中文语言名（哔哩哔哩 Index-Translate 提示词使用）。
+  String get chineseName => switch (this) {
+    TranslationLanguage.zhCN => '简体中文',
+    TranslationLanguage.zhTW => '繁体中文',
+    TranslationLanguage.en => '英语',
+    TranslationLanguage.ja => '日语',
+  };
 
   /// 「已是目标语言」提示文案，例如 `已是简体中文，无需翻译`。
   String get alreadyTargetMessage => '已是$label，无需翻译';

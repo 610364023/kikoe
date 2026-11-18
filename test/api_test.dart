@@ -607,6 +607,108 @@ void main() {
     expect(adapter.requests.length, 2, reason: '初始请求 + 一次重试');
   });
 
+  group('fetchBytes（图片翻译用）', () {
+    ResponseBody bytesBody(List<int> bytes, {int status = 200}) =>
+        ResponseBody.fromBytes(
+          bytes,
+          status,
+          headers: {
+            Headers.contentTypeHeader: ['image/png'],
+          },
+        );
+
+    test('同源地址带鉴权头并返回字节', () async {
+      final adapter = _StubHttpAdapter(
+        (options) async => bytesBody([1, 2, 3, 4]),
+      );
+      final api = _apiWith(
+        adapter,
+        token: 'tok',
+        baseUrl: 'https://api.asmr.one',
+      );
+      final bytes = await api.fetchBytes(
+        'https://api.asmr.one/api/cover/1.jpg?type=main',
+      );
+      expect(bytes, [1, 2, 3, 4]);
+      expect(adapter.requests.single.headers['Authorization'], 'Bearer tok');
+      expect(
+        adapter.requests.single.responseType,
+        ResponseType.bytes,
+      );
+    });
+
+    test('第三方 CDN 不携带鉴权头', () async {
+      final adapter = _StubHttpAdapter(
+        (options) async => bytesBody([9]),
+      );
+      final api = _apiWith(adapter, token: 'tok');
+      await api.fetchBytes('https://cdn.example.com/image.png');
+      expect(
+        adapter.requests.single.headers.containsKey('Authorization'),
+        isFalse,
+      );
+    });
+
+    test('401 / 404 转换为 ApiException', () async {
+      final unauthorized = _StubHttpAdapter(
+        (options) async => bytesBody(const [], status: 401),
+      );
+      final api401 = _apiWith(unauthorized);
+      await expectLater(
+        api401.fetchBytes('https://api.asmr.one/api/cover/1.jpg'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.unauthorized,
+          ),
+        ),
+      );
+
+      final notFound = _StubHttpAdapter(
+        (options) async => bytesBody(const [], status: 404),
+      );
+      final api404 = _apiWith(notFound);
+      await expectLater(
+        api404.fetchBytes('https://api.asmr.one/api/cover/1.jpg'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.notFound,
+          ),
+        ),
+      );
+    });
+
+    test('空内容 / 超过大小上限时报错', () async {
+      final empty = _StubHttpAdapter(
+        (options) async => bytesBody(const <int>[]),
+      );
+      await expectLater(
+        _apiWith(empty).fetchBytes('https://api.asmr.one/api/cover/1.jpg'),
+        throwsA(isA<ApiException>()),
+      );
+
+      final big = _StubHttpAdapter(
+        (options) async => bytesBody(List<int>.filled(32, 0)),
+      );
+      await expectLater(
+        _apiWith(big).fetchBytes(
+          'https://api.asmr.one/api/cover/1.jpg',
+          maxBytes: 16,
+        ),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            contains('图片过大'),
+          ),
+        ),
+      );
+    });
+  });
+
   group('ApiException', () {
     test('fromDio：超时 / 网络 / 取消', () {
       final req = RequestOptions(path: '/x');

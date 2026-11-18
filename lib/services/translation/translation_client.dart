@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
+import 'translation_image.dart';
 import 'translation_models.dart';
 
 /// 翻译请求错误类型。
@@ -59,6 +60,12 @@ abstract class TranslationApi {
 
   /// 释放资源。
   void dispose();
+}
+
+/// 图片（视觉）翻译能力：目前仅哔哩哔哩 Index-Translate 渠道实现。
+abstract class ImageTranslationApi {
+  /// 翻译图片中的文字；失败 / 不支持时返回 null（调用方回退提示）。
+  Future<String?> translateImage(TranslationImage image);
 }
 
 /// LLM（OpenAI Chat Completions 兼容）翻译客户端。
@@ -339,6 +346,7 @@ class TranslationClient implements TranslationApi {
       TranslationScene.playlistTrack => 2048,
       TranslationScene.title => 2048,
       TranslationScene.lyrics => 8192,
+      TranslationScene.image => 2048,
     };
     final estimate = inputLength * 3 + 1024;
     return estimate.clamp(1024, cap);

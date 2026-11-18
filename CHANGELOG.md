@@ -4,6 +4,40 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-18（第二十二轮）
+
+新增哔哩哔哩 Index-Translate 免费翻译渠道与作品图片翻译。
+
+### Added
+- **哔哩哔哩 Index-Translate 免费翻译渠道**（`https://index-translate.bilibili.com/v1`，OpenAI Chat
+  Completions 兼容、**无需鉴权**）：支持文本 / 歌词批量翻译，请求带官方 `User-Agent` 与
+  `chat_template_kwargs: {enable_thinking: false}`（抑制思维链），`temperature=0`，超时 / 429 / 5xx
+  自动重试一次；可选 **`Index-Translate-2B` / `9B` / `35B-A3B` 三档模型尺寸**（默认 9B 均衡），
+  设置页新增「哔哩哔哩免费通道」与模型尺寸 chips。
+- **图片翻译场景与作品图片视觉翻译**：全屏图集右上角新增翻译按钮，在图片预览旁打开**内嵌并列面板**
+  （竖屏图片在上 / 译文在下，横屏图片在左 / 译文在右，非弹窗 / 非底部弹层）；图片仍可缩放、拖动、
+  左右翻页，译文可独立滚动；切换图片自动翻译当前页、切换模型尺寸立即重译；支持复制 / 重新翻译，
+  无文字图片显示「图片中没有检测到可翻译的文字」。图片在本地按最长边 1600px 缩放 / 压缩后以
+  base64 data URL 上传，使用官方视觉接口（无外部 OCR）。
+- `KikoeruApi.fetchBytes`：二进制媒体下载（图片翻译读取原图；20 MB 上限、401/404 错误映射）；
+  第三方 CDN 通过 `kikoe_skip_auth` 标记跳过鉴权头注入，避免 token 泄漏。
+- 测试：新增 `translation_bilibili_client_test`（27）、`translation_image_test`（5）、
+  `translation_image_panel_test`（5）、`image_gallery_translation_test`（1）；控制器 / 设置 /
+  API 测试补充三渠道路由、模型尺寸缓存 key、图片翻译缓存与并列面板断言。
+
+### Changed
+- 翻译渠道选择由「LLM / Bing」扩展为「LLM / Bing / B站」；状态行显示 Bing / B站 各自可用场景数；
+  「测试连接」同时探测 LLM（已配置时）、Bing 与哔哩哔哩三个渠道。
+- 「图片翻译」场景默认使用哔哩哔哩视觉渠道（无需 Key 即可使用）；场景渠道下拉在该场景只提供 B站。
+- 文档场景翻译的前置判断改为按场景可用性（避免图片翻译免费渠道让「翻译服务未配置」提示失效）。
+- 图片翻译提示词收紧为「只输出文字译文、按阅读顺序逐行、不描述画面、不重复、无文字输出 NO_TEXT」，
+  避免视觉模型对插画输出画面描述或拒答。
+
+### Fixed
+- 图片翻译面板展开 / 收起会改变图集 PageView 视口高度，部分机型页码与图片会错位到相邻页；
+  面板开关后帧末校准回当前页（收起解析图与页码一致）。
+- 工作图片为第三方 CDN（如 `raw.kiko-play-niptan.one`）时，图片字节下载不再携带服务器 token。
+
 ## [Unreleased] - 2026-11-17（第二十一轮）
 
 细节修复。

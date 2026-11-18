@@ -1,10 +1,13 @@
 import 'dart:async';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'translation_bilibili_client.dart';
 import 'translation_bing_client.dart';
 import 'translation_cache.dart';
 import 'translation_client.dart';
+import 'translation_image.dart';
 import 'translation_language_detector.dart';
 import 'translation_models.dart';
 import 'translation_settings.dart';
@@ -32,10 +35,12 @@ class TranslationController extends ChangeNotifier {
     TranslationCache? cache,
     TranslationApi? deepseekApi,
     TranslationApi? bingApi,
+    TranslationApi? bilibiliApi,
   }) : _settings = settings,
        _cache = cache,
        _deepseekApiOverride = deepseekApi,
        _bingApiOverride = bingApi,
+       _bilibiliApiOverride = bilibiliApi,
        _ownsSettings = settings == null,
        _ownsCache = cache == null;
 
@@ -43,6 +48,7 @@ class TranslationController extends ChangeNotifier {
   TranslationCache? _cache;
   final TranslationApi? _deepseekApiOverride;
   final TranslationApi? _bingApiOverride;
+  final TranslationApi? _bilibiliApiOverride;
 
   bool _ownsSettings;
   final bool _ownsCache;
@@ -51,6 +57,8 @@ class TranslationController extends ChangeNotifier {
   String? _deepseekClientSignature;
   BingTranslationClient? _cachedBingClient;
   String? _bingClientSignature;
+  BilibiliTranslationClient? _cachedBilibiliClient;
+  String? _bilibiliClientSignature;
 
   String? _apiKey;
 
@@ -104,6 +112,13 @@ class TranslationController extends ChangeNotifier {
 
   /// LLM 模型名。
   String get model => _s.model;
+
+  /// 哔哩哔哩 Index-Translate 模型尺寸（2B / 9B / 35B-A3B）。
+  BilibiliModelSize get bilibiliModel => _s.bilibiliModel;
+
+  /// 图片翻译场景是否可用（默认哔哩哔哩免费渠道，无需 Key）。
+  bool get imageTranslationAvailable =>
+      isSceneAvailable(TranslationScene.image);
 
   /// 场景开关。
   bool isSceneEnabled(TranslationScene scene) => _s.isSceneEnabled(scene);
@@ -328,6 +343,66 @@ class TranslationController extends ChangeNotifier {
     return result;
   }
 
+  /// 翻译作品图片中的文字（视觉场景，默认使用哔哩哔哩免费渠道）。
+  ///
+  /// 返回 null 表示不需要 / 不可用（场景关闭、渠道不支持、网络失败），
+  /// 调用方应提示失败；成功结果按「图片内容哈希 + 语言 + 模型尺寸」缓存。
+  Future<String?> translateImage(
+    TranslationImage image, {
+    bool forceRefresh = false,
+  }) async {
+    if (image.bytes.isEmpty) return null;
+    await initialize();
+    if (_disposed || !isSceneAvailable(TranslationScene.image)) return null;
+    final key = _imageCacheKey(image);
+    if (!forceRefresh) {
+      final hit = _cache?.get(key);
+      if (hit != null && hit.isNotEmpty) return hit;
+    }
+    final existing = _inflight[key];
+    if (existing != null) return existing;
+    final future = _translateImageAndCache(key, image);
+    _inflight[key] = future;
+    try {
+      return await future;
+    } finally {
+      _inflight.remove(key);
+    }
+  }
+
+  Future<String?> _translateImageAndCache(
+    String key,
+    TranslationImage image,
+  ) async {
+    try {
+      final client = _clientForScene(TranslationScene.image);
+      if (client is! ImageTranslationApi) return null;
+      final translated = await (client as ImageTranslationApi).translateImage(
+        image,
+      );
+      if (_disposed) return null;
+      final cleaned = translated?.trim() ?? '';
+      if (cleaned.isEmpty) return null;
+      _cache?.put(key, cleaned);
+      _notify();
+      return cleaned;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 图片缓存 key：`sha256(图片字节)` 作为文本参与统一缓存 key 生成，
+  /// 避免同一张图重复请求；切换模型尺寸 / 目标语言后自动重新翻译。
+  String _imageCacheKey(TranslationImage image) {
+    final digest = sha256.convert(image.bytes).toString();
+    return TranslationCache.buildKey(
+      scene: TranslationScene.image,
+      language: targetLanguage.code,
+      model: _modelKey(TranslationScene.image),
+      text: 'image:${image.mimeType}:$digest',
+    );
+  }
+
   /// 供 ASR 生成歌词后预热译文缓存。
   ///
   /// 与 [translateLines] 等价（lyrics 场景渠道），调用方无需 await 即可后台
@@ -386,6 +461,20 @@ class TranslationController extends ChangeNotifier {
           : 'Bing 免费通道连接失败（检查网络）',
     );
     if (!bingOk) ok = false;
+    final bilibiliWatch = Stopwatch()..start();
+    var bilibiliOk = false;
+    try {
+      bilibiliOk = await _bilibiliClient().ping();
+    } catch (_) {
+      bilibiliOk = false;
+    }
+    bilibiliWatch.stop();
+    messages.add(
+      bilibiliOk
+          ? '哔哩哔哩免费通道正常 · ${bilibiliWatch.elapsedMilliseconds} ms'
+          : '哔哩哔哩免费通道连接失败（检查网络）',
+    );
+    if (!bilibiliOk) ok = false;
     if (_disposed) return ok;
     _testing = false;
     _testOk = ok;
@@ -446,6 +535,14 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
+  /// 切换哔哩哔哩 Index-Translate 模型尺寸（2B / 9B / 35B-A3B）。
+  void setBilibiliModel(BilibiliModelSize value) {
+    if (_s.bilibiliModel == value) return;
+    _s.bilibiliModel = value;
+    _invalidateClient();
+    _notify();
+  }
+
   /// 保存 LLM API Key（写入系统安全存储）。
   Future<void> setApiKey(String value) async {
     final trimmed = value.trim();
@@ -481,8 +578,12 @@ class TranslationController extends ChangeNotifier {
   }
 
   TranslationApi _clientForScene(TranslationScene scene) {
-    if (providerFor(scene) == TranslationProvider.bing) {
+    final provider = providerFor(scene);
+    if (provider == TranslationProvider.bing) {
       return _bingClient();
+    }
+    if (provider == TranslationProvider.bilibili) {
+      return _bilibiliClient();
     }
     return _deepseekClient();
   }
@@ -522,16 +623,44 @@ class TranslationController extends ChangeNotifier {
     return created;
   }
 
+  TranslationApi _bilibiliClient() {
+    final override = _bilibiliApiOverride;
+    if (override != null) return override;
+    final signature = '${bilibiliModel.id}|${targetLanguage.code}';
+    final existing = _cachedBilibiliClient;
+    if (existing != null && _bilibiliClientSignature == signature) {
+      return existing;
+    }
+    existing?.dispose();
+    final created = BilibiliTranslationClient(
+      modelSize: bilibiliModel,
+      targetLanguage: targetLanguage,
+    );
+    _cachedBilibiliClient = created;
+    _bilibiliClientSignature = signature;
+    return created;
+  }
+
   void _invalidateClient() {
     _deepseekClientSignature = null;
     _bingClientSignature = null;
+    _bilibiliClientSignature = null;
+  }
+
+  /// 缓存 key 中使用的模型标识：哔哩哔哩渠道使用其模型尺寸，
+  /// 其它渠道沿用 LLM 模型名，保证切换模型 / 渠道后缓存互不覆盖。
+  String _modelKey(TranslationScene scene) {
+    if (providerFor(scene) == TranslationProvider.bilibili) {
+      return bilibiliModel.id;
+    }
+    return model;
   }
 
   String _cacheKey(TranslationScene scene, String text) =>
       TranslationCache.buildKey(
         scene: scene,
         language: targetLanguage.code,
-        model: model,
+        model: _modelKey(scene),
         text: text,
       );
 
@@ -548,6 +677,8 @@ class TranslationController extends ChangeNotifier {
     _cachedDeepseekClient = null;
     _cachedBingClient?.dispose();
     _cachedBingClient = null;
+    _cachedBilibiliClient?.dispose();
+    _cachedBilibiliClient = null;
     final settings = _settings;
     if (settings != null) unawaited(settings.flush());
     final cache = _cache;

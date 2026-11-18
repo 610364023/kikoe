@@ -119,13 +119,13 @@
 
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（26 个文件 / 434 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（36 个文件 / 529 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
 | `subtitle_parser_test.dart` | 24 | VTT / SRT / LRC / 纯文本解析、BOM/CRLF/HTML 清理、cueAt/indexAt 边界、LRC↔VTT 往返、真实 VTT（105 条）解析、`SubtitleAssembler` ASR 合并 |
 | `models_test.dart` | 42 | Work / Tag / Circle / LanguageEdition / Pagination / WorkPage / TrackNode / PlayableTrack / `TrackTreeParser`（真实文件树 28 音频全部配对字幕；精确词干优先、全局评分兜底、一对一不重复、自然排序、多版本去重）/ PlaybackTrack / Download 模型 / 收藏歌单历史模型 / Auth / Review 模型；全部 JSON 往返 |
-| `api_test.dart` | 37 | URL 归一化、封面/媒体地址与 token 注入、fetchWorks/fetchWork/fetchTracks/fetchPlayableTracks/searchWorks（`/search` → `/search?keyword=` → `/works?keyword=` 回退）、fetchRecommendations、fetchTags/fetchCircles/fetchVas、fetchMyReviews/putReview/deleteReview、登录/游客/错误映射、401 自动重登重试、ApiException 分类 |
+| `api_test.dart` | 43 | URL 归一化、封面/媒体地址与 token 注入、fetchWorks/fetchWork/fetchTracks/fetchPlayableTracks/searchWorks（`/search` → `/search?keyword=` → `/works?keyword=` 回退）、fetchRecommendations、fetchTags/fetchCircles/fetchVas、fetchMyReviews/putReview/deleteReview、登录/游客/错误映射、401 自动重登重试、ApiException 分类；**fetchBytes 图片字节下载（同源带鉴权 / 第三方 CDN 跳过 token / 401·404·空内容·超过上限错误）** |
 | `utils_test.dart` | 19 | 时长 / 体积 / 速度 / 日期 / 数量 / 评分 / 价格 / 百分比格式化；RjUtils；常量与枚举 |
 | `work_list_controller_test.dart` | 17 | 分页、错误态、hideNsfw / subtitleOnly 过滤、查询更新、dispose 竞态；`fetcher` 自定义数据源（推荐流） |
 | `state_test.dart` | 25 | AppSettings（含 `detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
@@ -140,9 +140,12 @@
 | `translation_client_test.dart` | 25 | DeepSeek 客户端：端点拼接、请求体（模型/思考等级/目标语言）、错误与拒答启发式回退原文 |
 | `translation_bing_client_test.dart` | 16 | **新增**：Bing 免费通道端点/语言映射/响应解析/错误回退 |
 | `translation_detector_test.dart` | 15 | **新增**：目标语言检测（中/日/英、含大量 ASCII 的台本识别中文、已是目标语言跳过） |
-| `translation_controller_test.dart` | 26 | **新增**：多场景渠道选择（DeepSeek / Bing）、缓存、无分块、批量行翻译、测试连接双渠道 |
+| `translation_controller_test.dart` | 32 | **新增**：多场景渠道选择（DeepSeek / Bing / 哔哩哔哩）、缓存、无分块、批量行翻译、测试连接三渠道；**哔哩哔哩模型尺寸缓存 key、图片翻译首次/缓存/forceRefresh、图片场景关闭与渠道不支持、setBilibiliModel 持久化** |
+| `translation_bilibili_client_test.dart` | 27 | **新增**：哔哩哔哩 Index-Translate 端点/三档模型标识、官方提示词（文本 / 文件名约束 / JSON 数组批量 / 图片严格只译文字 + `NO_TEXT`）、无鉴权 + 官方 UA + `enable_thinking=false`、重试、图片 `image_url` base64 data URL、思维链清理与无文字标记 |
+| `translation_image_test.dart` | 5 | **新增**：图片 MIME 文件头识别、空/未知字节报错、小图原样返回、超大图按最长边 1600 缩小并重编码 PNG、自定义 maxEdge |
+| `translation_image_panel_test.dart` | 5 | **新增**：图片翻译并列面板（加载→译文、模型尺寸切换重译、无文字提示且不可复制、场景关闭提示、读取失败可重试、复制状态） |
 | `translation_cache_test.dart` | 9 | 翻译缓存写入/命中/过期/清理与 key 归一化 |
-| `translation_widgets_test.dart` | 19 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板 |
+| `translation_widgets_test.dart` | 23 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板；**哔哩哔哩模型尺寸 chips 切换、图片翻译场景渠道固定 B站** |
 | `asr_filetrans_client_test.dart` | 20 | **新增**：百炼非实时文件转写客户端（getPolicy / OSS 上传 / 提交 / 轮询 / 结果 JSON / 句级时间戳 / 错误映射 / LRC+SRT 生成） |
 | `asr_provider_state_test.dart` | 8 | **新增**：AsrProvider 默认/fromId/存储键、AsrAudioFormat、AsrConfig、AsrState 默认百炼 + 双 Key 独立 + baseUrl/model 分离 + 翻译预热 |
 | `asr_state_test.dart` | 10 | **新增**：AsrJob/任务状态、语言标注、手动翻译 pipeline、`translateLyrics` 成功/失败/目标=源、restore 不自动翻译 |
@@ -150,7 +153,7 @@
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（第十七轮淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（21 个文件 / 178 用例）
+### 2.2 Widget 测试（21 个文件 / 181 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -174,6 +177,7 @@
 | `asr_settings_section_test.dart` | 5 | **新增**：百炼模型/语言 chips/自动保存、模型选择弹层、OpenAI 兼容旧设置、**已删除敏感词开关（旧存储键忽略、内部固定关闭）** |
 | `asr_tasks_page_test.dart` | 5 | **新增**：空态、进行中任务卡（进度/取消）、终态卡（句数/错误/打开作品/删除记录）、**歌词语言与译文状态行**、清除历史 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
+| `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
 
 测试基础设施位于 `test/helpers/`：
 
@@ -191,13 +195,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (661 / 661)
+All tests passed!   (710 / 710)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 53（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **661**（`flutter test` 统计 +661） |
+| 测试文件 | 57（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **710**（`flutter test` 统计 +710） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -207,7 +211,7 @@ All tests passed!   (661 / 661)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 661 / 661 |
+| 测试 | `flutter test` | ✅ 710 / 710 |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -239,6 +243,8 @@ All tests passed!   (661 / 661)
 | Android 真机运行（第二十轮 细节打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十轮验收通过**：① **详情页**：首屏只有返回/三点行，封面+16sp 标题与评分/标签/操作行/文件列表同属滚动内容；上滑后返回行仍在原位，背景由透明淡入 surface（过渡，无分割线），封面/标题随内容滚出；② **标签跳搜索**：点击「亲热/甜蜜」标签后详情关闭、切回首页，出现标准搜索结果页（搜索卡片含可删除标签 token「亲热/甜蜜 ×」、结果头部「共 15416 个结果」），不再是单独的标签列表页；③ **文件树**：文件夹行与文件行行距/对齐一致、前置文件夹图标垂直居中、文件夹文字字重更轻；副行显示「05:57 · 98.6 MB · [字幕图标] vtt」（字幕前有 `·`、扩展名不带点）；分隔线按相邻较浅层缩进；④ **歌词页**：标题区左侧封面缩略图，第一行作品名完整换行（长名两行、无跑马灯），第二行文件名 16-17sp 完整换行；⑤ **跑马灯**：停靠时左侧不再渐隐、停顿延长到 3s（widget/单元测试覆盖）；⑥ **资料库**：底部浮动切换无阴影（保留毛玻璃/描边）；⑦ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
 | Android Release APK（第二十一轮 细节修复） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,373,470 bytes / 64.25 MB**，debug 签名；**2026-11-17 22:50:52** 构建，Gradle **96.3s**，SHA256 `26F839CC1A35A75768FF315BF88EE5B136B9A1CE7F0B93589483AE15DB8A7AC9`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key** |
 | Android 真机运行（第二十一轮 细节修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十一轮验收通过**：① **歌词页**：标题区无封面缩略图，作品名（多行完整换行、不跑马灯）与文件名（16-17sp 换行）正常；② **详情页**：WAV 目录副信息行「子文件夹数量」图标为实心（♪5 🎬5 ■1），仍排最后；③ **迷你播放器**：第一行/第二行跑马灯正常，文字裁切在控件内、不再越界（长标题下与右侧播放/队列按钮不重叠）；④ **资料库**：底部浮动切换改为**始终模糊的半透明玻璃胶囊**（不再走 `GlassContainer` 的降级实心背景），列表/网格底部留白小于胶囊高度——滚动到底时最后一行会部分位于胶囊之后，可透过玻璃看到模糊内容，形成真正的「浮在内容上」效果，且无阴影；⑤ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
+| Android Release APK（第二十二轮 Bilibili 翻译 + 图片翻译） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,635,834 bytes / 64.50 MB**，debug 签名；**2026-11-18 12:36:47** 构建，Gradle **113.4s**，SHA256 `5748C4980ADB2751E8D413416AA32A6038E1F27ABFCF69A2F81C7AF9B816647C`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key**（`sk-...` 仅为设置页 API Key 输入框占位提示）；体积较上轮 +262,364 bytes（新增 Bilibili 客户端 / 图片压缩 / 并列面板） |
+| Android 真机运行（第二十二轮 Bilibili 翻译 + 图片翻译） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ release 包 + ASMR One 真实网络 + 哔哩哔哩 Index-Translate 真实免费接口 | ✅ **第二十二轮验收通过**：① **设置 → 翻译**：场景渠道下拉为「LLM / Bing / B站」，新增「图片翻译」场景（固定 B站 视觉渠道）；「哔哩哔哩免费通道」说明为「B站 Index-Translate · 无需 Key · 支持文本与图片翻译」，模型尺寸 chips = **2B 轻量 / 9B 均衡（默认）/ 35B-A3B 旗舰**；「测试连接」同时返回三行：`LLM 未配置 API Key`、`Bing 免费通道正常 · 1119 ms`、`哔哩哔哩免费通道正常 · 127 ms`；② **文本翻译**：作品标题场景切到 B站 后，首页/详情标题被翻译为中文（如「魔性继女的反向NTR造人性爱…」「由你的小弟弟决定预算的学生会」）；③ **图片翻译（并列不弹窗）**：RJ01699648「02 【愛里】.png」（1750×1313 / 2.28 MB，第三方 CDN）→ 图集右上角翻译按钮 → 图片下方出现内嵌译文面板，图片仍可缩放/翻页；9B 结果出现重复行，切 **35B-A3B** chips 后立即重译出逐行译文（CHARACTER / cv. 日向葵ゆか様 / 黑崎爱里 / 年龄 15 岁 职业 继女JK / …）；④ **翻页联动**：面板开启时左滑到 3/8「03 ストーリー.png」自动重建面板并翻译（❤️ 故事 / STORY / 逆NTR×财产榨取 / …），图片与译文同时可见；⑤ **收起同步**：收起面板后回到 3/8 全屏图（页码与图片一致；修复了收起后错位到相邻页的问题）；⑥ **无文字图片**：8/8 纯插画翻译结果为「图片中没有检测到可翻译的文字」，复制禁用；⑦ 冒烟：首页/详情/播放/资料库/档案/设置正常，无 overflow。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -267,6 +273,8 @@ All tests passed!   (661 / 661)
 
 第二十一轮（细节修复）验收截图（本地、gitignored，不提交）：`q21_01_detail_folder_icons.png`（详情副信息行子文件夹图标为实心、迷你播放器跑马灯正常裁切）、`q21_03_lyrics_no_cover.png`（歌词页标题区无封面、作品名/文件名完整换行）、`q21_pill_float_final.png`（紧凑历史页滚动到底：内容位于半透明胶囊之后，胶囊可见模糊内容、无实心背景）、`q21_04_library_glass.png`（资料库底部浮动切换（空页对照））。
 
+第二十二轮（Bilibili 翻译 + 图片翻译）验收截图（本地、gitignored，不提交）：`r22_02_translation_top.png`（翻译场景区：图片翻译场景渠道固定 B站）、`r22_03_translation_bottom.png`（哔哩哔哩免费通道 + 2B/9B/35B-A3B 模型尺寸 chips + 测试连接）、`r22_04_test_connection.png`（LLM 未配置 / Bing 1119ms / 哔哩哔哩 127ms 三行结果）、`r22_05_home_bilibili_translate.png`（标题场景切 B站 后首页日文标题显示中文译文）、`r22_13_panel_inline_35b.png`（图片与 35B 译文**并列**：竖屏图片在上、译文在下，图片仍可见）、`r22_14_panel_swipe_next.png`（面板开启时翻到 3/8 自动翻译新图）、`r22_15_panel_collapsed.png`（收起面板后图片与页码同步为 3/8）、`r22_16_panel_no_text.png`（纯插画显示「图片中没有检测到可翻译的文字」且复制禁用）。
+
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
 ## 6. 已知问题与限制
@@ -292,10 +300,15 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 首页搜索 backspace 删标签 | 输入框聚焦时按退格删除卡片底部标签行的最后一个标签为 best-effort（依赖焦点与键盘事件），点击胶囊删除始终可靠 |
 | 低 | 跑马灯动画不可 pumpAndSettle | 播放页顶栏与迷你播放器作品标题为循环跑马灯，自动化测试需手动 pump 帧（已按此编写，不阻塞用户） |
 | 中 | ASR 模型可用性 | `qwen3-asr-flash-filetrans` 需百炼业务空间专属域名，通用域名暂不可用（设置页不列出）；`paraformer-v2` 较旧、日语效果一般 |
-| 中 | ASR 手动翻译需翻译渠道 | 生成原文歌词后手动翻译需先在「设置 → 翻译」配置 LLM Key 或 Bing 免费通道；未配置时原文歌词可用，无自动翻译/双语字幕 |
+| 中 | ASR 手动翻译需翻译渠道 | 生成原文歌词后手动翻译需先在「设置 → 翻译」配置 LLM Key 或选择 Bing / 哔哩哔哩免费通道；未配置时原文歌词可用，无自动翻译/双语字幕 |
 | 低 | 旧版 ASR 任务语言标注 | 升级前任务无源语言字段，恢复时按歌词文本推断语言并补写 `[la:]` / 带语言 SRT 文件名 / `.asr.meta.json`；本次验收旧任务已迁移显示「歌词语言：日语」 |
 | 低 | AI 翻译拒答启发式 | 拒答/非法输出按启发式回退原文，个别模型措辞可能误判；可在后续调整启发式 |
-| 中 | AI 翻译 / ASR 需要用户自备 Key | 翻译：LLM（默认 DeepSeek）需 Key，Bing 免费无需 Key；ASR：OpenAI 兼容或阿里云百炼需 Key。项目不内置任何凭证（release 未用 dart-define 注入）；文本/音频会发送到所配置服务，费用与合规由用户确认 |
+| 中 | AI 翻译 / ASR 需要用户自备 Key | 翻译：LLM（默认 DeepSeek）需 Key，Bing 与哔哩哔哩（B站 Index-Translate）免费无需 Key；ASR：OpenAI 兼容或阿里云百炼需 Key。项目不内置任何凭证（release 未用 dart-define 注入）；文本/图片/音频会发送到所配置服务，费用与合规由用户确认 |
+| 中 | 图片翻译会上传作品图片 | 图片翻译需把原图（缩放压缩后）发送到 B站 Index-Translate 免费公开接口；私密/敏感图片请勿使用该功能。图片不写入日志，仅作一次性翻译请求 |
+| 中 | 哔哩哔哩免费接口无 SLA | B站 Index-Translate 为免费公开服务，可能排队、限流、调整模型标识或不可用；失败时显示重试提示并回退（不影响图片浏览），不提供付费兜底 |
+| 低 | 哔哩哔哩模型尺寸质量差异 | 2B 最快但长图/密集文字可能漏行或重复，9B 均衡（默认），35B-A3B 旗舰（图片翻译推荐）；可在设置或图片翻译面板随时切换，切换后缓存按模型尺寸隔离 |
+| 低 | 图片翻译面板占用屏幕 | 竖屏图片区会被译文面板压缩（译文面板约占 46% 高度，长译文需面板内滚动），横屏改为左右并列；收起面板可恢复全屏看图 |
+| 低 | 图片翻译首次较慢 | 需先下载原图（大图数 MB）再缩放上传，首次翻译通常数秒；同一图片再次打开命中本地缓存，切换模型/语言会重新请求 |
 | 中 | 桌面端无音频输出 | Windows/Linux 缺少 `just_audio` 原生实现，播放降级为演示模式，仅用于 UI 预览 |
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
 | 中 | 自建服务器兼容性 | 不同 Kikoeru 分叉接口/鉴权存在差异，客户端已做搜索/字幕/媒体回退，不能覆盖所有部署 |
@@ -306,7 +319,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 661 / 661 全绿
+flutter test             # 710 / 710 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

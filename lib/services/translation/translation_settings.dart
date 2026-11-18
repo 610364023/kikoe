@@ -50,6 +50,15 @@ class TranslationSettings {
     'deepseek-v4-pro',
   ];
 
+  /// 哔哩哔哩 Index-Translate 的模型尺寸（默认 9B 均衡）。
+  BilibiliModelSize get bilibiliModel =>
+      BilibiliModelSize.fromId(_values['bilibiliModel']?.toString());
+
+  set bilibiliModel(BilibiliModelSize value) {
+    _values['bilibiliModel'] = value.id;
+    _save();
+  }
+
   final LocalJsonStore? _store;
   final Map<String, dynamic> _values;
   final bool _memory;
@@ -65,6 +74,7 @@ class TranslationSettings {
     String? model,
     String? thinking,
     String? apiKey,
+    BilibiliModelSize? bilibiliModel,
   }) {
     final values = <String, dynamic>{};
     if (enabled != null) values['enabled'] = enabled;
@@ -85,6 +95,7 @@ class TranslationSettings {
     if (baseUrl != null) values['baseUrl'] = normalizeBaseUrl(baseUrl);
     if (model != null) values['model'] = model;
     if (thinking != null) values['thinking'] = normalizeThinking(thinking);
+    if (bilibiliModel != null) values['bilibiliModel'] = bilibiliModel.id;
     return TranslationSettings._(values: values, memory: true, apiKey: apiKey);
   }
 
@@ -140,6 +151,8 @@ class TranslationSettings {
   }
 
   /// 场景使用的翻译渠道，默认 LLM（内部持久化值 `deepseek`）。
+  ///
+  /// 图片翻译场景默认使用哔哩哔哩 Index-Translate（唯一支持视觉的免费渠道）。
   TranslationProvider providerFor(TranslationScene scene) {
     final providers = _values['sceneProviders'];
     if (providers is Map) {
@@ -148,6 +161,9 @@ class TranslationSettings {
           return TranslationProvider.fromValue(entry.value?.toString());
         }
       }
+    }
+    if (scene == TranslationScene.image) {
+      return TranslationProvider.bilibili;
     }
     return TranslationProvider.deepseek;
   }

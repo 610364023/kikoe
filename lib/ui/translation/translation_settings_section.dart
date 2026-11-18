@@ -12,7 +12,8 @@ import 'translation_scope.dart';
 ///
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器中，因此不套 Card / Scaffold。
 /// 包含：总开关、各场景「启用开关 + 渠道下拉」、目标语言、思考等级（文本框）、
-/// LLM Endpoint / 模型 / API Key、Bing 免费通道、测试连接、缓存统计与清空。
+/// LLM Endpoint / 模型 / API Key、Bing / 哔哩哔哩免费通道（含模型尺寸）、
+/// 测试连接、缓存统计与清空。
 ///
 /// 文案保持精简：渠道名统一显示「LLM」（内部持久化值仍是 `deepseek`，
 /// 旧配置不受影响），Endpoint / Key / 缓存等细节放在弹窗与状态行里。
@@ -161,9 +162,53 @@ class TranslationSettingsSection extends StatelessWidget {
           subtitle: const Text('无需 Key，可在上方把任意场景切为 Bing'),
         ),
         ListTile(
+          leading: const Icon(Icons.live_tv_rounded),
+          title: const Text('哔哩哔哩免费通道'),
+          subtitle: const Text('B站 Index-Translate · 无需 Key · 支持文本与图片翻译'),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '模型尺寸',
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final size in BilibiliModelSize.values)
+                    ChoiceChip(
+                      key: Key('translation-bilibili-model-${size.name}'),
+                      label: Text('${size.label} · ${size.tag}'),
+                      selected: controller.bilibiliModel == size,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => controller.setBilibiliModel(size),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${controller.bilibiliModel.description}；'
+                '任一场景渠道切到「B站」后生效，图片翻译默认使用该通道。',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+        ListTile(
           leading: const Icon(Icons.wifi_tethering_rounded),
           title: const Text('测试连接'),
-          subtitle: Text(controller.testMessage ?? '探测 LLM（已配置时）与 Bing 免费通道'),
+          subtitle: Text(
+            controller.testMessage ?? '探测 LLM（已配置时）、Bing 与哔哩哔哩免费通道',
+          ),
           trailing: controller.testing
               ? const SizedBox(
                   width: 20,
@@ -206,14 +251,16 @@ class TranslationSettingsSection extends StatelessWidget {
     if (!controller.ready) return '正在读取翻译设置与缓存';
     if (!controller.enabled) return '所有位置显示原文';
     final llm = controller.configured ? 'LLM 已配置' : 'LLM 未配置 Key';
-    final bingScenes = TranslationScene.values
+    int sceneCount(TranslationProvider provider) => TranslationScene.values
         .where(
           (scene) =>
               controller.isSceneEnabled(scene) &&
-              controller.providerFor(scene) == TranslationProvider.bing,
+              controller.providerFor(scene) == provider,
         )
         .length;
-    return '$llm · Bing 可用（$bingScenes 个场景）';
+    final bing = sceneCount(TranslationProvider.bing);
+    final bilibili = sceneCount(TranslationProvider.bilibili);
+    return '$llm · Bing 可用（$bing 个场景）· B站 可用（$bilibili 个场景）';
   }
 
   // ---------------------------------------------------------------------------
@@ -363,7 +410,14 @@ class _SceneProviderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final provider = controller.providerFor(scene);
+    var provider = controller.providerFor(scene);
+    // 图片翻译只有哔哩哔哩（视觉）渠道支持；异常旧配置回退展示为哔哩哔哩。
+    if (scene == TranslationScene.image && !provider.supportsImage) {
+      provider = TranslationProvider.bilibili;
+    }
+    final options = scene == TranslationScene.image
+        ? const <TranslationProvider>[TranslationProvider.bilibili]
+        : TranslationProvider.values;
     return ListTile(
       leading: Icon(_icon),
       title: Text(scene.label),
@@ -377,12 +431,10 @@ class _SceneProviderTile extends StatelessWidget {
               isDense: true,
               borderRadius: BorderRadius.circular(12),
               items: [
-                for (final item in TranslationProvider.values)
+                for (final item in options)
                   DropdownMenuItem(
                     value: item,
-                    child: Text(
-                      item == TranslationProvider.bing ? 'Bing' : 'LLM',
-                    ),
+                    child: Text(_providerLabel(item)),
                   ),
               ],
               onChanged: (value) {
@@ -402,12 +454,20 @@ class _SceneProviderTile extends StatelessWidget {
     );
   }
 
+  static String _providerLabel(TranslationProvider provider) =>
+      switch (provider) {
+        TranslationProvider.deepseek => 'LLM',
+        TranslationProvider.bing => 'Bing',
+        TranslationProvider.bilibili => 'B站',
+      };
+
   IconData get _icon => switch (scene) {
     TranslationScene.title => Icons.title_rounded,
     TranslationScene.fileName => Icons.audio_file_outlined,
     TranslationScene.playlistTrack => Icons.queue_music_rounded,
     TranslationScene.document => Icons.article_outlined,
     TranslationScene.lyrics => Icons.music_note_rounded,
+    TranslationScene.image => Icons.image_outlined,
   };
 }
 

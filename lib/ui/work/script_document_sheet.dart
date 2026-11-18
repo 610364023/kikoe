@@ -272,7 +272,7 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
     if (text == null || text.trim().isEmpty) return;
     final controller = maybeTranslationController(context, listen: false);
     if (controller == null ||
-        !controller.canTranslate ||
+        !controller.isSceneAvailable(TranslationScene.document) ||
         !controller.isSceneEnabled(TranslationScene.document)) {
       showSnack(context, '翻译服务未配置或已关闭（可在「设置 → 翻译」中配置）');
       return;
