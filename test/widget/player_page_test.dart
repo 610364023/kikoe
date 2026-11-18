@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/utils/lyric_key.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/models/playback_marker.dart';
 import 'package:kikoe/data/models/playback_track.dart';
@@ -491,16 +492,17 @@ void main() {
       final translated = SubtitleDocument.parse(
         'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n译文一句\n',
       );
-      await cache.write(track.workId, track.trackKey, original, asr: true);
+      final lyricKey = LyricKey.normalize(track.trackTitle);
+      await cache.write(track.workId, lyricKey, original, asr: true);
       await cache.writeAsrVariant(
         track.workId,
-        track.trackKey,
+        lyricKey,
         translated,
         'zh',
       );
       await cache.writeAsrMeta(
         track.workId,
-        track.trackKey,
+        lyricKey,
         AsrLyricMeta(
           sourceCode: 'ja',
           sourceLabel: '日语',
@@ -508,13 +510,13 @@ void main() {
         ),
       );
       // 先确认缓存层本身可读。
-      expect(await cache.readAsr(track.workId, track.trackKey), isNotNull);
+      expect(await cache.readAsr(track.workId, lyricKey), isNotNull);
       expect(
-        await cache.readAsrTranslated(track.workId, track.trackKey),
+        await cache.readAsrTranslated(track.workId, lyricKey),
         isNotNull,
       );
       expect(
-        await cache.hasAsrTranslation(track.workId, track.trackKey),
+        await cache.hasAsrTranslation(track.workId, lyricKey),
         isTrue,
       );
 

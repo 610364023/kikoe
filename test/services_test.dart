@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -152,7 +153,7 @@ void main() {
       expect(LyricCache.fileNameFor(7, '1707990/1965671'),
           '7-1707990-1965671.lrc');
       expect(LyricCache.fileNameFor(7, '1707990/1965671', asr: true),
-          '7-1707990-1965671.asr.lrc');
+          '7-1707990_1965671.asr.lrc');
       expect(LyricCache.fileNameFor(1, 'a/b c@d#e'), '1-a-b-c-d-e.lrc');
       expect(LyricCache.fileNameFor(1, 'k.m4a'), '1-k.m4a.lrc');
     });
@@ -245,6 +246,139 @@ ASR 结果
       expect(await cache.sizeBytes(), greaterThan(0));
       await cache.clear();
       expect(await cache.sizeBytes(), 0);
+    });
+
+    test('ASR 以主文件名为 key：同主文件名不同后缀共享元数据', () async {
+      final document = SubtitleDocument.parse('''WEBVTT
+
+00:00:01.000 --> 00:00:02.000
+主文件名歌词
+''');
+      await cache.writeAsr(31, '01 夜のトラック', document, language: 'ja');
+      // 不同后缀 / 大小写 / 空白差异都命中同一份歌词。
+      expect(await cache.readAsr(31, '01 夜のトラック.MP3'), isNotNull);
+      expect(await cache.readAsr(31, '01  夜のトラック.wav'), isNotNull);
+      expect(
+        (await cache.readAsr(31, '01 夜のトラック.flac'))?.cues.single.text,
+        '主文件名歌词',
+      );
+      expect(await cache.readAsr(31, '02 別トラック.mp3'), isNull);
+      expect(await cache.listAsrKeys(31), contains('01 夜のトラック'));
+    });
+
+    test('ASR 原始数据 gzip 往返与 hasAsrRaw', () async {
+      const raw = <String, dynamic>{
+        'transcripts': [
+          {
+            'text': '你好',
+            'sentences': [
+              {
+                'begin_time': 100,
+                'end_time': 900,
+                'text': '你好',
+                'words': [
+                  {'begin_time': 100, 'end_time': 500, 'text': '你'},
+                  {'begin_time': 500, 'end_time': 900, 'text': '好'},
+                ],
+              },
+            ],
+          },
+        ],
+      };
+      await cache.writeAsrRaw(33, 'raw key', raw);
+      expect(await cache.hasAsrRaw(33, 'raw key'), isTrue);
+      final restored = await cache.readAsrRaw(33, 'RAW KEY.wav');
+      expect(restored?['transcripts'], isA<List>());
+      final sentence =
+          ((restored!['transcripts'] as List).first as Map)['sentences'] as List;
+      expect((sentence.first as Map)['words'], isA<List>());
+      expect(await cache.readAsrRaw(33, 'missing'), isNull);
+    });
+
+    test('生效音频范围：被排除的 trackKey 读不到字幕', () async {
+      final document = SubtitleDocument.parse('''WEBVTT
+
+00:00:01.000 --> 00:00:02.000
+范围测试
+''');
+      await cache.writeAsr(34, 'scope track', document, language: 'ja');
+      await cache.writeAsrMeta(
+        34,
+        'scope track',
+        AsrLyricMeta(
+          sourceCode: 'ja',
+          sourceLabel: '日语',
+          scopeTrackKeys: const ['34/1'],
+        ),
+      );
+      expect(
+        await cache.readAsr(34, 'scope track', trackKey: '34/1'),
+        isNotNull,
+      );
+      expect(
+        await cache.readAsr(34, 'scope track', trackKey: '34/2'),
+        isNull,
+      );
+      // 未指定 trackKey 时不做范围限制（管理页/编辑页用）。
+      expect(await cache.readAsr(34, 'scope track'), isNotNull);
+    });
+
+    test('旧版 hash 命名迁移到主文件名 key，并更新 meta 内路径', () async {
+      const workId = 35;
+      const legacyKey = '35/7';
+      const newKey = '01 迁移后的主文件名';
+      final dir = Directory(
+        '${AppPaths.lyrics.path}${Platform.pathSeparator}$workId',
+      );
+      await dir.create(recursive: true);
+      final legacyBase = LyricCache.legacyAsrBaseNameFor(workId, legacyKey);
+      final sep = Platform.pathSeparator;
+      final oldLrc = File('${dir.path}$sep$legacyBase.asr.lrc');
+      await oldLrc.writeAsString('[00:01.00]旧歌词\n');
+      final oldSrt = File('${dir.path}$sep$legacyBase.asr.ja.srt');
+      await oldSrt.writeAsString('1\n00:00:01,000 --> 00:00:02,000\n旧歌词\n');
+      final oldMeta = File('${dir.path}$sep$legacyBase.asr.meta.json');
+      await oldMeta.writeAsString(
+        jsonEncode(<String, dynamic>{
+          'version': 1,
+          'source': <String, dynamic>{'code': 'ja', 'label': '日语'},
+          'translations': <dynamic>[
+            <String, dynamic>{
+              'code': 'zh',
+              'label': '中文',
+              'lrcFile': oldLrc.path,
+            },
+          ],
+        }),
+      );
+
+      final migrated = await cache.migrateLegacyAsr(
+        workId,
+        legacyKey,
+        newKey,
+      );
+      expect(migrated, isTrue);
+      expect(await oldLrc.exists(), isFalse);
+      expect(await oldMeta.exists(), isFalse);
+      final newBase = LyricCache.asrBaseNameFor(workId, newKey);
+      expect(
+        await File('${dir.path}$sep$newBase.asr.lrc').exists(),
+        isTrue,
+      );
+      expect(
+        await File('${dir.path}$sep$newBase.asr.ja.srt').exists(),
+        isTrue,
+      );
+      final meta = await cache.readAsrMeta(workId, newKey);
+      expect(meta?.sourceCode, 'ja');
+      expect(meta?.translations.single.lrcFile, contains(newBase));
+      expect(await cache.readAsr(workId, newKey), isNotNull);
+      expect(await cache.readAsrSrt(workId, newKey), isNotNull);
+    });
+
+    test('listWorkIds 返回有歌词目录的作品', () async {
+      await cache.writeRaw(36, 'k', 'x');
+      expect(await cache.listWorkIds(), contains(36));
     });
   });
 

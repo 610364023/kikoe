@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/services/asr/asr_client.dart';
+import 'package:kikoe/services/asr/asr_line_splitter.dart';
 import 'package:kikoe/services/asr/asr_filetrans_models.dart';
 import 'package:kikoe/services/asr/asr_filetrans_service.dart';
 import 'package:kikoe/services/asr/asr_job.dart';
@@ -88,6 +89,44 @@ Map<String, dynamic> _queryResponseNested() => <String, dynamic>{
     },
   },
   'usage': <String, dynamic>{'duration': 516},
+};
+
+/// 带字/词级时间戳的识别结果（长句 + 标点独立字段）。
+Map<String, dynamic> _wordsTranscriptionJson() => <String, dynamic>{
+  'properties': <String, dynamic>{
+    'audio_format': 'mp3',
+    'original_duration_in_milliseconds': 4200,
+  },
+  'transcripts': <dynamic>[
+    <String, dynamic>{
+      'channel_id': 0,
+      'text': '你好，今天天气很好。',
+      'sentences': <dynamic>[
+        <String, dynamic>{
+          'begin_time': 100,
+          'end_time': 4000,
+          'text': '你好，今天天气很好。',
+          'words': <dynamic>[
+            <String, dynamic>{'begin_time': 100, 'end_time': 600, 'text': '你好'},
+            <String, dynamic>{
+              'begin_time': 700,
+              'end_time': 1100,
+              'text': '今天',
+              'punctuation': '，',
+            },
+            <String, dynamic>{'begin_time': 1200, 'end_time': 1800, 'text': '天气'},
+            <String, dynamic>{'begin_time': 1900, 'end_time': 2600, 'text': '很'},
+            <String, dynamic>{
+              'begin_time': 2700,
+              'end_time': 3300,
+              'text': '好',
+              'punctuation': '。',
+            },
+          ],
+        },
+      ],
+    },
+  ],
 };
 
 Map<String, dynamic> _transcriptionJson() => <String, dynamic>{
@@ -460,6 +499,57 @@ void main() {
       expect(srt, contains('頭領、夜分に失礼します。'));
       // SRT 可被解析回 cues。
       expect(SubtitleDocument.parse(srt).cues.length, 3);
+    });
+
+    test('解析句内字/词级时间戳（words，含 punctuation）', () {
+      final result = DashScopeFileTranscriptionClient.parseTranscriptionResult(
+        _wordsTranscriptionJson(),
+      );
+      final sentence = result.sentences.single;
+      expect(sentence.text, '你好，今天天气很好。');
+      expect(sentence.words.length, 5);
+      expect(sentence.words.first.text, '你好');
+      expect(sentence.words.first.beginMs, 100);
+      expect(sentence.words[1].text, '今天，');
+      expect(sentence.words.last.text, '好。');
+      expect(sentence.words.last.endMs, 3300);
+      // words 与句级时间不完全一致时以 words 为准，但不超过句尾。
+      expect(
+        sentence.words.every(
+          (word) => word.beginMs >= 0 && word.endMs <= sentence.endMs,
+        ),
+        isTrue,
+      );
+    });
+
+    test('buildSplitDocument：长句按字级时间戳与标点自动拆行', () {
+      final result = DashScopeFileTranscriptionClient.parseTranscriptionResult(
+        _wordsTranscriptionJson(),
+      );
+      final split = DashScopeFileTranscriptionClient.buildSplitDocument(
+        result,
+        title: '01 长句',
+        options: const AsrSplitOptions(maxLineUnits: 8),
+      );
+      expect(split.cues.length, greaterThan(1));
+      expect(
+        split.cues.map((cue) => cue.text).join(),
+        contains('今天天气很好'),
+      );
+      // 时间单调不重叠。
+      for (var i = 1; i < split.cues.length; i++) {
+        expect(
+          split.cues[i].start >= split.cues[i - 1].end,
+          isTrue,
+          reason: '第 $i 条与上一条重叠',
+        );
+      }
+      // 关闭拆分时保持句级边界。
+      final plain = DashScopeFileTranscriptionClient.buildSplitDocument(
+        result,
+        split: false,
+      );
+      expect(plain.cues.length, 1);
     });
 
     test('空文本句跳过；缺少 transcripts 抛错', () {

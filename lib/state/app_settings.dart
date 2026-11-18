@@ -525,6 +525,33 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 是否把 ASR 长句按标点/字级时间戳/间隔/最大行长自动拆成多行。
+  bool get asrSplitLongLines => _values['asrSplitLongLines'] != false;
+
+  set asrSplitLongLines(bool value) {
+    _values['asrSplitLongLines'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 单行最大长度（加权字符单位：中日文 1 字 = 1，拉丁字母 = 0.5）。
+  int get asrMaxLineChars => extra<int>('asrMaxLineChars', 24);
+
+  set asrMaxLineChars(int value) {
+    _values['asrMaxLineChars'] = value.clamp(8, 60);
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// WAV 音频上传前是否本地压缩为 MP3（减少上传时间与流量）。
+  bool get asrCompressWavToMp3 => _values['asrCompressWavToMp3'] != false;
+
+  set asrCompressWavToMp3(bool value) {
+    _values['asrCompressWavToMp3'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
   // 注：旧版本曾有 `asrUseSystemSensitiveWordFilter` 敏感词开关，现已固定关闭并
   // 从设置页移除；旧存储键不做迁移，读取时直接忽略（存在也不影响运行）。
 

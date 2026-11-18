@@ -67,8 +67,12 @@ class _FakeAsrState extends AsrState {
   AsrJob? jobFor(String trackKey) => job;
 
   @override
-  Future<SubtitleDocument?> loadCachedAsr(int workId, String trackKey) async =>
-      cached;
+  Future<SubtitleDocument?> loadCachedAsr(
+    int workId,
+    String lyricKey, {
+    String? legacyKey,
+    String? trackKey,
+  }) async => cached;
 
   @override
   void cancel(String trackKey) => cancelled.add(trackKey);
@@ -247,10 +251,10 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey<String>('asr-sheet-cancel')));
     await tester.pump();
-    expect(asr.cancelled, contains(track.key));
+    expect(asr.cancelled, contains(AsrState.keyForTitle(track.title)));
   });
 
-  testWidgets('完成：句数/已保存/前 8 行预览/复制 SRT/重新生成', (tester) async {
+  testWidgets('完成：句数/已保存/前 8 行预览/重新生成/字幕文件入口提示', (tester) async {
     tempDir = await tester.runAsync(
       () => Directory.systemTemp.createTemp('asr_sheet_test_'),
     );
@@ -284,25 +288,13 @@ void main() {
     expect(find.text('第9句台词'), findsNothing);
     expect(find.text('00:05'), findsWidgets);
 
-    // 复制 SRT（读取 job.srtPath 后写剪贴板）：真实文件 IO 需要 runAsync+pump
-    // 反复推进，让 fake zone 中的异步续体拿到真实 IO 结果。
-    await tester.tap(find.byKey(const ValueKey<String>('asr-sheet-copy-srt')));
-    for (var i = 0; i < 8; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    }
-    await tester.pump(const Duration(milliseconds: 300));
+    // 导出/编辑不在播放页（生成面板）出现，引导到资料库「字幕文件」。
     expect(
-      clipboardCalls.any(
-        (call) =>
-            call.method == 'Clipboard.setData' &&
-            '${(call.arguments as Map)['text']}'.contains('第一句台词'),
-      ),
-      isTrue,
+      find.byKey(const ValueKey<String>('asr-sheet-copy-srt')),
+      findsNothing,
     );
-    expect(find.text('已复制 SRT 字幕'), findsOneWidget);
+    expect(find.textContaining('字幕文件'), findsOneWidget);
+    expect(find.textContaining('导出 LRC/SRT'), findsOneWidget);
     // 重新生成入口。
     expect(
       find.byKey(const ValueKey<String>('asr-sheet-regenerate')),
@@ -459,5 +451,34 @@ void main() {
       find.byKey(const ValueKey<String>('asr-sheet-start')),
     );
     expect(start.onPressed, isNull);
+  });
+
+  testWidgets('未生成状态：导入按钮打开导入面板（本地文件/剪贴板/同作品）', (tester) async {
+    final asr = _FakeAsrState(harness.services, isConfigured: false);
+    addTearDown(asr.dispose);
+    await pumpSheet(tester, asr);
+
+    final importButton = find.byKey(
+      const ValueKey<String>('asr-sheet-import'),
+    );
+    expect(importButton, findsOneWidget);
+    await tester.tap(importButton);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('导入歌词'), findsOneWidget);
+    expect(find.text('本地文件'), findsOneWidget);
+    expect(find.text('剪贴板'), findsOneWidget);
+    expect(find.text('同作品已有字幕'), findsOneWidget);
+    expect(find.textContaining('LRC / SRT / VTT / TXT'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    // 让候选字幕的异步扫描完成，避免悬挂。
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 600));
   });
 }

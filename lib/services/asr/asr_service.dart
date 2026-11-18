@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../app_services.dart';
 import '../../core/storage/local_store.dart';
+import '../../core/utils/lyric_key.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
@@ -14,6 +15,7 @@ import 'asr_chunker.dart';
 import 'asr_client.dart';
 import 'asr_provider.dart';
 import 'dashscope_client.dart';
+import 'wav_mp3_encoder.dart';
 
 /// ASR 运行配置（由 `AsrState` 从设置中读取）。
 class AsrConfig {
@@ -295,9 +297,61 @@ class AsrService {
     }
   }
 
-  /// 清理 ASR 临时音频/分段文件。
-  Future<void> clearTempFiles() async {
+  /// WAV 上传前本地压缩为 MP3（流式、可取消），返回可上传的文件。
+  ///
+  /// - 非 wav 直接返回原文件；
+  /// - 同一主文件名已压缩过且比源文件新时直接复用；
+  /// - 用户取消抛 [AsrCanceledException]；压缩失败返回原文件（由调用方提示）。
+  Future<File> compressWavToMp3(
+    File source, {
+    required String lyricKey,
+    AsrCancelToken? cancelToken,
+    void Function(double progress)? onProgress,
+  }) async {
+    if (LyricKey.extensionOf(source.path) != 'wav') return source;
+    final dir = await _asrTempDir();
+    final output = File(
+      '${dir.path}${Platform.pathSeparator}'
+      '${LyricKey.storageToken(lyricKey)}.compressed.mp3',
+    );
     try {
+      if (await output.exists() && await output.length() > 0) {
+        final outputTime = await output.lastModified();
+        final sourceTime = await source.lastModified();
+        if (!outputTime.isBefore(sourceTime)) {
+          onProgress?.call(1);
+          return output;
+        }
+      }
+    } catch (_) {}
+    try {
+      final result = await WavMp3Encoder.encodeInBackground(
+        source,
+        output,
+        onProgress: onProgress,
+        isCanceled: () => cancelToken?.isCanceled ?? false,
+      );
+      cancelToken?.throwIfCanceled();
+      // 极小/低采样率 WAV 压成 MP3 可能反而更大：不划算就删掉并上传原文件。
+      try {
+        final sourceLength = await source.length();
+        if (result.outputBytes <= 0 ||
+            result.outputBytes >= sourceLength) {
+          try {
+            await output.delete();
+          } catch (_) {}
+          onProgress?.call(1);
+          return source;
+        }
+      } catch (_) {}
+      return output;
+    } on WavMp3CanceledException {
+      throw const AsrCanceledException();
+    }
+  }
+
+  /// 清理 ASR 临时音频/分段文件。
+  Future<void> clearTempFiles() async {    try {
       final dir = await _asrTempDir();
       await AppPaths.clearDirectory(dir);
     } catch (_) {}
@@ -344,7 +398,7 @@ class AsrService {
     }
 
     report(0.05, '正在准备音频…');
-    final audio = await resolveAudioFile(
+    var audio = await resolveAudioFile(
       track,
       cancelToken: token,
       onDownloadProgress: (received, total) {
@@ -356,6 +410,32 @@ class AsrService {
       },
     );
     token.throwIfCanceled();
+
+    // WAV 体积大：上传前在本地压缩成 MP3，减少上传时间与流量。
+    if (services.settings.asrCompressWavToMp3 &&
+        LyricKey.extensionOf(audio.path) == 'wav') {
+      report(0.08, '正在本地压缩 WAV 为 MP3…');
+      try {
+        audio = await compressWavToMp3(
+          audio,
+          lyricKey: LyricKey.normalize(track.title),
+          cancelToken: token,
+          onProgress: (value) {
+            report(
+              0.08 + 0.02 * value.clamp(0.0, 1.0),
+              '正在压缩音频 ${(value * 100).round()}%',
+            );
+          },
+        );
+        report(0.10, '音频压缩完成，准备上传…');
+      } on AsrCanceledException {
+        rethrow;
+      } on WavMp3Exception catch (error) {
+        report(0.10, '压缩失败，改为直接上传原音频（${error.message}）');
+      } catch (error) {
+        report(0.10, '压缩失败，改为直接上传原音频');
+      }
+    }
 
     int totalBytes = 0;
     try {

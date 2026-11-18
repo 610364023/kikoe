@@ -116,8 +116,12 @@ void main() {
     harness.dispose();
   });
 
-  Future<void> pumpPage(WidgetTester tester) async {
+  Future<void> pumpPage(WidgetTester tester, {double height = 844}) async {
     await setPhoneSurface(tester);
+    if (height != 844) {
+      tester.view.physicalSize = Size(390, height);
+      tester.view.devicePixelRatio = 1.0;
+    }
     await tester.pumpWidget(harness.app(const AsrTasksPage()));
     await pumpFrames(tester, count: 10);
     await settleRealAsync(tester, ms: 120);
@@ -218,7 +222,7 @@ void main() {
         translationStatus: AsrTranslationStatus.failed,
       ),
     ];
-    await pumpPage(tester);
+    await pumpPage(tester, height: 2000);
 
     // 语言标注始终展示（含非日语源语言）。
     expect(find.text('歌词语言：英语'), findsOneWidget);
@@ -228,6 +232,34 @@ void main() {
     expect(find.text('已生成中文译文歌词'), findsOneWidget);
     expect(find.text('翻译服务未配置'), findsOneWidget);
     expect(find.text('翻译失败'), findsOneWidget);
+  });
+
+  testWidgets('done 卡提供导出/编辑入口，导出弹层含三种格式', (tester) async {
+    asr.fakeJobs = [_doneJob()];
+    await pumpPage(tester);
+
+    final exportKey = const ValueKey('asr-task-export-track-key-2');
+    final editKey = const ValueKey('asr-task-edit-track-key-2');
+    expect(find.byKey(exportKey), findsOneWidget);
+    expect(find.byKey(editKey), findsOneWidget);
+
+    await tester.tap(find.byKey(exportKey));
+    await pumpFrames(tester, count: 8);
+    expect(find.text('导出歌词'), findsOneWidget);
+    expect(find.text('LRC 歌词'), findsOneWidget);
+    expect(find.text('SRT 字幕'), findsOneWidget);
+    expect(find.textContaining('ASR 原始数据'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('done 卡编辑入口打开字幕编辑页', (tester) async {
+    asr.fakeJobs = [_doneJob()];
+    await pumpPage(tester);
+
+    await tester.tap(find.byKey(const ValueKey('asr-task-edit-track-key-2')));
+    await pumpFrames(tester, count: 10);
+    expect(find.text('编辑字幕'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('历史记录可一键清除', (tester) async {

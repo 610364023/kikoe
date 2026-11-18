@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
 import '../app_services.dart';
 import '../core/storage/secure_store.dart';
+import '../core/utils/lyric_key.dart';
 import '../core/utils/subtitle_parser.dart';
 import '../data/models/track.dart';
 import '../data/models/work.dart';
@@ -11,20 +13,27 @@ import '../services/asr/asr_client.dart';
 import '../services/asr/asr_filetrans_models.dart';
 import '../services/asr/asr_filetrans_service.dart';
 import '../services/asr/asr_job.dart';
+import '../services/asr/asr_line_splitter.dart';
 import '../services/asr/asr_provider.dart';
 import '../services/asr/asr_service.dart';
+import '../services/asr/asr_subtitle_entry.dart';
 import '../services/asr/asr_task_store.dart';
+import '../services/asr/dashscope_filetrans_client.dart';
 import '../services/subtitle/lyric_cache.dart';
+import '../services/work/work_track_cache.dart';
 
 export '../services/asr/asr_job.dart';
+export '../services/asr/asr_subtitle_entry.dart';
 
 /// ASR 歌词生成状态。
 ///
 /// - 百炼（DashScope）走「非实时文件转写」异步任务：上传 → 提交 → 轮询 →
-///   下载结果 → 生成 LRC/SRT；同一时刻只跑一个任务，其余排队；
+///   下载结果 → 长句拆分 → 生成 LRC/SRT 并保留原始 JSON；
 /// - OpenAI 兼容保留旧的分段转写路径；
+/// - 歌词以**主文件名**为 key 存放：同主文件名、不同后缀（mp3/wav/flac…）
+///   的音频共用同一份歌词元数据；
 /// - 任务元数据持久化到 [AsrTaskStore]，应用重启后恢复轮询（有 taskId 的）或
-///   标记中断（无 taskId 的）；
+///   标记中断（无 taskId 的），并把旧版 hash key 缓存迁移到主文件名 key；
 /// - 所有失败统一转换为可读中文文案，通过 [jobs] 暴露给 UI。
 class AsrState extends ChangeNotifier {
   AsrState(
@@ -33,9 +42,11 @@ class AsrState extends ChangeNotifier {
     AsrTaskStore? taskStore,
     AsrFiletransApi? filetransApi,
     AsrService? legacyService,
+    WorkTrackCache? trackCache,
   }) : _store = taskStore ?? AsrTaskStore(),
        _legacy = legacyService ?? AsrService(services),
-       _filetrans = filetransApi;
+       _filetrans = filetransApi,
+       _trackCache = trackCache ?? WorkTrackCache();
 
   /// 安全存储中的 OpenAI 兼容 ASR API Key 键名。
   static const String secureApiKey = AsrProviderDefaults.openaiSecureKey;
@@ -66,8 +77,10 @@ class AsrState extends ChangeNotifier {
   final AppServices services;
   final AsrTaskStore _store;
   final AsrService _legacy;
+  final WorkTrackCache _trackCache;
   AsrFiletransApi? _filetrans;
 
+  /// key = 主文件名归一化 key（[LyricKey.normalize]）。
   final Map<String, AsrJob> _jobs = <String, AsrJob>{};
   final Map<String, AsrCancelToken> _cancelTokens = <String, AsrCancelToken>{};
   final Map<String, Completer<AsrJob>> _completers =
@@ -76,6 +89,16 @@ class AsrState extends ChangeNotifier {
   /// 新任务所需的 Work / PlayableTrack（重启恢复不需要）。
   final Map<String, ({Work work, PlayableTrack track})> _pendingInputs =
       <String, ({Work work, PlayableTrack track})>{};
+
+  /// 本次运行中每个 key 对应的源音频 trackKey（生效范围自动追加用）。
+  final Map<String, String> _sourceTrackKeys = <String, String>{};
+
+  /// 已生成字幕列表缓存（字幕管理页使用）。
+  List<AsrSubtitleEntry> _entries = const <AsrSubtitleEntry>[];
+  Future<List<AsrSubtitleEntry>>? _entriesFuture;
+  bool _entriesLoaded = false;
+  bool _loadingEntries = false;
+  bool _entriesDirty = false;
 
   String? _activeTrackKey;
 
@@ -92,6 +115,29 @@ class AsrState extends ChangeNotifier {
 
   AsrFiletransApi get _filetransRunner =>
       _filetrans ??= AsrFiletransService(services, audioService: _legacy);
+
+  // ---------------------------------------------------------------------------
+  // 主文件名 key
+  // ---------------------------------------------------------------------------
+
+  /// 由曲目标题（可含扩展名）计算歌词 key。
+  static String keyForTitle(String title) => LyricKey.normalize(title);
+
+  /// 由可播放曲目计算歌词 key；标题为空时回退服务端 hash。
+  static String keyForTrack(PlayableTrack track) {
+    final key = LyricKey.normalize(track.title);
+    return key.isEmpty ? track.key : key;
+  }
+
+  static AsrLyricOrigin _lyricOriginOf(AsrJobOrigin? origin) =>
+      origin == AsrJobOrigin.imported
+      ? AsrLyricOrigin.imported
+      : AsrLyricOrigin.generated;
+
+  static AsrJobOrigin _jobOriginOf(AsrLyricOrigin origin) =>
+      origin == AsrLyricOrigin.imported
+      ? AsrJobOrigin.imported
+      : AsrJobOrigin.generated;
 
   // ---------------------------------------------------------------------------
   // 提供方
@@ -174,6 +220,19 @@ class AsrState extends ChangeNotifier {
 
   bool get autoSave => services.settings.asrAutoSave;
 
+  /// 是否自动拆分 ASR 长句。
+  bool get splitLongLines => services.settings.asrSplitLongLines;
+
+  /// 单行最大长度（加权字符单位）。
+  int get maxLineChars => services.settings.asrMaxLineChars;
+
+  /// WAV 上传前是否本地压缩为 MP3。
+  bool get compressWavToMp3 => services.settings.asrCompressWavToMp3;
+
+  /// 当前长句拆分参数。
+  AsrSplitOptions get splitOptions =>
+      AsrSplitOptions(maxLineUnits: maxLineChars);
+
   void setBaseUrl(String value) {
     final trimmed = value.trim();
     if (isDashscope) {
@@ -227,6 +286,21 @@ class AsrState extends ChangeNotifier {
     _notify(immediate: true);
   }
 
+  void setSplitLongLines(bool value) {
+    services.settings.asrSplitLongLines = value;
+    _notify(immediate: true);
+  }
+
+  void setMaxLineChars(int value) {
+    services.settings.asrMaxLineChars = value;
+    _notify(immediate: true);
+  }
+
+  void setCompressWavToMp3(bool value) {
+    services.settings.asrCompressWavToMp3 = value;
+    _notify(immediate: true);
+  }
+
   /// 百炼文件转写运行配置。
   AsrFiletransConfig get filetransConfig => AsrFiletransConfig(
     baseUrl: baseUrl,
@@ -234,6 +308,9 @@ class AsrState extends ChangeNotifier {
     modelId: filetransModel,
     languageHint: languageHint,
     autoSave: services.settings.asrAutoSave,
+    splitLongLines: services.settings.asrSplitLongLines,
+    maxLineUnits: services.settings.asrMaxLineChars,
+    compressWavToMp3: services.settings.asrCompressWavToMp3,
   );
 
   /// OpenAI 兼容旧分段路径配置。
@@ -300,10 +377,13 @@ class AsrState extends ChangeNotifier {
     final now = DateTime.now();
     for (final job in stored) {
       if (_disposed) return;
+      // 旧版本任务以曲目 hash 为 key：迁移到主文件名 key 与新的缓存文件名。
+      await _migrateJobKey(job);
+      final key = job.trackKey;
       if (job.status == AsrJobStatus.done) {
         // 完成的任务重新读取字幕，任务页/弹窗可直接预览。
         try {
-          final document = await loadCachedAsr(job.workId, job.trackKey);
+          final document = await loadCachedAsr(job.workId, key);
           if (document != null && document.cues.isNotEmpty) {
             job.document = document;
             if (job.sentenceCount <= 0) {
@@ -311,6 +391,7 @@ class AsrState extends ChangeNotifier {
             }
           }
         } catch (_) {}
+        await _refreshJobPaths(job);
         // 手动翻译进行中被中断 → 标记 failed 提示重试（不自动重新翻译）。
         if (job.translationStatus == AsrTranslationStatus.running) {
           job
@@ -339,9 +420,80 @@ class AsrState extends ChangeNotifier {
             ..updatedAt = now;
         }
       }
-      _jobs[job.trackKey] = job;
+      final existing = _jobs[key];
+      if (existing != null) {
+        // 同主文件名的旧变种任务合并：优先保留更新的一条。
+        if (existing.isRunning && !job.isRunning) {
+          continue;
+        }
+        if (job.isRunning || job.updatedAt.isAfter(existing.updatedAt)) {
+          _jobs[key] = job;
+        }
+      } else {
+        _jobs[key] = job;
+      }
     }
     _schedulePersist();
+  }
+
+  /// 把旧版（曲目 hash key）任务/缓存迁移到主文件名 key。
+  Future<void> _migrateJobKey(AsrJob job) async {
+    final oldKey = job.trackKey;
+    final newKey = LyricKey.normalize(job.trackTitle);
+    if (newKey.isEmpty || newKey == oldKey) {
+      if (newKey.isNotEmpty) job.trackKey = newKey;
+      return;
+    }
+    try {
+      await services.lyricCache.migrateLegacyAsr(job.workId, oldKey, newKey);
+      // 旧版 `.asr.srt` 按 meta 源语言重命名成 `.asr.<code>.srt`。
+      final meta = await services.lyricCache.readAsrMeta(job.workId, newKey);
+      if (meta != null && meta.sourceCode.isNotEmpty) {
+        final legacySrt = await services.lyricCache.fileForLegacySrt(
+          job.workId,
+          newKey,
+        );
+        if (await legacySrt.exists()) {
+          final raw = await legacySrt.readAsString();
+          final document = SubtitleDocument.parse(raw);
+          if (document.cues.isNotEmpty) {
+            await services.lyricCache.writeAsrSrt(
+              job.workId,
+              newKey,
+              document,
+              meta.sourceCode,
+            );
+          }
+          try {
+            await legacySrt.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    job.trackKey = newKey;
+  }
+
+  /// 重新计算任务指向的歌词文件路径（迁移后旧路径会失效）。
+  Future<void> _refreshJobPaths(AsrJob job) async {
+    try {
+      final lrc = await services.lyricCache.fileForAsr(job.workId, job.trackKey);
+      if (await lrc.exists()) job.lrcPath = lrc.path;
+      final meta = await services.lyricCache.readAsrMeta(
+        job.workId,
+        job.trackKey,
+      );
+      if (meta != null && meta.sourceCode.isNotEmpty) {
+        final srt = await services.lyricCache.fileForAsrSrt(
+          job.workId,
+          job.trackKey,
+          meta.sourceCode,
+        );
+        if (await srt.exists()) job.srtPath = srt.path;
+      }
+      if (job.rawSaved != meta?.hasRaw) {
+        job.rawSaved = meta?.hasRaw ?? job.rawSaved;
+      }
+    } catch (_) {}
   }
 
   // ---------------------------------------------------------------------------
@@ -410,24 +562,32 @@ class AsrState extends ChangeNotifier {
   List<AsrJob> get activeJobs =>
       jobs.where((job) => job.isRunning).toList(growable: false);
 
-  AsrJob? jobFor(String trackKey) => _jobs[trackKey];
+  /// 按歌词 key 查找任务。
+  AsrJob? jobFor(String lyricKey) => _jobs[lyricKey];
 
-  bool isRunning(String trackKey) => _jobs[trackKey]?.isRunning ?? false;
+  /// 按曲目标题查找任务。
+  AsrJob? jobForTitle(String trackTitle) => _jobs[keyForTitle(trackTitle)];
+
+  /// 按可播放曲目查找任务。
+  AsrJob? jobForTrack(PlayableTrack track) => _jobs[keyForTrack(track)];
+
+  bool isRunning(String lyricKey) => _jobs[lyricKey]?.isRunning ?? false;
 
   /// 生成 ASR 歌词。
   ///
   /// 返回的 Future 在任务结束（完成/失败/取消/排队被取消）时完成；
-  /// 同一曲目已有进行中任务时直接返回该任务。
+  /// 同一主文件名已有进行中任务时直接返回该任务。
   Future<AsrJob> generate({
     required Work work,
     required PlayableTrack track,
     bool force = false,
   }) async {
+    final lyricKey = keyForTrack(track);
     if (_disposed) {
       return AsrJob(
         workId: work.id,
         workTitle: work.title,
-        trackKey: track.key,
+        trackKey: lyricKey,
         trackTitle: track.title,
         model: model,
         audioDurationMs: track.duration.inMilliseconds,
@@ -438,18 +598,27 @@ class AsrState extends ChangeNotifier {
       );
     }
     if (!_initialized) await initialize();
-    final existing = _jobs[track.key];
+    final existing = _jobs[lyricKey];
     if (existing != null && existing.isRunning) return existing;
 
     if (!force) {
-      final cached = await loadCachedAsr(work.id, track.key);
+      final cached = await loadCachedAsr(
+        work.id,
+        lyricKey,
+        legacyKey: track.key,
+        trackKey: track.key,
+      );
       if (cached != null && cached.cues.isNotEmpty) {
-        final lrcFile = await _safeAsrFile(work.id, track.key);
-        final srtFile = await _safeSrtFile(work.id, track.key);
+        final lrcFile = await _safeAsrFile(work.id, lyricKey);
+        final srtFile = await _safeSrtFile(work.id, lyricKey);
+        final rawSaved = await services.lyricCache.hasAsrRaw(
+          work.id,
+          lyricKey,
+        );
         final job = AsrJob(
           workId: work.id,
           workTitle: work.title,
-          trackKey: track.key,
+          trackKey: lyricKey,
           trackTitle: track.title,
           model: model,
           audioDurationMs: track.duration.inMilliseconds,
@@ -461,10 +630,11 @@ class AsrState extends ChangeNotifier {
           document: cached,
           sentenceCount: cached.cues.length,
           saved: true,
+          rawSaved: rawSaved,
           lrcPath: lrcFile,
           srtPath: srtFile,
         );
-        _jobs[track.key] = job;
+        _jobs[lyricKey] = job;
         _schedulePersist();
         _notify(immediate: true);
         return job;
@@ -475,7 +645,7 @@ class AsrState extends ChangeNotifier {
       final job = AsrJob(
         workId: work.id,
         workTitle: work.title,
-        trackKey: track.key,
+        trackKey: lyricKey,
         trackTitle: track.title,
         model: model,
         audioDurationMs: track.duration.inMilliseconds,
@@ -488,14 +658,14 @@ class AsrState extends ChangeNotifier {
             : '尚未配置 ASR 服务：请先在设置中填写服务地址与 API Key',
         updatedAt: DateTime.now(),
       );
-      _jobs[track.key] = job;
+      _jobs[lyricKey] = job;
       _schedulePersist();
       _notify(immediate: true);
       return job;
     }
 
     // 失败/取消但远端任务仍在：复用 taskId 继续轮询，而不是重新上传整段音频。
-    final resumable = _jobs[track.key];
+    final resumable = _jobs[lyricKey];
     final existingTaskId = resumable?.taskId;
     if (resumable != null &&
         existingTaskId != null &&
@@ -509,9 +679,10 @@ class AsrState extends ChangeNotifier {
         ..message = '重新连接识别任务…'
         ..error = null
         ..updatedAt = DateTime.now();
-      _pendingInputs[track.key] = (work: work, track: track);
+      _pendingInputs[lyricKey] = (work: work, track: track);
+      _sourceTrackKeys[lyricKey] = track.key;
       final completer = Completer<AsrJob>();
-      _completers[track.key] = completer;
+      _completers[lyricKey] = completer;
       _schedulePersist();
       _notify(immediate: true);
       _pumpQueue();
@@ -521,7 +692,7 @@ class AsrState extends ChangeNotifier {
     final job = AsrJob(
       workId: work.id,
       workTitle: work.title,
-      trackKey: track.key,
+      trackKey: lyricKey,
       trackTitle: track.title,
       model: model,
       audioDurationMs: track.duration.inMilliseconds,
@@ -532,10 +703,11 @@ class AsrState extends ChangeNotifier {
       message: activeJobs.isEmpty ? '准备开始…' : '排队中，等待其他任务完成…',
       updatedAt: DateTime.now(),
     );
-    _jobs[track.key] = job;
-    _pendingInputs[track.key] = (work: work, track: track);
+    _jobs[lyricKey] = job;
+    _pendingInputs[lyricKey] = (work: work, track: track);
+    _sourceTrackKeys[lyricKey] = track.key;
     final completer = Completer<AsrJob>();
-    _completers[track.key] = completer;
+    _completers[lyricKey] = completer;
     _schedulePersist();
     _notify(immediate: true);
     _pumpQueue();
@@ -543,10 +715,10 @@ class AsrState extends ChangeNotifier {
   }
 
   /// 取消某个曲目的生成任务（排队中也会取消；PENDING 远程任务尝试调用取消接口）。
-  void cancel(String trackKey) {
-    final job = _jobs[trackKey];
+  void cancel(String lyricKey) {
+    final job = _jobs[lyricKey];
     if (job == null || !job.isRunning) return;
-    final token = _cancelTokens[trackKey];
+    final token = _cancelTokens[lyricKey];
     token?.cancel();
     final taskId = job.taskId;
     // 用任务自身模型判断服务端，而不是当前设置：中途切换 provider 后仍能取消旧任务。
@@ -573,7 +745,7 @@ class AsrState extends ChangeNotifier {
         ..error = null
         ..elapsed ??= Duration.zero
         ..updatedAt = DateTime.now();
-      _pendingInputs.remove(trackKey);
+      _pendingInputs.remove(lyricKey);
       _completeCompleter(job);
       _schedulePersist();
       _notify(immediate: true);
@@ -588,11 +760,11 @@ class AsrState extends ChangeNotifier {
   }
 
   /// 仅删除任务记录（不删除已生成的歌词缓存）。
-  Future<void> removeJob(String trackKey) async {
-    final job = _jobs[trackKey];
+  Future<void> removeJob(String lyricKey) async {
+    final job = _jobs[lyricKey];
     if (job == null) return;
     if (job.isRunning) {
-      _cancelTokens[trackKey]?.cancel();
+      _cancelTokens[lyricKey]?.cancel();
       final taskId = job.taskId;
       if (isDashscope && taskId != null && taskId.trim().isNotEmpty) {
         unawaited(
@@ -607,13 +779,14 @@ class AsrState extends ChangeNotifier {
         );
       }
     }
-    _jobs.remove(trackKey);
-    _pendingInputs.remove(trackKey);
-    final completer = _completers.remove(trackKey);
+    _jobs.remove(lyricKey);
+    _pendingInputs.remove(lyricKey);
+    _sourceTrackKeys.remove(lyricKey);
+    final completer = _completers.remove(lyricKey);
     if (completer != null && !completer.isCompleted) {
       completer.complete(job);
     }
-    if (_activeTrackKey == trackKey) _activeTrackKey = null;
+    if (_activeTrackKey == lyricKey) _activeTrackKey = null;
     _schedulePersist();
     _notify(immediate: true);
     _pumpQueue();
@@ -710,6 +883,7 @@ class AsrState extends ChangeNotifier {
           document: result.document,
           sentenceCount: result.sentenceCount,
           saved: result.saved,
+          rawSaved: result.rawSaved,
           lrcPath: result.lrcPath,
           srtPath: result.srtPath,
           sourceLanguageCode: result.sourceLanguageCode,
@@ -744,15 +918,14 @@ class AsrState extends ChangeNotifier {
         String? srtPath;
         if (result.saved) {
           try {
-            await services.lyricCache.write(
+            final lrc = await services.lyricCache.writeAsr(
               job.workId,
               job.trackKey,
               result.document,
-              asr: true,
               language: sourceCode,
             );
+            lrcPath = lrc?.path;
           } catch (_) {}
-          lrcPath = await _safeAsrFile(job.workId, job.trackKey);
           try {
             final srtFile = await services.lyricCache.writeAsrSrt(
               job.workId,
@@ -768,6 +941,7 @@ class AsrState extends ChangeNotifier {
           document: result.document,
           sentenceCount: result.document.cues.length,
           saved: result.saved,
+          rawSaved: false,
           lrcPath: lrcPath,
           srtPath: srtPath,
           sourceLanguageCode: sourceCode,
@@ -804,6 +978,7 @@ class AsrState extends ChangeNotifier {
         ..updatedAt = DateTime.now();
       _cancelTokens.remove(job.trackKey);
       if (_activeTrackKey == job.trackKey) _activeTrackKey = null;
+      _sourceTrackKeys.remove(job.trackKey);
       final current = _jobs[job.trackKey];
       if (identical(current, job)) {
         _completeCompleter(job);
@@ -823,6 +998,7 @@ class AsrState extends ChangeNotifier {
     required SubtitleDocument document,
     required int sentenceCount,
     required bool saved,
+    bool rawSaved = false,
     String? lrcPath,
     String? srtPath,
     String? sourceLanguageCode,
@@ -849,6 +1025,7 @@ class AsrState extends ChangeNotifier {
       ..document = document
       ..sentenceCount = sentenceCount
       ..saved = saved
+      ..rawSaved = rawSaved
       ..lrcPath = lrcPath
       ..srtPath = srtPath
       ..sourceLanguageCode = resolvedCode
@@ -867,9 +1044,24 @@ class AsrState extends ChangeNotifier {
     unawaited(_writeSourceMeta(job));
   }
 
-  /// 写 sidecar 元数据（源语言 + 空译文列表；重新生成会重置译文列表）。
+  /// 写 sidecar 元数据（源语言 + 原始数据标记 + 生效范围；重新生成会重置译文列表）。
   Future<void> _writeSourceMeta(AsrJob job) async {
     try {
+      final existing = await services.lyricCache.readAsrMeta(
+        job.workId,
+        job.trackKey,
+      );
+      final hasRaw =
+          job.rawSaved ||
+          await services.lyricCache.hasAsrRaw(job.workId, job.trackKey);
+      final sourceTrackKey = _sourceTrackKeys[job.trackKey];
+      var scope = List<String>.from(existing?.scopeTrackKeys ?? const []);
+      if (scope.isNotEmpty &&
+          sourceTrackKey != null &&
+          sourceTrackKey.isNotEmpty &&
+          !scope.contains(sourceTrackKey)) {
+        scope = <String>[...scope, sourceTrackKey];
+      }
       await services.lyricCache.writeAsrMeta(
         job.workId,
         job.trackKey,
@@ -878,6 +1070,13 @@ class AsrState extends ChangeNotifier {
           sourceLabel: job.sourceLanguageLabel,
           model: job.model,
           generatedAt: DateTime.now(),
+          workTitle: job.workTitle,
+          trackTitle: job.trackTitle,
+          origin: _lyricOriginOf(job.origin),
+          importedFrom: job.importedFrom,
+          hasRaw: hasRaw,
+          maxLineUnits: maxLineChars,
+          scopeTrackKeys: scope,
         ),
       );
     } catch (_) {}
@@ -899,19 +1098,13 @@ class AsrState extends ChangeNotifier {
         ..sourceLanguageCode = code
         ..sourceLanguageLabel = label
         ..updatedAt = DateTime.now();
-      await services.lyricCache.write(
+      final lrc = await services.lyricCache.writeAsr(
         job.workId,
         job.trackKey,
         document,
-        asr: true,
         language: code,
       );
-      final lrc = await services.lyricCache.fileFor(
-        job.workId,
-        job.trackKey,
-        asr: true,
-      );
-      if (await lrc.exists()) job.lrcPath = lrc.path;
+      job.lrcPath = lrc?.path;
       final srt = await services.lyricCache.writeAsrSrt(
         job.workId,
         job.trackKey,
@@ -952,6 +1145,13 @@ class AsrState extends ChangeNotifier {
           sourceLabel: label,
           model: job.model,
           generatedAt: job.createdAt,
+          workTitle: job.workTitle,
+          trackTitle: job.trackTitle,
+          origin: _lyricOriginOf(job.origin),
+          importedFrom: job.importedFrom,
+          hasRaw: job.rawSaved,
+          maxLineUnits: existingMeta?.maxLineUnits,
+          scopeTrackKeys: existingMeta?.scopeTrackKeys ?? const [],
           translations: translations,
         ),
       );
@@ -962,8 +1162,8 @@ class AsrState extends ChangeNotifier {
   /// 手动把指定任务的歌词翻译成当前用户语言，并生成语言标注的译文 LRC/SRT。
   ///
   /// 返回是否翻译成功；失败原因写入 `job.translationError`。
-  Future<bool> translateLyrics(String trackKey) async {
-    final job = _jobs[trackKey];
+  Future<bool> translateLyrics(String lyricKey) async {
+    final job = _jobs[lyricKey];
     if (job == null || job.status != AsrJobStatus.done) return false;
     if (job.translationStatus == AsrTranslationStatus.running) return false;
     final translator = lyricsTranslator;
@@ -1095,7 +1295,11 @@ class AsrState extends ChangeNotifier {
             createdAt: DateTime.now(),
           ),
         );
-        await services.lyricCache.writeAsrMeta(job.workId, job.trackKey, meta);
+        await services.lyricCache.writeAsrMeta(
+          job.workId,
+          job.trackKey,
+          meta,
+        );
       } catch (_) {}
       if (_disposed) return false;
       job
@@ -1127,44 +1331,96 @@ class AsrState extends ChangeNotifier {
   // ---------------------------------------------------------------------------
 
   /// 读取本地 ASR 歌词缓存（`.asr.lrc`，仅存在 SRT 时也兼容）。
-  Future<SubtitleDocument?> loadCachedAsr(int workId, String trackKey) async {
+  ///
+  /// [legacyKey] 为旧版曲目 hash key（迁移前数据）；[trackKey] 非空时检查
+  /// 生效音频范围：被用户排除的音频不返回字幕。
+  Future<SubtitleDocument?> loadCachedAsr(
+    int workId,
+    String lyricKey, {
+    String? legacyKey,
+    String? trackKey,
+  }) async {
     try {
-      final asr = await services.lyricCache.readAsr(workId, trackKey);
+      final meta = await services.lyricCache.readAsrMeta(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
+      if (trackKey != null &&
+          trackKey.trim().isNotEmpty &&
+          meta != null &&
+          !meta.allowsTrack(trackKey)) {
+        return null;
+      }
+      final asr = await services.lyricCache.readAsr(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
       if (asr != null) return asr;
-      return await services.lyricCache.readSrt(workId, trackKey);
+      return await services.lyricCache.readAsrSrt(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
     } catch (_) {
       return null;
     }
   }
 
-  /// 是否已存在 ASR 歌词缓存。
-  Future<bool> hasCachedAsr(int workId, String trackKey) async {
+  /// 是否已存在 ASR 歌词缓存（可选检查生效音频范围）。
+  Future<bool> hasCachedAsr(
+    int workId,
+    String lyricKey, {
+    String? legacyKey,
+    String? trackKey,
+  }) async {
     try {
-      if (await services.lyricCache.exists(workId, trackKey, asr: true)) {
-        return true;
+      final meta = await services.lyricCache.readAsrMeta(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
+      if (trackKey != null &&
+          trackKey.trim().isNotEmpty &&
+          meta != null &&
+          !meta.allowsTrack(trackKey)) {
+        return false;
       }
-      final srt = await services.lyricCache.fileForSrt(workId, trackKey);
-      return srt.exists();
+      return services.lyricCache.hasAsr(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
     } catch (_) {
       return false;
     }
   }
 
-  /// 删除某个曲目的 ASR 歌词缓存（LRC+SRT）与任务记录。
-  Future<void> deleteAsr(int workId, String trackKey) async {
-    cancel(trackKey);
+  /// 删除某个曲目的 ASR 歌词缓存（LRC/SRT/meta/原始数据）与任务记录。
+  Future<void> deleteAsr(
+    int workId,
+    String lyricKey, {
+    String? legacyKey,
+  }) async {
+    cancel(lyricKey);
     try {
-      await services.lyricCache.delete(workId, trackKey);
+      await services.lyricCache.deleteAsr(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
     } catch (_) {}
-    _jobs.remove(trackKey);
-    _pendingInputs.remove(trackKey);
-    final completer = _completers.remove(trackKey);
+    _jobs.remove(lyricKey);
+    _pendingInputs.remove(lyricKey);
+    _sourceTrackKeys.remove(lyricKey);
+    final completer = _completers.remove(lyricKey);
     if (completer != null && !completer.isCompleted) {
       completer.complete(
         AsrJob(
           workId: workId,
           workTitle: '',
-          trackKey: trackKey,
+          trackKey: lyricKey,
           trackTitle: '',
           model: model,
           audioDurationMs: 0,
@@ -1176,6 +1432,7 @@ class AsrState extends ChangeNotifier {
     }
     _schedulePersist();
     _notify(immediate: true);
+    _markEntriesDirty();
   }
 
   /// 预热歌词翻译缓存（场景/Key 判断由 TranslationController 负责，失败忽略）。
@@ -1190,6 +1447,677 @@ class AsrState extends ChangeNotifier {
     try {
       await warmer(lines);
     } catch (_) {}
+  }
+
+  // ---------------------------------------------------------------------------
+  // 已生成字幕管理（字幕文件页 / 导入导出 / 编辑）
+  // ---------------------------------------------------------------------------
+
+  /// 已生成字幕列表（磁盘扫描 + 任务记录合并）。
+  List<AsrSubtitleEntry> get subtitleEntries =>
+      List<AsrSubtitleEntry>.unmodifiable(_entries);
+
+  bool get subtitleEntriesLoaded => _entriesLoaded;
+
+  bool get loadingSubtitleEntries => _loadingEntries;
+
+  /// 重新扫描已生成的 ASR 字幕文件。
+  /// 标记字幕列表需要重新扫描（导入/编辑/删除后由页面按需刷新）。
+  void _markEntriesDirty() {
+    _entriesDirty = true;
+    _notify();
+  }
+
+  Future<List<AsrSubtitleEntry>> refreshSubtitleEntries() async {
+    if (_disposed) return _entries;
+    final running = _entriesFuture;
+    if (running != null) {
+      // 已有扫描在跑：等它结束；期间数据有变更则再扫一遍，避免拿到旧结果。
+      await running;
+      if (!_entriesDirty) return _entries;
+    }
+    final future = _refreshSubtitleEntries();
+    _entriesFuture = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_entriesFuture, future)) _entriesFuture = null;
+    }
+  }
+
+  Future<List<AsrSubtitleEntry>> _refreshSubtitleEntries() async {
+    _loadingEntries = true;
+    _entriesDirty = false;
+    _notify(immediate: true);
+    try {
+      final entries = <AsrSubtitleEntry>[];
+      final jobsByKey = <String, AsrJob>{};
+      for (final job in _jobs.values) {
+        if (job.status == AsrJobStatus.done) {
+          jobsByKey['${job.workId}|${job.trackKey}'] = job;
+        }
+      }
+      final workIds = await services.lyricCache.listWorkIds();
+      for (final workId in workIds) {
+        if (_disposed) break;
+        final keys = await services.lyricCache.listAsrKeys(workId);
+        for (final key in keys) {
+          final entry = await _buildEntry(workId, key, jobsByKey);
+          if (entry != null) entries.add(entry);
+        }
+      }
+      entries.sort((a, b) {
+        final left = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final right = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return right.compareTo(left);
+      });
+      if (_disposed) return _entries;
+      _entries = entries;
+      _entriesLoaded = true;
+      return entries;
+    } finally {
+      _loadingEntries = false;
+      _notify(immediate: true);
+    }
+  }
+
+  Future<AsrSubtitleEntry?> _buildEntry(
+    int workId,
+    String key,
+    Map<String, AsrJob> jobsByKey,
+  ) async {
+    try {
+      final meta = await services.lyricCache.readAsrMeta(workId, key);
+      var document = await services.lyricCache.readAsr(workId, key);
+      document ??= await services.lyricCache.readAsrSrt(workId, key);
+      if (document == null || document.cues.isEmpty) return null;
+      final job = jobsByKey['$workId|$key'];
+      final lrc = await services.lyricCache.fileForAsr(workId, key);
+      final hasLrc = await lrc.exists();
+      String? srtPath;
+      if (meta != null && meta.sourceCode.isNotEmpty) {
+        final srt = await services.lyricCache.fileForAsrSrt(
+          workId,
+          key,
+          meta.sourceCode,
+        );
+        if (await srt.exists()) srtPath = srt.path;
+      }
+      final hasRaw =
+          meta?.hasRaw == true ||
+          await services.lyricCache.hasAsrRaw(workId, key);
+      final generatedAt = meta?.generatedAt ?? job?.createdAt;
+      final updatedAt = meta?.editedAt ?? job?.updatedAt ?? generatedAt;
+      return AsrSubtitleEntry(
+        workId: workId,
+        lyricKey: key,
+        trackTitle: meta?.trackTitle ?? job?.trackTitle ?? key,
+        workTitle: meta?.workTitle ?? job?.workTitle ?? '作品 $workId',
+        sentenceCount: document.cues.length,
+        origin: meta?.origin ?? _lyricOriginOf(job?.origin),
+        model: meta?.model ?? job?.model,
+        sourceLanguageCode:
+            meta?.sourceCode ?? job?.sourceLanguageCode ?? '',
+        sourceLanguageLabel:
+            meta?.sourceLabel ?? job?.sourceLanguageLabel ?? '',
+        importedFrom: meta?.importedFrom ?? job?.importedFrom,
+        hasRaw: hasRaw,
+        edited: meta?.editedAt != null,
+        generatedAt: generatedAt,
+        editedAt: meta?.editedAt,
+        updatedAt: updatedAt,
+        lrcPath: hasLrc ? lrc.path : null,
+        srtPath: srtPath,
+        maxLineUnits: meta?.maxLineUnits,
+        scopeTrackKeys: meta?.scopeTrackKeys ?? const <String>[],
+      );
+    } catch (error) {
+      debugPrint('[asr] 读取字幕条目失败($workId/$key): $error');
+      return null;
+    }
+  }
+
+  /// 读取一条字幕（按 key）。
+  Future<AsrSubtitleEntry?> subtitleEntryFor(
+    int workId,
+    String lyricKey,
+  ) async {
+    return _buildEntry(workId, lyricKey, <String, AsrJob>{});
+  }
+
+  /// 读取字幕正文。
+  Future<SubtitleDocument?> loadSubtitleDocument(
+    int workId,
+    String lyricKey,
+  ) => loadCachedAsr(workId, lyricKey);
+
+  /// 读取原始返回数据（未美化前的 Map）。
+  Future<Map<String, dynamic>?> readRawData(
+    int workId,
+    String lyricKey,
+  ) => services.lyricCache.readAsrRaw(workId, lyricKey);
+
+  /// 读取原始返回数据的可编辑 JSON 文本。
+  Future<String?> readRawDataText(int workId, String lyricKey) async {
+    final raw = await readRawData(workId, lyricKey);
+    if (raw == null) return null;
+    return const JsonEncoder.withIndent('  ').convert(raw);
+  }
+
+  /// 直接保存原始返回数据（不做重新拆分）。
+  Future<bool> saveRawData(
+    int workId,
+    String lyricKey,
+    Map<String, dynamic> raw,
+  ) async {
+    try {
+      await services.lyricCache.writeAsrRaw(workId, lyricKey, raw);
+      final meta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+      if (meta != null && !meta.hasRaw) {
+        await services.lyricCache.writeAsrMeta(
+          workId,
+          lyricKey,
+          meta.copyWith(hasRaw: true),
+        );
+      }
+      _markEntriesDirty();
+      _notify(immediate: true);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 导出歌词为文件内容。
+  Future<AsrExportData?> buildExportData({
+    required int workId,
+    required String lyricKey,
+    required String trackTitle,
+    required AsrExportFormat format,
+    String? legacyKey,
+  }) async {
+    try {
+      if (format == AsrExportFormat.raw) {
+        final raw = await readRawData(workId, lyricKey);
+        if (raw == null) return null;
+        final ext = format.extension;
+        return AsrExportData(
+          fileName: LyricKey.fileNameWithExtension(trackTitle, ext),
+          mimeType: format.mimeType,
+          content: const JsonEncoder.withIndent('  ').convert(raw),
+        );
+      }
+      final document = await loadCachedAsr(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
+      if (document == null || document.cues.isEmpty) return null;
+      final meta = await services.lyricCache.readAsrMeta(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
+      final content = switch (format) {
+        AsrExportFormat.lrc => document.toLrc(
+          title: trackTitle,
+          language: meta?.sourceCode,
+        ),
+        AsrExportFormat.srt => document.toSrt(),
+        AsrExportFormat.raw => '',
+      };
+      return AsrExportData(
+        fileName: LyricKey.fileNameWithExtension(trackTitle, format.extension),
+        mimeType: format.mimeType,
+        content: content,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 同作品内可导入的其它 ASR 字幕（变种复用）。
+  Future<List<AsrImportCandidate>> importCandidates(
+    int workId, {
+    String? excludeKey,
+  }) async {
+    final result = <AsrImportCandidate>[];
+    try {
+      final keys = await services.lyricCache.listAsrKeys(workId);
+      for (final key in keys) {
+        if (excludeKey != null && key == excludeKey) continue;
+        final meta = await services.lyricCache.readAsrMeta(workId, key);
+        var document = await services.lyricCache.readAsr(workId, key);
+        document ??= await services.lyricCache.readAsrSrt(workId, key);
+        if (document == null || document.cues.isEmpty) continue;
+        result.add(
+          AsrImportCandidate(
+            lyricKey: key,
+            trackTitle: meta?.trackTitle ?? key,
+            sentenceCount: document.cues.length,
+            languageLabel:
+                meta?.sourceLabel ?? AsrLanguageOptions.labelFor(
+                  AsrLanguageOptions.detectLanguageCode(
+                    document.cues.map((cue) => cue.text).join(''),
+                  ),
+                ),
+            updatedAt: meta?.editedAt ?? meta?.generatedAt,
+          ),
+        );
+      }
+    } catch (_) {}
+    result.sort((a, b) {
+      final left = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final right = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return right.compareTo(left);
+    });
+    return result;
+  }
+
+  /// 读取同作品候选字幕正文。
+  Future<SubtitleDocument?> loadImportCandidate(
+    int workId,
+    String lyricKey,
+  ) async {
+    final document = await services.lyricCache.readAsr(workId, lyricKey);
+    if (document != null) return document;
+    return services.lyricCache.readAsrSrt(workId, lyricKey);
+  }
+
+  /// 导入 / 替换歌词（来自同作品字幕、本地文件或剪贴板）。
+  ///
+  /// 返回更新后的任务（导入完成后会出现在任务列表与字幕管理中）。
+  Future<AsrJob?> importLyrics({
+    required int workId,
+    required String workTitle,
+    required String trackTitle,
+    required SubtitleDocument document,
+    String? languageCode,
+    String? importedFrom,
+    Map<String, dynamic>? rawJson,
+    Map<String, dynamic>? workJson,
+    String? sourceTrackKey,
+    String? modelName,
+  }) async {
+    if (document.cues.isEmpty) return null;
+    final lyricKey = LyricKey.normalize(trackTitle);
+    if (lyricKey.isEmpty) {
+      throw const AsrException(
+        '无法确定歌词归属的主文件名',
+        kind: AsrErrorKind.badResponse,
+      );
+    }
+    final sourceCode = (languageCode?.trim().isNotEmpty ?? false)
+        ? languageCode!.trim().toLowerCase()
+        : AsrLanguageOptions.detectLanguageCode(
+            document.cues.map((cue) => cue.text).join(' '),
+          );
+    final sourceLabel = AsrLanguageOptions.labelFor(sourceCode);
+    final resolved = SubtitleDocument(
+      cues: List<SubtitleCue>.from(document.cues),
+      format: SubtitleFormat.lrc,
+      title: trackTitle,
+      sourceLabel: 'ASR 生成',
+    );
+    String? lrcPath;
+    String? srtPath;
+    var rawSaved = false;
+    try {
+      final lrc = await services.lyricCache.writeAsr(
+        workId,
+        lyricKey,
+        resolved,
+        language: sourceCode,
+      );
+      lrcPath = lrc?.path;
+    } catch (_) {}
+    try {
+      final srt = await services.lyricCache.writeAsrSrt(
+        workId,
+        lyricKey,
+        resolved,
+        sourceCode,
+      );
+      srtPath = srt?.path;
+    } catch (_) {}
+    if (rawJson != null) {
+      try {
+        await services.lyricCache.writeAsrRaw(workId, lyricKey, rawJson);
+        rawSaved = true;
+      } catch (_) {}
+    }
+    final origin = AsrLyricOrigin.imported;
+    await services.lyricCache.writeAsrMeta(
+      workId,
+      lyricKey,
+      AsrLyricMeta(
+        sourceCode: sourceCode,
+        sourceLabel: sourceLabel,
+        model: modelName ?? importedFrom ?? '导入',
+        generatedAt: DateTime.now(),
+        workTitle: workTitle,
+        trackTitle: trackTitle,
+        origin: origin,
+        importedFrom: importedFrom,
+        hasRaw: rawSaved,
+        maxLineUnits: maxLineChars,
+        // 默认对全部同主文件名音频生效；需要限制时在「字幕文件 → 生效音频范围」
+        // 里手动勾选（空列表 = 不限制，后续新增的变种也共享）。
+        scopeTrackKeys: const <String>[],
+      ),
+    );
+    if (sourceTrackKey != null && sourceTrackKey.isNotEmpty) {
+      _sourceTrackKeys[lyricKey] = sourceTrackKey;
+    }
+    final now = DateTime.now();
+    final job = AsrJob(
+      workId: workId,
+      workTitle: workTitle,
+      trackKey: lyricKey,
+      trackTitle: trackTitle,
+      model: modelName ?? '导入',
+      audioDurationMs: 0,
+      createdAt: now,
+      workJson: workJson,
+      status: AsrJobStatus.done,
+      progress: 1,
+      message: '已导入歌词',
+      document: resolved,
+      sentenceCount: resolved.cues.length,
+      saved: true,
+      rawSaved: rawSaved,
+      origin: _jobOriginOf(origin),
+      importedFrom: importedFrom,
+      lrcPath: lrcPath,
+      srtPath: srtPath,
+      sourceLanguageCode: sourceCode,
+      sourceLanguageLabel: sourceLabel,
+      updatedAt: now,
+    );
+    _jobs[lyricKey] = job;
+    _schedulePersist();
+    _notify(immediate: true);
+    _markEntriesDirty();
+    unawaited(warmLyricsTranslation(resolved));
+    return job;
+  }
+
+  /// 保存手动编辑后的字幕（编辑页/原始数据页使用）。
+  Future<bool> saveEditedLyrics({
+    required int workId,
+    required String workTitle,
+    required String trackTitle,
+    required SubtitleDocument document,
+    int? maxLineUnits,
+    String? sourceCode,
+  }) async {
+    if (document.cues.isEmpty) return false;
+    final lyricKey = LyricKey.normalize(trackTitle);
+    if (lyricKey.isEmpty) return false;
+    final existingMeta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+    final job = _jobs[lyricKey];
+    final code = (sourceCode?.trim().isNotEmpty ?? false)
+        ? sourceCode!.trim().toLowerCase()
+        : (existingMeta?.sourceCode ?? job?.sourceLanguageCode ?? '');
+    final resolvedCode = code.isEmpty
+        ? AsrLanguageOptions.detectLanguageCode(
+            document.cues.map((cue) => cue.text).join(' '),
+          )
+        : code;
+    final resolvedLabel = AsrLanguageOptions.labelFor(resolvedCode);
+    final now = DateTime.now();
+    String? lrcPath;
+    String? srtPath;
+    final resolved = SubtitleDocument(
+      cues: List<SubtitleCue>.from(document.cues),
+      format: SubtitleFormat.lrc,
+      title: trackTitle,
+      sourceLabel: existingMeta?.origin == AsrLyricOrigin.imported
+          ? '导入歌词'
+          : 'ASR 生成',
+    );
+    try {
+      final lrc = await services.lyricCache.writeAsr(
+        workId,
+        lyricKey,
+        resolved,
+        language: resolvedCode,
+      );
+      lrcPath = lrc?.path;
+    } catch (_) {}
+    try {
+      final srt = await services.lyricCache.writeAsrSrt(
+        workId,
+        lyricKey,
+        resolved,
+        resolvedCode,
+      );
+      srtPath = srt?.path;
+    } catch (_) {}
+    final meta = existingMeta == null
+        ? AsrLyricMeta(
+            sourceCode: resolvedCode,
+            sourceLabel: resolvedLabel,
+            model: job?.model,
+            generatedAt: now,
+            workTitle: workTitle,
+            trackTitle: trackTitle,
+            origin: AsrLyricOrigin.generated,
+            hasRaw: false,
+            maxLineUnits: maxLineUnits ?? maxLineChars,
+            editedAt: now,
+          )
+        : existingMeta.copyWith(
+            sourceCode: resolvedCode,
+            sourceLabel: resolvedLabel,
+            workTitle: workTitle,
+            trackTitle: trackTitle,
+            maxLineUnits: maxLineUnits ?? maxLineChars,
+            editedAt: now,
+          );
+    await services.lyricCache.writeAsrMeta(workId, lyricKey, meta);
+    final updatedJob = job ??
+        AsrJob(
+          workId: workId,
+          workTitle: workTitle,
+          trackKey: lyricKey,
+          trackTitle: trackTitle,
+          model: meta.model ?? '编辑',
+          audioDurationMs: 0,
+          createdAt: now,
+        );
+    updatedJob
+      ..status = AsrJobStatus.done
+      ..progress = 1
+      ..message = '字幕已更新'
+      ..error = null
+      ..document = resolved
+      ..sentenceCount = resolved.cues.length
+      ..saved = true
+      ..origin = meta.origin == AsrLyricOrigin.imported
+          ? AsrJobOrigin.imported
+          : AsrJobOrigin.generated
+      ..importedFrom = meta.importedFrom
+      ..lrcPath = lrcPath
+      ..srtPath = srtPath
+      ..sourceLanguageCode = resolvedCode
+      ..sourceLanguageLabel = resolvedLabel
+      ..updatedAt = now;
+    _jobs[lyricKey] = updatedJob;
+    _schedulePersist();
+    _notify(immediate: true);
+    _markEntriesDirty();
+    return true;
+  }
+
+  /// 仅按现有字幕行重新拆分（保留文本/手动修改）。
+  Future<SubtitleDocument?> resplitCurrent(
+    int workId,
+    String lyricKey, {
+    AsrSplitOptions? options,
+  }) async {
+    final document = await loadCachedAsr(workId, lyricKey);
+    if (document == null || document.cues.isEmpty) return null;
+    return SubtitleDocument(
+      cues: AsrLineSplitter.splitCues(
+        document.cues,
+        options: options ?? splitOptions,
+      ),
+      format: SubtitleFormat.lrc,
+      title: document.title,
+      sourceLabel: document.sourceLabel,
+    );
+  }
+
+  /// 从 ASR 原始返回数据重新拆分（会丢弃手动修改的文本）。
+  Future<SubtitleDocument?> resplitFromRaw(
+    int workId,
+    String lyricKey, {
+    AsrSplitOptions? options,
+  }) async {
+    final raw = await readRawData(workId, lyricKey);
+    if (raw == null) return null;
+    return buildDocumentFromRaw(
+      raw,
+      trackTitle: lyricKey,
+      options: options,
+    );
+  }
+
+  /// 把原始返回数据（API JSON）解析并拆分成字幕文档。
+  ///
+  /// 供「恢复原始识别结果」与「编辑原始数据后应用」使用；格式错误抛
+  /// [AsrException]（中文提示）。
+  SubtitleDocument buildDocumentFromRaw(
+    Map<String, dynamic> raw, {
+    String? trackTitle,
+    AsrSplitOptions? options,
+  }) {
+    try {
+      final parsed = DashScopeFileTranscriptionClient.parseTranscriptionResult(
+        raw,
+      );
+      final document = DashScopeFileTranscriptionClient.buildSplitDocument(
+        parsed,
+        title: trackTitle,
+        options: options ?? splitOptions,
+      );
+      if (document.cues.isEmpty) {
+        throw const AsrException(
+          '原始数据里没有可用的识别句子',
+          kind: AsrErrorKind.badResponse,
+        );
+      }
+      return document;
+    } on AsrException {
+      rethrow;
+    } catch (error) {
+      throw AsrException(
+        '原始数据格式无法解析：$error',
+        kind: AsrErrorKind.badResponse,
+      );
+    }
+  }
+
+  /// 恢复 ASR 原始识别结果（从原始数据重新拆分并保存）。
+  Future<bool> restoreFromRaw(
+    int workId,
+    String lyricKey, {
+    String? trackTitle,
+    String? workTitle,
+    AsrSplitOptions? options,
+  }) async {
+    final entry = await subtitleEntryFor(workId, lyricKey);
+    final document = await resplitFromRaw(
+      workId,
+      lyricKey,
+      options: options,
+    );
+    if (document == null) return false;
+    return saveEditedLyrics(
+      workId: workId,
+      workTitle: workTitle ?? entry?.workTitle ?? '作品 $workId',
+      trackTitle: trackTitle ?? entry?.trackTitle ?? lyricKey,
+      document: document,
+      maxLineUnits: (options ?? splitOptions).maxLineUnits,
+      sourceCode: entry?.sourceLanguageCode,
+    );
+  }
+
+  /// 生效音频范围：同作品内同主文件名的音频文件（含是否已勾选）。
+  ///
+  /// 文件列表优先读本地缓存，[forceRefresh] 时从服务端重新拉取。
+  Future<List<AsrScopeAudio>> resolveScope(
+    int workId,
+    String lyricKey, {
+    bool forceRefresh = false,
+  }) async {
+    if (workId <= 0) return const [];
+    final meta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+    final scope = meta?.scopeTrackKeys ?? const <String>[];
+    List<TrackNode>? nodes;
+    if (!forceRefresh) {
+      try {
+        final cached = await _trackCache.read(workId);
+        nodes = cached?.nodes;
+      } catch (_) {}
+    }
+    if (nodes == null) {
+      try {
+        nodes = await services.api.fetchTracks(workId);
+        if (nodes.isNotEmpty) {
+          await _trackCache.write(workId, nodes);
+        }
+      } catch (_) {
+        nodes = null;
+      }
+    }
+    if (nodes == null) return const [];
+    final result = <AsrScopeAudio>[];
+    void visit(List<TrackNode> siblings, String folder) {
+      for (final node in siblings) {
+        if (node.isFolder) {
+          visit(
+            node.children,
+            folder.isEmpty ? node.title : '$folder/${node.title}',
+          );
+          continue;
+        }
+        if (!node.isAudio) continue;
+        if (LyricKey.normalize(node.title) != lyricKey) continue;
+        result.add(
+          AsrScopeAudio(
+            trackKey: node.key,
+            title: node.title,
+            extension: node.extension,
+            folderPath: folder,
+            durationSeconds: node.durationSeconds ?? 0,
+            included: scope.isEmpty || scope.contains(node.key),
+          ),
+        );
+      }
+    }
+
+    visit(nodes, '');
+    return result;
+  }
+
+  /// 保存生效音频范围（[includedTrackKeys] 为空表示全部同名音频）。
+  Future<bool> updateScope({
+    required int workId,
+    required String lyricKey,
+    required List<String> includedTrackKeys,
+  }) async {
+    final meta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+    if (meta == null) return false;
+    await services.lyricCache.writeAsrMeta(
+      workId,
+      lyricKey,
+      meta.copyWith(scopeTrackKeys: includedTrackKeys),
+    );
+    _markEntriesDirty();
+    _notify(immediate: true);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -1237,22 +2165,24 @@ class AsrState extends ChangeNotifier {
     });
   }
 
-  Future<String?> _safeAsrFile(int workId, String trackKey) async {
+  Future<String?> _safeAsrFile(int workId, String lyricKey) async {
     try {
-      final file = await services.lyricCache.fileFor(
-        workId,
-        trackKey,
-        asr: true,
-      );
+      final file = await services.lyricCache.fileForAsr(workId, lyricKey);
       return await file.exists() ? file.path : null;
     } catch (_) {
       return null;
     }
   }
 
-  Future<String?> _safeSrtFile(int workId, String trackKey) async {
+  Future<String?> _safeSrtFile(int workId, String lyricKey) async {
     try {
-      final file = await services.lyricCache.fileForSrt(workId, trackKey);
+      final meta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+      if (meta == null || meta.sourceCode.isEmpty) return null;
+      final file = await services.lyricCache.fileForAsrSrt(
+        workId,
+        lyricKey,
+        meta.sourceCode,
+      );
       return await file.exists() ? file.path : null;
     } catch (_) {
       return null;
@@ -1302,6 +2232,7 @@ class AsrState extends ChangeNotifier {
       }
     }
     _completers.clear();
+    unawaited(_trackCache.dispose());
     // store 在写入完成后释放。
     unawaited(_flushAndDisposeStore());
     super.dispose();

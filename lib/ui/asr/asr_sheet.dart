@@ -1,8 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/utils/format_utils.dart';
@@ -14,6 +12,7 @@ import '../../services/asr/asr_filetrans_models.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
 import '../settings/settings_page.dart';
+import 'asr_import_sheet.dart';
 
 /// 打开 ASR 歌词生成面板（底部弹窗）。
 ///
@@ -105,6 +104,9 @@ class _AsrSheetState extends State<AsrSheet> {
   bool _submitting = false;
   bool _translating = false;
 
+  /// 歌词归属 key：主文件名（同主文件名不同后缀共享）。
+  String get _lyricKey => AsrState.keyForTrack(widget.track);
+
   @override
   void initState() {
     super.initState();
@@ -113,7 +115,12 @@ class _AsrSheetState extends State<AsrSheet> {
 
   Future<void> _loadCached() async {
     final asr = context.read<AsrState>();
-    final document = await asr.loadCachedAsr(widget.work.id, widget.track.key);
+    final document = await asr.loadCachedAsr(
+      widget.work.id,
+      _lyricKey,
+      legacyKey: widget.track.key,
+      trackKey: widget.track.key,
+    );
     if (!mounted) return;
     setState(() {
       _cached = document;
@@ -124,7 +131,7 @@ class _AsrSheetState extends State<AsrSheet> {
   @override
   Widget build(BuildContext context) {
     final asr = context.watch<AsrState>();
-    final job = asr.jobFor(widget.track.key);
+    final job = asr.jobFor(_lyricKey);
     final theme = Theme.of(context);
     return Padding(
       padding: EdgeInsets.only(
@@ -358,8 +365,15 @@ class _AsrSheetState extends State<AsrSheet> {
           label: Text(_submitting ? '正在提交…' : '开始生成 · $modelName'),
         ),
         const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey<String>('asr-sheet-import'),
+          onPressed: _submitting ? null : () => _importLyrics(asr),
+          icon: const Icon(Icons.download_rounded, size: 18),
+          label: const Text('导入已有歌词'),
+        ),
+        const SizedBox(height: 6),
         Text(
-          '句级时间戳 · 自动生成 LRC/SRT',
+          '字级时间戳 · 长句自动拆分 · 自动生成 LRC/SRT',
           textAlign: TextAlign.center,
           style: theme.textTheme.labelSmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
@@ -409,6 +423,15 @@ class _AsrSheetState extends State<AsrSheet> {
                     : () => _start(asr),
                 icon: const Icon(Icons.autorenew_rounded, size: 18),
                 label: const Text('重新生成'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>('asr-sheet-import'),
+                onPressed: _submitting ? null : () => _importLyrics(asr),
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('导入替换'),
               ),
             ),
           ],
@@ -503,7 +526,7 @@ class _AsrSheetState extends State<AsrSheet> {
             alignment: Alignment.centerRight,
             child: OutlinedButton.icon(
               key: const ValueKey<String>('asr-sheet-cancel'),
-              onPressed: () => asr.cancel(widget.track.key),
+              onPressed: () => asr.cancel(_lyricKey),
               icon: const Icon(Icons.stop_circle_outlined, size: 18),
               label: const Text('取消任务'),
             ),
@@ -569,12 +592,6 @@ class _AsrSheetState extends State<AsrSheet> {
           spacing: 10,
           runSpacing: 8,
           children: [
-            OutlinedButton.icon(
-              key: const ValueKey<String>('asr-sheet-copy-srt'),
-              onPressed: () => _copySrt(asr, job),
-              icon: const Icon(Icons.copy_all_rounded, size: 18),
-              label: const Text('复制 SRT'),
-            ),
             _buildTranslateButton(theme, asr, job),
             FilledButton.tonalIcon(
               key: const ValueKey<String>('asr-sheet-regenerate'),
@@ -583,6 +600,15 @@ class _AsrSheetState extends State<AsrSheet> {
               label: const Text('重新生成'),
             ),
           ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '导出 LRC/SRT/原始数据、编辑字幕与调整生效音频范围：资料库右上角「字幕文件」。',
+          softWrap: true,
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            height: 1.35,
+          ),
         ),
         if (!translateAvailable)
           Padding(
@@ -796,26 +822,28 @@ class _AsrSheetState extends State<AsrSheet> {
     }
   }
 
-  Future<void> _copySrt(AsrState asr, AsrJob job) async {
-    final path = job.srtPath;
-    if (path == null || path.isEmpty) {
-      showSnack(context, '尚未生成 SRT 文件，请重新生成', error: true);
-      return;
-    }
+  /// 打开导入面板（同作品已有字幕 / 本地文件 / 剪贴板），导入后刷新预览。
+  Future<void> _importLyrics(AsrState asr) async {
+    final imported = await showAsrImportSheet(
+      context,
+      asr: asr,
+      workId: widget.work.id,
+      workTitle: widget.work.title,
+      trackTitle: widget.track.title,
+      lyricKey: _lyricKey,
+      workJson: _workJson(),
+      sourceTrackKey: widget.track.key,
+      hasExisting: _cached != null || asr.jobFor(_lyricKey) != null,
+    );
+    if (!imported || !mounted) return;
+    await _loadCached();
+  }
+
+  Map<String, dynamic>? _workJson() {
     try {
-      final file = File(path);
-      if (!await file.exists()) {
-        if (!mounted) return;
-        showSnack(context, 'SRT 文件不存在，请重新生成', error: true);
-        return;
-      }
-      final content = await file.readAsString();
-      await Clipboard.setData(ClipboardData(text: content));
-      if (!mounted) return;
-      showSnack(context, '已复制 SRT 字幕');
-    } catch (error) {
-      if (!mounted) return;
-      showSnack(context, '复制 SRT 失败：$error', error: true);
+      return widget.work.toJson();
+    } catch (_) {
+      return null;
     }
   }
 

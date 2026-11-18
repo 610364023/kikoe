@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../../core/utils/subtitle_parser.dart';
 import 'asr_client.dart';
+import 'asr_line_splitter.dart';
 
 /// 百炼临时存储上传凭证（`GET /api/v1/uploads?action=getPolicy` 的 `data`）。
 class AsrUploadPolicy {
@@ -31,6 +32,24 @@ class AsrUploadPolicy {
   final int? expireInSeconds;
 }
 
+/// 字/词级时间戳（时间戳单位：毫秒）。
+class AsrFiletransWord {
+  const AsrFiletransWord({
+    required this.beginMs,
+    required this.endMs,
+    required this.text,
+  });
+
+  final int beginMs;
+  final int endMs;
+  final String text;
+
+  int get durationMs => endMs > beginMs ? endMs - beginMs : 0;
+
+  @override
+  String toString() => 'AsrFiletransWord($beginMs-$endMs: $text)';
+}
+
 /// 句级识别结果（时间戳单位：毫秒）。
 class AsrFiletransSentence {
   const AsrFiletransSentence({
@@ -39,6 +58,7 @@ class AsrFiletransSentence {
     required this.text,
     this.sentenceId,
     this.speakerId,
+    this.words = const <AsrFiletransWord>[],
   });
 
   final int beginMs;
@@ -46,6 +66,9 @@ class AsrFiletransSentence {
   final String text;
   final int? sentenceId;
   final int? speakerId;
+
+  /// 字/词级时间戳（API 未返回时为空）。
+  final List<AsrFiletransWord> words;
 
   int get durationMs => endMs > beginMs ? endMs - beginMs : 0;
 
@@ -744,6 +767,7 @@ class DashScopeFileTranscriptionClient {
             text: text,
             sentenceId: _asInt(sentence['sentence_id']),
             speakerId: _asInt(sentence['speaker_id']),
+            words: _parseWords(sentence['words'], sentenceBegin: begin, sentenceEnd: end),
           ),
         );
       }
@@ -788,6 +812,50 @@ class DashScopeFileTranscriptionClient {
   }) {
     return SubtitleDocument(
       cues: buildCues(result),
+      format: SubtitleFormat.lrc,
+      title: title,
+      sourceLabel: 'ASR 生成',
+    );
+  }
+
+  /// 识别结果 → 长句拆分器输入（带字级时间戳）。
+  static List<AsrTimedSentence> toTimedSentences(
+    AsrFiletransTranscriptResult result,
+  ) {
+    return <AsrTimedSentence>[
+      for (final sentence in result.sentences)
+        AsrTimedSentence(
+          text: sentence.text,
+          beginMs: sentence.beginMs,
+          endMs: sentence.endMs,
+          words: <AsrTimedWord>[
+            for (final word in sentence.words)
+              AsrTimedWord(
+                text: word.text,
+                beginMs: word.beginMs,
+                endMs: word.endMs,
+              ),
+          ],
+        ),
+    ];
+  }
+
+  /// 识别结果 → 自动拆行后的字幕文档。
+  ///
+  /// [split] 为 false（用户在设置里关闭自动拆行）时保持 API 返回的句级边界。
+  static SubtitleDocument buildSplitDocument(
+    AsrFiletransTranscriptResult result, {
+    String? title,
+    AsrSplitOptions options = const AsrSplitOptions(),
+    bool split = true,
+  }) {
+    final cues = split
+        ? AsrLineSplitter.split(toTimedSentences(result), options: options)
+        : buildCues(result);
+    // 拆分器遇到全空白/异常文本可能返回空：回退到句级边界，避免“开了拆分反而没歌词”。
+    final resolved = cues.isEmpty ? buildCues(result) : cues;
+    return SubtitleDocument(
+      cues: resolved,
       format: SubtitleFormat.lrc,
       title: title,
       sourceLabel: 'ASR 生成',
@@ -1013,5 +1081,47 @@ class DashScopeFileTranscriptionClient {
     if (value is int) return value;
     if (value is num) return value.round();
     return int.tryParse('${value ?? ''}');
+  }
+
+  /// 解析句内的字/词级时间戳。
+  ///
+  /// 兼容 DashScope 不同返回格式：
+  /// - `words` 数组元素包含 `text` / `begin_time` / `end_time`；
+  /// - 部分模型把标点放在独立的 `punctuation` 字段（追加到词尾）；
+  /// - 少量返回使用 `word` 代替 `text`；
+  /// - 时间缺失/倒置时按句级区间做保守修正（丢给拆分器兜底）。
+  static List<AsrFiletransWord> _parseWords(
+    dynamic raw, {
+    required int sentenceBegin,
+    required int sentenceEnd,
+  }) {
+    if (raw is! List || raw.isEmpty) return const <AsrFiletransWord>[];
+    final words = <AsrFiletransWord>[];
+    var cursor = sentenceBegin < 0 ? 0 : sentenceBegin;
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      var text = (map['text'] ?? map['word'] ?? '').toString();
+      final punctuation = map['punctuation']?.toString() ?? '';
+      if (punctuation.isNotEmpty && !text.endsWith(punctuation)) {
+        text = '$text$punctuation';
+      }
+      text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.isEmpty) continue;
+      var begin = _asInt(map['begin_time']) ?? cursor;
+      var end = _asInt(map['end_time']) ?? (begin + 200);
+      if (begin < 0) begin = 0;
+      if (end <= begin) end = begin + 200;
+      if (sentenceEnd > sentenceBegin && end > sentenceEnd) {
+        end = sentenceEnd;
+      }
+      if (sentenceEnd > sentenceBegin && begin > sentenceEnd) {
+        begin = sentenceEnd;
+      }
+      if (end <= begin) end = begin + 200;
+      words.add(AsrFiletransWord(beginMs: begin, endMs: end, text: text));
+      cursor = end;
+    }
+    return words;
   }
 }

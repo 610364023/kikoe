@@ -148,6 +148,27 @@
   尺寸 + 图片字节 sha256；切换模型尺寸后必须重新请求。
 - **第三方 CDN 鉴权**：图片 / 资源与服务器不同源时**禁止携带服务器 token**；`KikoeruApi` 的
   Dio 拦截器通过 `extra['kikoe_skip_auth'] = true` 跳过注入（`fetchBytes` 已自动设置）。
+- **ASR 歌词归属用主文件名**：`LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）是 ASR
+  LRC / SRT / `.asr.meta.json` / `.asr.raw.json.gz` 的唯一 key，`AsrJob.trackKey` 也保存该 key。
+  **禁止**再用曲目 hash / `PlayableTrack.key` 作为 ASR 文件名或任务 key；读取旧数据必须走
+  `LyricCache.migrateLegacyAsr` 迁移（启动时由 `AsrState` 完成，meta 内路径同步改写）。
+- **ASR 长句拆分**：生成后必须经过 `AsrLineSplitter`（字级时间戳优先，标点 / 间隔 / 行长兜底）；
+  参数来自设置 `asrSplitLongLines` / `asrMaxLineChars`，拆分结果为空时必须回退句级边界。
+  重新拆分（编辑页）用 `AsrLineSplitter.splitCues`，不得另写一套拆行逻辑。
+- **原始数据保留**：自动保存时同时写 `.asr.raw.json.gz`（gzip，原始 API JSON 原样保留），
+  `AsrLyricMeta.hasRaw` 与实际文件一致；编辑页 / 恢复原始必须基于该文件，不得丢弃。
+- **导出 / 导入入口**：导出与编辑只在「ASR 任务（已完成列表）」与资料库右上角「字幕文件」
+  提供，**播放页 / 生成面板不提供导出**。写文件统一走 `FileTransfer`（Android SAF 通道
+  `kikoe/file_transfer`）；LRC / SRT 的 MIME 用 `application/octet-stream`，避免系统给文件名
+  追加 `.txt`。桌面等无 SAF 平台导出兜底 `AppPaths.root/exports`，导入提示改用剪贴板。
+- **生效音频范围**：`AsrLyricMeta.scopeTrackKeys` 为空 = 全部同主文件名音频生效（默认）；
+  非空时只对列出的曲目 hash 生效。生成新的 ASR 不会自动清空已有范围限制；显式生成某音频时
+  若范围受限需把该 trackKey 追加进范围。
+- **WAV 压缩上传**：ASR 上传前对 `.wav` 走 `WavMp3Encoder.encodeInBackground`（isolate、
+  进度、可取消）。压缩失败 / 输出比原文件大时回退上传原文件；不得在主 isolate 同步编码大文件。
+- **字幕列表刷新**：`AsrState.refreshSubtitleEntries` 并发时复用同一 Future；导入 / 编辑 /
+  删除 / 改范围后只 `_markEntriesDirty()`，由页面按需刷新，禁止在 mutation 里无条件重新扫描
+  并覆盖调用方刚拿到的结果。
 
 ## 6. 测试
 

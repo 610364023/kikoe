@@ -107,6 +107,69 @@ void main() {
     await flushTimers(tester);
   });
 
+  testWidgets('长句拆分 / 单行最大长度 / WAV 压缩开关可切换并持久化', (tester) async {
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await pumpSection(tester);
+
+    final splitSwitch = find.byKey(
+      const ValueKey<String>('asr-setting-split'),
+    );
+    await tester.scrollUntilVisible(
+      splitSwitch,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(splitSwitch, findsOneWidget);
+    expect(find.text('长句自动拆分'), findsOneWidget);
+    expect(harness.asr.splitLongLines, isTrue);
+
+    await tester.tap(splitSwitch);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(harness.asr.splitLongLines, isFalse);
+
+    // 关闭后不显示单行最大长度项。
+    expect(find.byKey(const ValueKey<String>('asr-setting-max-line')), findsNothing);
+    await tester.tap(splitSwitch);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(harness.asr.splitLongLines, isTrue);
+    final maxLine = find.byKey(
+      const ValueKey<String>('asr-setting-max-line'),
+    );
+    await tester.scrollUntilVisible(
+      maxLine,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(maxLine, findsOneWidget);
+    expect(find.textContaining('个单位'), findsWidgets);
+
+    await tester.tap(maxLine);
+    await pumpFrames(tester, count: 8);
+    expect(find.text('单行最大长度'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey<String>('asr-max-line-28')));
+    await pumpFrames(tester, count: 8);
+    expect(harness.asr.maxLineChars, 28);
+
+    final compress = find.byKey(
+      const ValueKey<String>('asr-setting-compress'),
+    );
+    await tester.scrollUntilVisible(
+      compress,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('WAV 上传前压缩为 MP3'), findsOneWidget);
+    expect(harness.asr.compressWavToMp3, isTrue);
+    await tester.tap(compress);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(harness.asr.compressWavToMp3, isFalse);
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
   testWidgets('OpenAI 兼容：显示旧配置滑杆与提示', (tester) async {
     harness.asr.setProvider(AsrProvider.openai);
     await pumpSection(tester);

@@ -41,7 +41,21 @@ enum AsrTranslationStatus {
   final String label;
 }
 
+/// 歌词来源：ASR 生成 / 外部导入。
+enum AsrJobOrigin {
+  generated('生成'),
+  imported('导入');
+
+  const AsrJobOrigin(this.label);
+
+  /// 中文展示名。
+  final String label;
+}
+
 /// 单个曲目的 ASR 任务。
+///
+/// [trackKey] 为**主文件名归一化 key**（见 `LyricKey.normalize`）：
+/// 同主文件名、不同后缀的音频共用同一个任务与同一份歌词元数据。
 ///
 /// 可持久化：`toJson()` 不包含 [document] / [translatedLines]（由
 /// LyricCache 负责），其余字段足够应用重启后恢复轮询与界面展示。
@@ -62,6 +76,9 @@ class AsrJob {
     this.taskId,
     this.sentenceCount = 0,
     this.saved = false,
+    this.rawSaved = false,
+    this.origin = AsrJobOrigin.generated,
+    this.importedFrom,
     this.elapsed,
     DateTime? updatedAt,
     this.document,
@@ -80,7 +97,11 @@ class AsrJob {
 
   final int workId;
   final String workTitle;
-  final String trackKey;
+
+  /// 歌词归属 key（主文件名归一化；同主文件名不同后缀共享）。
+  ///
+  /// 旧版本持久化为曲目 hash，恢复时由 [AsrState] 迁移成新 key，故此处可变。
+  String trackKey;
   final String trackTitle;
 
   /// 使用的模型 ID（百炼文件转写模型或 OpenAI 兼容模型名）。
@@ -107,6 +128,15 @@ class AsrJob {
 
   /// 是否已写入 LRC/SRT。
   bool saved;
+
+  /// 是否保留了 ASR 原始返回数据（`.asr.raw.json.gz`）。
+  bool rawSaved;
+
+  /// 歌词来源（生成 / 导入）。
+  AsrJobOrigin origin;
+
+  /// 导入来源描述（导入时）。
+  String? importedFrom;
 
   /// 已用时（由运行期维护，不持久化 accuracy 要求不高）。
   Duration? elapsed;
@@ -173,7 +203,9 @@ class AsrJob {
     AsrJobStatus.downloading => '正在下载识别结果…',
     AsrJobStatus.finalizing => '正在生成 LRC / SRT 字幕…',
     AsrJobStatus.done =>
-      saved ? '共 $sentenceCount 句 · 已保存 LRC/SRT' : '转写完成（未保存字幕文件）',
+      saved
+          ? '共 $sentenceCount 句 · 已保存 LRC/SRT${rawSaved ? ' · 保留原始数据' : ''}'
+          : '转写完成（未保存字幕文件）',
     AsrJobStatus.failed => error?.trim().isNotEmpty == true ? error! : '生成失败',
     AsrJobStatus.canceled => '已取消',
   };
@@ -232,6 +264,9 @@ class AsrJob {
     taskId: taskId,
     sentenceCount: sentenceCount,
     saved: saved,
+    rawSaved: rawSaved,
+    origin: origin,
+    importedFrom: importedFrom,
     elapsed: elapsed,
     updatedAt: updatedAt,
     document: document,
@@ -264,6 +299,9 @@ class AsrJob {
     if (taskId != null) 'taskId': taskId,
     'sentenceCount': sentenceCount,
     'saved': saved,
+    'rawSaved': rawSaved,
+    'origin': origin.name,
+    if (importedFrom != null) 'importedFrom': importedFrom,
     if (elapsed != null) 'elapsedMs': elapsed!.inMilliseconds,
     'updatedAt': updatedAt.toIso8601String(),
     if (lrcPath != null) 'lrcPath': lrcPath,
@@ -310,6 +348,12 @@ class AsrJob {
       taskId: json['taskId']?.toString(),
       sentenceCount: _parseInt(json['sentenceCount']) ?? 0,
       saved: json['saved'] == true,
+      rawSaved: json['rawSaved'] == true,
+      origin: AsrJobOrigin.values.firstWhere(
+        (value) => value.name == json['origin']?.toString(),
+        orElse: () => AsrJobOrigin.generated,
+      ),
+      importedFrom: json['importedFrom']?.toString(),
       elapsed: elapsedMs is num
           ? Duration(milliseconds: elapsedMs.round())
           : null,

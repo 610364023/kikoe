@@ -19,6 +19,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../app_services.dart';
 import '../../core/constants.dart';
 import '../../core/storage/local_store.dart';
+import '../../core/utils/lyric_key.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/api/kikoeru_api.dart';
 import '../../data/models/collection.dart';
@@ -490,13 +491,18 @@ class KikoPlaybackController extends PlaybackController
       sources.add(LyricSource.subtitle);
     }
     try {
-      final asr = await _subtitles.cache.readAsr(track.workId, track.trackKey);
+      final lyricKey = LyricKey.normalize(track.trackTitle);
+      final asr = await _subtitles.cache.readAsr(
+        track.workId,
+        lyricKey,
+        trackKey: track.trackKey,
+      );
       if (asr != null && asr.cues.isNotEmpty) sources.add(LyricSource.asr);
     } catch (_) {}
     try {
       final hasTranslation = await _subtitles.cache.hasAsrTranslation(
         track.workId,
-        track.trackKey,
+        LyricKey.normalize(track.trackTitle),
       );
       if (hasTranslation) sources.add(LyricSource.asrTranslated);
     } catch (_) {}
@@ -530,9 +536,17 @@ class KikoPlaybackController extends PlaybackController
           subtitleUrl: track.subtitleUrl,
         );
       } else if (source == LyricSource.asr) {
-        document = await _subtitles.cache.readAsr(workId, trackKey);
+        document = await _subtitles.cache.readAsr(
+          workId,
+          LyricKey.normalize(track.trackTitle),
+          trackKey: trackKey,
+        );
       } else if (source == LyricSource.asrTranslated) {
-        document = await _subtitles.cache.readAsrTranslated(workId, trackKey);
+        document = await _subtitles.cache.readAsrTranslated(
+          workId,
+          LyricKey.normalize(track.trackTitle),
+          trackKey: trackKey,
+        );
       }
     } catch (error) {
       debugPrint('[playback] 选择字幕失败: $error');
@@ -1602,14 +1616,20 @@ class KikoPlaybackController extends PlaybackController
   Future<void> _loadLyric(PlaybackTrack track) async {
     final workId = track.workId;
     final trackKey = track.trackKey;
+    final lyricKey = LyricKey.normalize(track.trackTitle);
     _lyric = null;
     _lyricSource = LyricSource.none;
     _notify(force: true);
     try {
-      final asrDocument = await _subtitles.cache.readAsr(workId, trackKey);
+      final asrDocument = await _subtitles.cache.readAsr(
+        workId,
+        lyricKey,
+        trackKey: trackKey,
+      );
       final translatedDocument = await _subtitles.cache.readAsrTranslated(
         workId,
-        trackKey,
+        lyricKey,
+        trackKey: trackKey,
       );
       final document = await _subtitles.load(
         workId: workId,

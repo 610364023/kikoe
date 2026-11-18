@@ -4,14 +4,17 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../app_services.dart';
+import '../../core/utils/lyric_key.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import 'asr_client.dart';
 import 'asr_filetrans_models.dart';
 import 'asr_job.dart';
+import 'asr_line_splitter.dart';
 import 'asr_service.dart';
 import 'dashscope_filetrans_client.dart';
+import 'wav_mp3_encoder.dart';
 
 /// 百炼非实时文件转写运行配置。
 class AsrFiletransConfig {
@@ -24,6 +27,9 @@ class AsrFiletransConfig {
     this.maxPollDuration = const Duration(hours: 6),
     this.maxConsecutivePollErrors = 5,
     this.autoSave = true,
+    this.splitLongLines = true,
+    this.maxLineUnits = 24,
+    this.compressWavToMp3 = true,
   });
 
   final String baseUrl;
@@ -47,6 +53,15 @@ class AsrFiletransConfig {
   /// 是否自动把识别结果写入歌词缓存（关闭时只返回文本，由调用方决定落盘）。
   final bool autoSave;
 
+  /// 是否按标点/字级时间戳/间隔/最大行长自动拆分长句。
+  final bool splitLongLines;
+
+  /// 单行最大长度（加权字符单位）。
+  final int maxLineUnits;
+
+  /// WAV 音频上传前是否本地压缩为 MP3。
+  final bool compressWavToMp3;
+
   bool get isConfigured =>
       baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
 
@@ -59,6 +74,9 @@ class AsrFiletransConfig {
     Duration? maxPollDuration,
     int? maxConsecutivePollErrors,
     bool? autoSave,
+    bool? splitLongLines,
+    int? maxLineUnits,
+    bool? compressWavToMp3,
   }) => AsrFiletransConfig(
     baseUrl: baseUrl ?? this.baseUrl,
     apiKey: apiKey ?? this.apiKey,
@@ -69,6 +87,9 @@ class AsrFiletransConfig {
     maxConsecutivePollErrors:
         maxConsecutivePollErrors ?? this.maxConsecutivePollErrors,
     autoSave: autoSave ?? this.autoSave,
+    splitLongLines: splitLongLines ?? this.splitLongLines,
+    maxLineUnits: maxLineUnits ?? this.maxLineUnits,
+    compressWavToMp3: compressWavToMp3 ?? this.compressWavToMp3,
   );
 }
 
@@ -103,6 +124,7 @@ class AsrFiletransResult {
     this.taskId,
     this.elapsed,
     this.audioDurationMs = 0,
+    this.rawSaved = false,
   });
 
   final SubtitleDocument document;
@@ -122,6 +144,9 @@ class AsrFiletransResult {
   final String? taskId;
   final Duration? elapsed;
   final int audioDurationMs;
+
+  /// 是否保存了 ASR 原始返回数据。
+  final bool rawSaved;
 
   bool get saved => lrcPath != null || srtPath != null;
 }
@@ -207,6 +232,8 @@ class AsrFiletransService implements AsrFiletransApi {
     final token = cancelToken ?? AsrCancelToken();
     final stopwatch = Stopwatch()..start();
     final model = AsrFiletransModel.byId(config.modelId);
+    // 歌词归属 key：主文件名（同主文件名不同后缀共享歌词元数据）。
+    final lyricKey = LyricKey.normalize(track.title);
     final client = DashScopeFileTranscriptionClient(
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
@@ -230,7 +257,7 @@ class AsrFiletransService implements AsrFiletransApi {
     }
 
     report(AsrJobStatus.preparing, prepareProgress, '正在准备音频…');
-    final audio = await _audio.resolveAudioFile(
+    var audio = await _audio.resolveAudioFile(
       track,
       cancelToken: token,
       onDownloadProgress: (received, total) {
@@ -243,6 +270,45 @@ class AsrFiletransService implements AsrFiletransApi {
       },
     );
     token.throwIfCanceled();
+
+    // WAV 体积大：上传前在本地压缩成 MP3，减少上传时间与流量。
+    if (config.compressWavToMp3 &&
+        LyricKey.extensionOf(audio.path) == 'wav') {
+      report(AsrJobStatus.preparing, prepareProgress + 0.01, '正在本地压缩 WAV 为 MP3…');
+      try {
+        final compressed = await _audio.compressWavToMp3(
+          audio,
+          lyricKey: lyricKey,
+          cancelToken: token,
+          onProgress: (value) {
+            final ratio = value.clamp(0.0, 1.0);
+            report(
+              AsrJobStatus.preparing,
+              prepareProgress + 0.01 + 0.01 * ratio,
+              '正在压缩音频 ${(ratio * 100).round()}%',
+            );
+          },
+        );
+        audio = compressed;
+        report(AsrJobStatus.preparing, prepareProgress + 0.02, '音频压缩完成，准备上传…');
+      } on AsrCanceledException {
+        rethrow;
+      } on WavMp3Exception catch (error) {
+        report(
+          AsrJobStatus.preparing,
+          prepareProgress + 0.02,
+          '压缩失败，改为直接上传原音频（${error.message}）',
+        );
+      } catch (error) {
+        debugPrint('[asr] WAV 压缩失败，回退原文件: $error');
+        report(
+          AsrJobStatus.preparing,
+          prepareProgress + 0.02,
+          '压缩失败，改为直接上传原音频',
+        );
+      }
+      token.throwIfCanceled();
+    }
 
     final audioLength = await _safeLength(audio);
     if (audioLength <= 0) {
@@ -266,7 +332,7 @@ class AsrFiletransService implements AsrFiletransApi {
     final ossUrl = await client.uploadAudio(
       audio,
       workId: '${work.id}',
-      trackKey: track.key,
+      trackKey: lyricKey,
       cancelToken: _register(token),
       onSendProgress: (sent, total) {
         final ratio = total > 0 ? (sent / total).clamp(0.0, 1.0) : 0.0;
@@ -303,11 +369,13 @@ class AsrFiletransService implements AsrFiletransApi {
       client: client,
       transcriptionUrl: transcriptionUrl,
       workId: work.id,
-      trackKey: track.key,
+      trackKey: lyricKey,
       trackTitle: track.title,
       taskId: submit.taskId,
       languageHint: config.languageHint,
       autoSave: config.autoSave,
+      splitLongLines: config.splitLongLines,
+      maxLineUnits: config.maxLineUnits,
       token: token,
       onProgress: onProgress,
     );
@@ -322,6 +390,7 @@ class AsrFiletransService implements AsrFiletransApi {
       taskId: submit.taskId,
       elapsed: stopwatch.elapsed,
       audioDurationMs: durationMs,
+      rawSaved: result.rawSaved,
     );
   }
 
@@ -345,6 +414,7 @@ class AsrFiletransService implements AsrFiletransApi {
     }
     final token = cancelToken ?? AsrCancelToken();
     final stopwatch = Stopwatch()..start();
+    final lyricKey = LyricKey.normalize(trackTitle);
     final client = DashScopeFileTranscriptionClient(
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
@@ -370,11 +440,13 @@ class AsrFiletransService implements AsrFiletransApi {
       client: client,
       transcriptionUrl: transcriptionUrl,
       workId: workId,
-      trackKey: trackKey,
+      trackKey: lyricKey,
       trackTitle: trackTitle,
       taskId: taskId,
       languageHint: config.languageHint,
       autoSave: config.autoSave,
+      splitLongLines: config.splitLongLines,
+      maxLineUnits: config.maxLineUnits,
       token: token,
       onProgress: onProgress,
     );
@@ -389,6 +461,7 @@ class AsrFiletransService implements AsrFiletransApi {
       taskId: taskId,
       elapsed: stopwatch.elapsed,
       audioDurationMs: audioDurationMs,
+      rawSaved: result.rawSaved,
     );
   }
 
@@ -591,6 +664,8 @@ class AsrFiletransService implements AsrFiletransApi {
     required String taskId,
     required String languageHint,
     required bool autoSave,
+    required bool splitLongLines,
+    required int maxLineUnits,
     required AsrCancelToken token,
     void Function(AsrProgressUpdate update)? onProgress,
   }) async {
@@ -630,16 +705,19 @@ class AsrFiletransService implements AsrFiletransApi {
       AsrProgressUpdate(
         status: AsrJobStatus.finalizing,
         progress: finalizeProgress,
-        message: '正在生成 LRC / SRT 字幕…',
+        message: splitLongLines ? '正在生成并拆分 LRC / SRT 字幕…' : '正在生成 LRC / SRT 字幕…',
         taskId: taskId,
       ),
     );
     final parsed = DashScopeFileTranscriptionClient.parseTranscriptionResult(
       json,
     );
-    final document = DashScopeFileTranscriptionClient.buildDocument(
+    // 后处理：结合字级时间戳/标点/词间间隔/最大行长自动拆分长句。
+    final document = DashScopeFileTranscriptionClient.buildSplitDocument(
       parsed,
       title: trackTitle,
+      split: splitLongLines,
+      options: AsrSplitOptions(maxLineUnits: maxLineUnits),
     );
     if (document.cues.isEmpty) {
       throw const AsrException(
@@ -647,7 +725,6 @@ class AsrFiletransService implements AsrFiletransApi {
         kind: AsrErrorKind.badResponse,
       );
     }
-    // 保持句级边界：沿用解析阶段的 cues（不再合并句子）。
     final merged = SubtitleDocument(
       cues: List<SubtitleCue>.from(document.cues),
       format: SubtitleFormat.lrc,
@@ -662,20 +739,23 @@ class AsrFiletransService implements AsrFiletransApi {
     final sourceLabel = AsrLanguageOptions.labelFor(sourceCode);
     String? lrcPath;
     String? srtPath;
+    var rawSaved = false;
     if (autoSave) {
+      // 保留原始返回数据（gzip JSON），方便用户之后手动微调/重新拆分。
       try {
-        await services.lyricCache.write(
+        await services.lyricCache.writeAsrRaw(workId, trackKey, json);
+        rawSaved = true;
+      } catch (error) {
+        debugPrint('[asr] 写入原始数据失败: $error');
+      }
+      try {
+        await services.lyricCache.writeAsr(
           workId,
           trackKey,
           merged,
-          asr: true,
           language: sourceCode,
         );
-        final lrcFile = await services.lyricCache.fileFor(
-          workId,
-          trackKey,
-          asr: true,
-        );
+        final lrcFile = await services.lyricCache.fileForAsr(workId, trackKey);
         if (await lrcFile.exists()) lrcPath = lrcFile.path;
       } catch (error) {
         debugPrint('[asr] 写入 LRC 失败: $error');
@@ -711,6 +791,7 @@ class AsrFiletransService implements AsrFiletransApi {
       sourceLanguageCode: sourceCode,
       sourceLanguageLabel: sourceLabel,
       taskId: taskId,
+      rawSaved: rawSaved,
     );
   }
 

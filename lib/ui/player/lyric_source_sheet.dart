@@ -95,13 +95,14 @@ Future<void> _translateAsr(
   final track = controller.current;
   if (track == null) return;
   final asr = context.read<AsrState>();
+  final lyricKey = AsrState.keyForTitle(track.trackTitle);
   final messenger = ScaffoldMessenger.maybeOf(context);
   messenger
     ?..hideCurrentSnackBar()
     ..showSnackBar(const SnackBar(content: Text('正在翻译 ASR 歌词…')));
-  final ok = await asr.translateLyrics(track.trackKey);
+  final ok = await asr.translateLyrics(lyricKey);
   if (!context.mounted) return;
-  final job = asr.jobFor(track.trackKey);
+  final job = asr.jobFor(lyricKey);
   final targetLabel = _translationTargetLabel(asr);
   if (ok) {
     showSnack(context, '已生成$targetLabel译文歌词，可在「选择字幕」中切换');
@@ -137,7 +138,10 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
     final cache = context.read<AppServices>().lyricCache;
     try {
       final meta = await cache
-          .readAsrMeta(track.workId, track.trackKey)
+          .readAsrMeta(
+            track.workId,
+            AsrState.keyForTitle(track.trackTitle),
+          )
           .timeout(const Duration(milliseconds: 250), onTimeout: () => null);
       if (!mounted) return;
       setState(() => _meta = meta);
@@ -157,7 +161,9 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
     final theme = Theme.of(context);
     final asr = context.watch<AsrState>();
     final track = widget.controller.current;
-    final job = track == null ? null : asr.jobFor(track.trackKey);
+    final job = track == null
+        ? null
+        : asr.jobFor(AsrState.keyForTitle(track.trackTitle));
     _sourcesFuture ??= widget.controller.availableLyricSources();
     final meta = _meta;
     // 顶部 drag handle 由全局 BottomSheetThemeData.showDragHandle 提供，这里不再自绘。

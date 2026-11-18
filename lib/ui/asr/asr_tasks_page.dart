@@ -6,8 +6,10 @@ import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/work.dart';
 import '../../state/asr_state.dart';
+import '../asr/asr_subtitle_editor_page.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
+import 'asr_export_sheet.dart';
 
 /// ASR 任务页（档案 → ASR 任务）。
 ///
@@ -408,6 +410,33 @@ class _FinishedJobCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   _LanguageLine(job: job),
+                  if (job.origin == AsrJobOrigin.imported) ...[
+                    const SizedBox(height: 4),
+                    _ImportLine(job: job),
+                  ],
+                  if (job.rawSaved) ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.data_object_rounded,
+                          size: 14,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            '已保留 ASR 原始数据，可在「字幕文件」里编辑微调',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   if (job.translationStatus != AsrTranslationStatus.none) ...[
                     const SizedBox(height: 4),
                     _TranslationStatusLine(job: job),
@@ -432,16 +461,41 @@ class _FinishedJobCard extends StatelessWidget {
                 ),
               ),
             const SizedBox(height: 2),
-            Row(
+            Text(
+              '${job.model} · ${FormatUtils.relative(job.updatedAt.toIso8601String())}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 2,
               children: [
-                Expanded(
-                  child: Text(
-                    '${job.model} · ${FormatUtils.relative(job.updatedAt.toIso8601String())}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
+                if (job.status == AsrJobStatus.done && job.saved)
+                  TextButton(
+                    key: ValueKey('asr-task-export-${job.trackKey}'),
+                    onPressed: () => exportAsrLyrics(
+                      context,
+                      workId: job.workId,
+                      lyricKey: job.trackKey,
+                      trackTitle: job.trackTitle,
+                      hasRaw: job.rawSaved,
                     ),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('导出'),
                   ),
-                ),
+                if (job.status == AsrJobStatus.done && job.saved)
+                  TextButton(
+                    key: ValueKey('asr-task-edit-${job.trackKey}'),
+                    onPressed: () => _editLyrics(context),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('编辑'),
+                  ),
                 if (hasWork)
                   TextButton(
                     onPressed: () => _openWork(context),
@@ -466,8 +520,7 @@ class _FinishedJobCard extends StatelessWidget {
     );
   }
 
-  Future<void> _openWork(BuildContext context) async {
-    final raw = job.workJson;
+  Future<void> _openWork(BuildContext context) async {    final raw = job.workJson;
     if (raw == null) return;
     try {
       final work = Work.fromJson(Map<String, dynamic>.from(raw));
@@ -477,6 +530,20 @@ class _FinishedJobCard extends StatelessWidget {
       if (!context.mounted) return;
       showSnack(context, '打开作品失败：作品信息不完整', error: true);
     }
+  }
+
+  /// 打开字幕编辑页（导出、重新拆分、恢复原始数据等）。
+  Future<void> _editLyrics(BuildContext context) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => AsrSubtitleEditorPage(
+          workId: job.workId,
+          lyricKey: job.trackKey,
+          trackTitle: job.trackTitle,
+          workTitle: job.workTitle,
+        ),
+      ),
+    );
   }
 
   Future<void> _remove(BuildContext context) async {
@@ -501,6 +568,39 @@ class _FinishedJobCard extends StatelessWidget {
     await asr.removeJob(job.trackKey);
     if (!context.mounted) return;
     showSnack(context, '已删除任务记录');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 导入来源行（done 卡仅在导入来源时展示）
+// ---------------------------------------------------------------------------
+
+class _ImportLine extends StatelessWidget {
+  const _ImportLine({required this.job});
+
+  final AsrJob job;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final from = job.importedFrom?.trim() ?? '';
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.download_rounded, size: 14, color: scheme.tertiary),
+        const SizedBox(width: 4),
+        Expanded(
+          child: Text(
+            '来源：导入${from.isEmpty ? '' : '（$from）'}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.tertiary,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 

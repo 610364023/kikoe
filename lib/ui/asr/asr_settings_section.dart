@@ -188,6 +188,43 @@ class AsrSettingsSection extends StatelessWidget {
         value: asr.autoSave,
         onChanged: asr.setAutoSave,
       ),
+      SwitchListTile(
+        key: const ValueKey<String>('asr-setting-split'),
+        secondary: const Icon(Icons.wrap_text_rounded),
+        title: const Text('长句自动拆分'),
+        subtitle: const Text('按标点、字级时间戳、词间间隔与最大行长拆成多行，避免整段挤成一行'),
+        value: asr.splitLongLines,
+        onChanged: asr.setSplitLongLines,
+      ),
+      if (asr.splitLongLines)
+        ListTile(
+          key: const ValueKey<String>('asr-setting-max-line'),
+          leading: const Icon(Icons.straighten_rounded),
+          title: const Text('单行最大长度'),
+          subtitle: const Text('中日文按 1 字 = 1 计，拉丁字母按 0.5 计'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${asr.maxLineChars} 个单位',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded),
+            ],
+          ),
+          onTap: () => _pickMaxLineChars(context, asr),
+        ),
+      SwitchListTile(
+        key: const ValueKey<String>('asr-setting-compress'),
+        secondary: const Icon(Icons.compress_rounded),
+        title: const Text('WAV 上传前压缩为 MP3'),
+        subtitle: const Text('本地压缩后再上传，显著减少上传时间与流量（仅 wav 音频；失败时自动直接上传原文件）'),
+        value: asr.compressWavToMp3,
+        onChanged: asr.setCompressWavToMp3,
+      ),
 
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
@@ -200,6 +237,62 @@ class AsrSettingsSection extends StatelessWidget {
         ),
       ),
     ];
+  }
+
+  Future<void> _pickMaxLineChars(BuildContext context, AsrState asr) async {
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final current = asr.maxLineChars;
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('单行最大长度', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 2),
+                    Text(
+                      '数值越大一行越长；ASMR 歌词建议 20–28。',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final value in const <int>[16, 20, 24, 28, 32, 40])
+                ListTile(
+                  key: ValueKey<String>('asr-max-line-$value'),
+                  leading: Icon(
+                    value == current
+                        ? Icons.radio_button_checked_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: value == current
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                  title: Text(
+                    '$value 个单位',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  onTap: () => Navigator.of(sheetContext).pop(value),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (selected == null) return;
+    asr.setMaxLineChars(selected);
   }
 
   Future<void> _pickFiletransModel(BuildContext context, AsrState asr) async {

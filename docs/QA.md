@@ -148,9 +148,22 @@
 | 启动图标 | 背景 `#F8BBD0`（浅粉）+ 白色图形；自适应 108dp / 66dp safe zone / monochrome / iOS / Windows 同源保留 | `launcher_icon_test`（含真实 PNG 像素守卫）；设备截图 `round24_08_launcher_icon.png` |
 | 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
 
+### 1.13 ASR 歌词 / 字幕打磨（2026-11-18，build 10）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 主文件名归属 | 歌词 / LRC / SRT / meta / 原始 JSON 以 `LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）为 key：`01 Track.mp3 / .wav / .flac` 共用一份；任务恢复时把旧版 `<workId>-<hash>.asr.*` 迁移到 `<workId>-<主文件名>.asr.*` 并改写 meta 内路径/任务路径 | `lyric_key_test`（5）、`services_test`（ASR key / gzip / 范围 / 迁移 / list 6 用例）、`asr_subtitle_management_test`（重启迁移用例） |
+| 长句自动拆分 | API 字/词级时间戳 + 标点（句末强标点优先）+ 词间 ≥600ms 间隔 + 最大行长（默认 24 单位，可设 16–40）；无 words 时按字符权重插值；拆分结果为空回退句级；`splitCues` 重新拆分保持文本完整 | `asr_line_splitter_test`（19）、`asr_filetrans_client_test`（words 解析 + buildSplitDocument）、`asr_subtitle_management_test`（从原始数据拆分 / 重新拆分） |
+| WAV 本地压缩 | ASR 上传前对 `.wav` 流式压缩为 MP3（纯 Dart Shine、isolate、进度、取消、8/16/24/32-bit PCM 与 float、8k–192k 重采样、5.1 下混）；压缩失败或体积不划算回退原文件；设置项可关闭 | `wav_mp3_encoder_test`（27）、`asr_settings_section_test`（开关/行长 chips） |
+| 原始数据保留 | 自动保存同时写 `.asr.raw.json.gz`；任务卡显示「已保留 ASR 原始数据」；管理页可查看/编辑原始 JSON 并重新拆分、恢复识别结果 | `services_test`（gzip 往返）、`asr_subtitle_management_test`（导入 raw / 恢复 / 导出 raw）、`widget/asr_subtitle_library_test` |
+| 导入 / 导出 | 导出 LRC / SRT / 原始 JSON（SAF 另存为，MIME `application/octet-stream` 保证扩展名不被改写）；导入同作品已有 ASR 字幕 / 本地文件 / 剪贴板（覆盖二次确认），导入后进入任务列表与字幕管理 | `file_transfer_test`（8：通道协议/取消/错误/桌面兜底/解析）、`widget/asr_sheet_test`（导入面板）、`widget/asr_subtitle_library_test`（导出菜单）；设备实测 `1.srt` 保存无 `.txt` 后缀 |
+| 字幕管理页 / 编辑 | 资料库右上角新增 `subtitles` 按钮；进行中任务进度 + 已完成列表（来源 / 语言 / 句数 / 原始数据 / 已编辑 / 生效范围）；菜单导出、编辑、生效范围、导入替换、打开作品、删除；编辑页支持改文本/起止时间/增删合并/重新拆分/恢复原始/原始 JSON | `widget/asr_subtitle_library_test`（5）、`widget/asr_tasks_page_test`（导出/编辑入口）、`widget/asr_sheet_test`（播放页无导出，仅引导文案） |
+| 播放页约束 | 生成面板不再有「复制 SRT」，仅提示「导出/编辑在资料库右上角字幕文件」；播放器按主文件名 + 生效范围读取 ASR 原文/译文 | `widget/asr_sheet_test`（`asr-sheet-copy-srt` findsNothing）、`player_page_test`（ASR 歌词/译文读取） |
+| 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
+
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（37 个文件 / 551 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 621 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -161,7 +174,12 @@
 | `work_list_controller_test.dart` | 17 | 分页、错误态、hideNsfw / subtitleOnly 过滤、查询更新、dispose 竞态；`fetcher` 自定义数据源（推荐流） |
 | `state_test.dart` | 25 | AppSettings（含 `detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
 | `user_reviews_state_test.dart` | 10 | **新增**：未登录不请求 / 保存提示、默认 `filter=marked` 与服务端列表回填、范围 / 排序切换参数（`userRating` / `nsfw asc` 等）、分页去重、保存评价整体覆盖与本地列表同步（移出当前进度范围）、保存失败不污染快照、删除评价、退出登录清空、`rememberSnapshot` |
-| `services_test.dart` | 21 | MediaResolver、LyricCache、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
+| `services_test.dart` | 27 | MediaResolver、LyricCache（**ASR 主文件名 key / 同后缀共享 / gzip 原始数据 / 生效范围 / 旧 hash 迁移 / listAsrKeys & listWorkIds**）、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
+| `lyric_key_test.dart` | 5 | **新增**：主文件名去扩展名、归一化（大小写/空白/后缀）、扩展名识别、磁盘安全化（非法字符/中文/超长哈希）、导出文件名 |
+| `asr_line_splitter_test.dart` | 19 | **新增**：字级时间戳对齐、标点/间隔/行长断点优先级、无 words 原子插值、英文/日文、时长上限、时间重叠规范化、`splitCues`、幂等、`unitsOf`、2.4 万词性能冒烟 |
+| `wav_mp3_encoder_test.dart` | 27 | **新增**：WAV 头解析（PCM/float/EXTENSIBLE、24/32-bit）、流式编码 MP3 帧结构、8k/96k 重采样、5.1 下混、取消删除输出、isolate 进度/取消、ADPCM/非法文件异常、目标采样率映射 |
+| `asr_subtitle_management_test.dart` | 7 | **新增**：导入歌词写 LRC/SRT/meta、字幕列表与导出、原始 JSON 导入/按字级拆分、编辑保存 edited 标记、重新拆分、生效音频范围、同作品候选/删除、重启旧 hash 迁移 |
+| `file_transfer_test.dart` | 8 | **新增**：SAF 保存/取消/平台错误、文件选择与内容解析、不支持平台提示剪贴板、桌面 exports 兜底、导入内容解析（字幕/原始 JSON） |
 | `tag_catalog_test.dart` | 19 | TagCatalog 加载 / 7 天缓存 TTL / 联想排序 / DSL / topTags / JSON 往返 |
 | `playback_marker_test.dart` | 12 | PlaybackMarker JSON / 片段判定 / 时间格式化 / copyWith；MarkerStore 排序、导出、持久化、清除 |
 | `playback_source_state_test.dart` | 2 | **新增**：PlaybackSourceState 设置 / 清空 / 空白归一化 / 通知次数 |
@@ -178,14 +196,14 @@
 | `translation_image_panel_test.dart` | 5 | **新增**：图片翻译并列面板（加载→译文、模型尺寸切换重译、无文字提示且不可复制、场景关闭提示、读取失败可重试、复制状态） |
 | `translation_cache_test.dart` | 9 | 翻译缓存写入/命中/过期/清理与 key 归一化 |
 | `translation_widgets_test.dart` | 23 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板；**哔哩哔哩模型尺寸 chips 切换、图片翻译场景渠道固定 B站** |
-| `asr_filetrans_client_test.dart` | 20 | **新增**：百炼非实时文件转写客户端（getPolicy / OSS 上传 / 提交 / 轮询 / 结果 JSON / 句级时间戳 / 错误映射 / LRC+SRT 生成） |
+| `asr_filetrans_client_test.dart` | 22 | **新增**：百炼非实时文件转写客户端（getPolicy / OSS 上传 / 提交 / 轮询 / 结果 JSON / 句级时间戳 / 错误映射 / LRC+SRT 生成）；**字/词级 `words[]` 解析、`buildSplitDocument` 自动拆行与关闭拆分** |
 | `asr_provider_state_test.dart` | 8 | **新增**：AsrProvider 默认/fromId/存储键、AsrAudioFormat、AsrConfig、AsrState 默认百炼 + 双 Key 独立 + baseUrl/model 分离 + 翻译预热 |
 | `asr_state_test.dart` | 10 | **新增**：AsrJob/任务状态、语言标注、手动翻译 pipeline、`translateLyrics` 成功/失败/目标=源、restore 不自动翻译 |
 | `asr_task_store_test.dart` | 5 | **新增**：ASR 任务持久化 round-trip、恢复、清理 |
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（第十七轮淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（23 个文件 / 194 用例）
+### 2.2 Widget 测试（24 个文件 / 205 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -205,9 +223,10 @@
 | `work_card_test.dart` | 7 | **新增**：卡片无阴影/淡描边 1px/圆角 12、封面无编号/日期徽章、**编号与日期同一行（编号左对齐、日期右对齐）**、标题 13sp、**社团灰字带组/社团小图标（非 pill）**、无评分/销量、日期缺失隐藏；**编号 + 日期元信息硬约束（2.5× / 3.0× 系统字号、120dp 窄卡片下不重叠 / 不截断 / 缩放封顶 1.2×）**；**暗色模式标签提亮 + 细描边、底色亮度高于卡片** |
 | `cloud_sync_status_icon_test.dart` | 2 | **新增**：未登录/同步成功不显示图标；已登录同步失败显示 `cloud_off` 离线图标（error 色），点击触发重试且失败后图标保留 |
 | `profile_page_test.dart` | 7 | **新增**：档案页账号卡片（未登录/已登录+退出确认）、云端区（**本地内容统计、无「立即同步」按钮、匿名无离线图标**）、统计 4 项、数据区（存储占用/清理缓存确认/下载管理/导出弹窗/导入弹窗/**ASR 任务入口**）、详细设置二级入口、360×640 无 overflow |
-| `asr_sheet_test.dart` | 7 | **新增**：ASR 弹窗已配置/未配置/进行中/失败重试/关闭/生成入口三态 |
-| `asr_settings_section_test.dart` | 5 | **新增**：百炼模型/语言 chips/自动保存、模型选择弹层、OpenAI 兼容旧设置、**已删除敏感词开关（旧存储键忽略、内部固定关闭）** |
-| `asr_tasks_page_test.dart` | 5 | **新增**：空态、进行中任务卡（进度/取消）、终态卡（句数/错误/打开作品/删除记录）、**歌词语言与译文状态行**、清除历史 |
+| `asr_sheet_test.dart` | 8 | **新增**：ASR 弹窗已配置/未配置/进行中/失败重试/关闭/生成入口三态 |
+| `asr_settings_section_test.dart` | 6 | **新增**：百炼模型/语言 chips/自动保存、模型选择弹层、OpenAI 兼容旧设置、**已删除敏感词开关（旧存储键忽略、内部固定关闭）** |
+| `asr_tasks_page_test.dart` | 7 | **新增**：空态、进行中任务卡（进度/取消）、终态卡（句数/错误/打开作品/删除记录）、**歌词语言与译文状态行**、清除历史 |
+| `asr_subtitle_library_test.dart` | 5 | **新增**：字幕文件页列表/来源/句数/生效范围、导出菜单三格式、生效范围空列表提示与重试、资料库右上角入口、编辑页改文本保存并标记已编辑 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
 | `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
 | `library_review_lists_test.dart` | 6 | **新增**：收藏 Tab 范围 chips、未登录登录提示、登录后「想听」按 `filter=marked` 请求、列表项评分 / 进度 / 评价文字、切换排序触发 `order` 变化、条目编辑打开评价面板 |
@@ -229,13 +248,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (710 / 710)
+All tests passed!   (826 / 826)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 57（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **710**（`flutter test` 统计 +710） |
+| 测试文件 | 66（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **826**（`flutter test` 统计 +826；其中 widget 205） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -282,6 +301,8 @@ All tests passed!   (710 / 710)
 | Android Release APK（资料库 / 收藏与歌单整理） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,891,450 bytes / 64.74 MB**，debug 签名；**2026-11-18 20:39:59** 构建，Gradle **151.2s**，SHA256 `DF328E4A0CE8BDE8F80121C94D73D98E111A837A4C5F884795C40A21B7E2E9D4`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**无真实 API Key**（`sk-` 仅设置页占位提示、`api.deepseek.com` 为默认 Endpoint 常量，无 `sk-`+长随机串）；体积较上轮 +42,064 bytes（首页信息流数据源与排序方向、账号播放列表、收藏=我的评价卡片流、启动图标与专辑序号调整） |
 | Android 真机运行（第二十三轮 asmr.one 页面逻辑对齐） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + ASMR One 真实网络 | ✅ **第二十三轮验收通过**：① **首页**：信息流工具条显示「最新收录」+ 仅字幕 + 随心听；顶部「热门作品」横向区块（`recommender/popular` 真实数据，推荐与热门前 3 相同按规则隐藏）；② **排序**：打开排序面板可见 14 项（发售日期倒序 / 最新收录（勾选）/ 我的评价倒序 / … / RJ号倒序 / RJ号顺序 / 全年龄顺序 / 随机排序 / 更好随机）；选「随机排序」后标签与信息流立即切换、筛选入口出现条件角标（1）；③ **筛选 / 高级搜索**：筛选面板「排序方式 → 最新收录」+ 仅中文字幕 / 隐藏 R18 开关；高级搜索含标签 / 社团 / 声优 + 排序预设 + **评分下限 4.7+/4.75+/4.8+/4.85+/4.9+/4.95+**、销量 / 价格 / 时长（20m+…1.2h+）/ 年龄分级 / 语言 chips + DSL 提示；④ **详情评价入口**：详情操作行新增评价圆按钮，匿名点击提示「请先登录后再评价或标记进度」；详情元信息行显示服务器返回的「进度：在听」；⑤ **资料库**：收藏 Tab 顶部范围 chips（收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置），本地收藏正常（1 个作品）；切「想听」显示「登录后可查看我的评价与进度」登录提示；⑥ **系统超大字号（font_scale=2.0）**：卡片「编号 + 日期」行仍单行左右对齐、无重叠 / 无截断（辅助小字限幅 1.2×），其余 UI 按系统字号放大；恢复 1.0 后布局正常；⑦ **暗色模式**：卡片标签（普通 tag / 全年龄 / R18 / 社团 / 声优）提亮并有细描边、不再与卡片融合；**详情文件树**：目录标题字重明显重于文件行、文件夹图标与名称间距加大且子项标题与父文件夹名左对齐、展开 / 收起动画自然；⑧ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常，无 overflow。截图见 §5 |
 | Android 真机运行（资料库 / 收藏与歌单整理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实账号 / ASMR One 网络 | ✅ **本整理轮验收通过**：① 首页工具条**无「仅字幕」**，排序面板每字段一行 + 选中行右侧升序 / 降序（随机字段无方向），数据源 chips 最新 / 热门 / 推荐可选（切「最新收录 · 降序」生效）；② **收藏页**（真实账号 109 个作品）为「我的评价」卡片流 + 五个进度 chips + 排序下拉，无本地收藏夹入口；③ **收藏页范围 chips 同一行**含「歌单」：进入后为账号播放列表（「我喜欢的 / 我标记的」两条系统歌单正常显示，沿用原收藏页标题下拉 + 卡片流样式）；资料库**「播放列表」Tab 恢复原专门播放列表管理样式**，只含本地文件顺序表；④ **详情**：账号已有「进度：在听」时收藏按钮为实心；已展开目录（mp3）与收起目录（插图）的文件夹图标**同色**，目录图标与名称间距加大、子项标题与父文件夹名左对齐；⑤ **启动图标**为浅粉 `#F8BBD0` 底 + 白色图形；⑥ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常。写操作（新建播放列表 / 加入 / 移出 / 收藏标记「在听」）由 widget 测试 + fake API 验证（未在真实账号创建测试数据），截图见 §5 |
+| Android Release APK（第二十五轮 ASR 歌词 / 字幕打磨） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,113,626 bytes / 65.90 MB**，debug 签名；**2026-11-18 23:27:16** 构建，Gradle **213.9s**，SHA256 `A1187676E46EC4245625A89DB9AA1660265A30153757715625459D08C3593746`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；体积较上轮 +1,222,176 bytes（shine_dart 纯 Dart MP3 编码器 + 字幕管理/编辑/导入导出 SAF 通道 + 长句拆分器 + 原始数据 gzip） |
+| Android 真机运行（第二十五轮 ASR 歌词 / 字幕打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实账号 / ASMR One 网络 + 系统文件选择器 | ✅ **第二十五轮验收通过**：① **资料库右上角**新增「字幕文件」图标，进入后显示已生成字幕（旧版 ASR 数据自动从 hash 命名迁移，列表可见「ASR 生成 / 日语 / 99 句 / 生效范围：全部同名音频」）；② 条目菜单 = 导出歌词 / 编辑字幕 / 生效音频范围 / 导入替换 / 打开作品 / 删除字幕；③ **导出**：LRC/SRT 弹层 + 系统「另存为」→ 保存为 `1.srt`（13,851 bytes，**扩展名不再被追加 `.txt`**；旧包曾保存为 `1.srt.txt`）；原始数据选项在无 raw 的旧字幕上正确置灰；④ **导入替换**：本地文件 → SAF 选择 `sample.lrc` / 导出的 SRT → 「覆盖现有歌词」二次确认 → 列表来源变为「导入 · 文件 1.srt.txt」、语言/句数/更新时间同步；⑤ **编辑页**：99 行逐条显示起止时间与文本框，顶部保存、菜单含重新拆分 / 恢复原始（无 raw 时禁用）/ 原始数据；⑥ **设置 → ASR**：新增「长句自动拆分」（开）、「单行最大长度 24 个单位」、「WAV 上传前压缩为 MP3」（开）；⑦ 旧任务恢复后播放器仍能读到 ASR 歌词（主文件名 key 生效）；⑧ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常。真实 ASR 生成与 WAV 压缩链路由单测覆盖（设备端未重新跑真实百炼任务），写操作仅替换本地测试字幕，未修改服务器数据。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -319,6 +340,8 @@ All tests passed!   (710 / 710)
 本整理轮验收截图（本地、gitignored，不提交）：`round24_02_sort_panel.png`（首页信息流面板：数据源 最新 / 热门 / 推荐 + 排序字段，无「仅字幕」）、`round24_04_sort_direction.png`（「最新收录」选中行右侧的升序 / 降序按钮）、`round24_05_popular_feed.png`（首页信息流切换后的卡片流与工具条）、`round24_06_library_favorites.png`（收藏页 = 真实账号「我的评价」卡片流 + 五个进度 chips）、`round24_10_account_playlists.png`（收藏页范围「歌单」= 账号播放列表，系统歌单显示「我喜欢的 / 我标记的」，原收藏页标题下拉样式）、`round24_07_library_playlists.png`（「播放列表」Tab 恢复原专门播放列表管理样式，只含本地文件顺序表）、`round24_08_launcher_icon.png`（启动器中的浅粉底白色图标）、`round24_09_detail_tree.png`（详情：进度在听 / 收藏实心，展开与收起文件夹图标同色、目录与子项左对齐）。
 
 第二十三轮细节修复验收截图（本地、gitignored，不提交）：`r25_01_card_dark.png`（**暗色模式**首页卡片：普通标签 / R18 / 声优标签底色明显亮于卡片并带细描边，不再与背景融合）、`r25_02_folder_tree_light.png`（详情文件树：目录「mp3 / 无音效版」标题字重高于文件行、文件夹图标与名称间距加大，子项音频标题与父文件夹名左对齐）。
+
+第二十五轮 ASR 歌词 / 字幕打磨验收截图（本地、gitignored，不提交）：`round25_01_library.png`（资料库右上角新增「字幕文件」图标）、`round25_02_subtitles_empty.png`（字幕文件页：旧 ASR 数据迁移后显示在已完成列表，来源/语言/句数/生效范围/时间）、`round25_03_subtitle_menu.png`（条目菜单：导出 / 编辑 / 生效音频范围 / 导入替换 / 打开作品 / 删除）、`round25_04_export_sheet.png`（导出弹层：LRC / SRT / ASR 原始数据，旧数据无 raw 时置灰）、`round25_05_saf_save.png`（系统另存为，文件名 `1.srt` 不再被追加 `.txt`）、`round25_06_export_done.png`（保存后回到字幕页）、`round25_07_import_sheet.png`（导入面板：本地文件 / 剪贴板 / 同作品已有字幕 + 覆盖提示）、`round25_08_saf_pick.png`（SAF 文件选择）、`round25_09_import_confirm.png`（覆盖现有歌词二次确认）、`round25_10_import_done.png`（导入后来源变为「导入 · 文件 …」）、`round25_11_editor.png`（字幕编辑页：逐行时间 + 文本编辑、添加一行、保存/菜单）、`round25_12_settings_asr.png`（设置 → ASR：长句自动拆分 / 单行最大长度 / WAV 上传前压缩为 MP3）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -364,13 +387,18 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
 | 中 | 自建服务器兼容性 | 不同 Kikoeru 分叉接口/鉴权存在差异，客户端已做搜索/字幕/媒体回退，不能覆盖所有部署 |
 | 低 | 移动网络/服务器限流 | 部分作品需登录、限速或禁止下载，UI 给出对应错误提示 |
+| 低 | ASR 生效范围按曲目 hash 记录 | 生效范围保存的是曲目 hash；需要重新拉取作品文件树才能勾选（本地无缓存且离线时范围面板给出重试）。默认空列表 = 全部同主文件名音频，不影响正常播放 |
+| 低 | 字幕文件列表刷新时机 | 列表在进入页面、刷新按钮、导入/编辑/删除/改范围后刷新；后台任务完成时列表不会实时推送，重新进入或点刷新即可（进行中任务有进度区实时更新） |
+| 中 | 原始数据编辑限百炼结构 | 「查看/编辑原始数据」按百炼文件转写返回结构（`transcripts[].sentences[].words[]`）解析；导入其它服务商的 JSON 或手改成别的结构会提示无法解析 |
+| 低 | WAV 压缩仅覆盖 `.wav` | 仅 `.wav` 在本地压缩为 MP3；flac/opus 等仍按原格式上传。极小或低采样率 WAV 压缩后体积不划算时会自动回退上传原文件 |
+| 低 | 文件导入导出依赖系统选择器 | Android 走 SAF（无需权限）；部分定制 ROM / 桌面平台没有 SAF 时，导出退化为应用 `exports/` 目录、导入改用剪贴板 |
 
 ## 7. 复现方式
 
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 745 / 745 全绿
+flutter test             # 826 / 826 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

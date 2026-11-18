@@ -20,6 +20,7 @@ import '../common/pill_widgets.dart';
 import '../common/states.dart';
 import '../common/work_grid.dart';
 import '../downloads/downloads_page.dart';
+import '../asr/asr_subtitle_library_page.dart';
 import '../navigation/app_routes.dart';
 import 'playlist_cover.dart';
 import 'review_list_view.dart';
@@ -111,6 +112,17 @@ class _CollectionPageState extends State<CollectionPage>
         actions: [
           // 收藏 Tab：云端同步状态（仅离线/失败时显示图标，不提供显式同步）。
           if (_index == 0) const CloudSyncStatusIcon(),
+          // 已生成 ASR 字幕文件管理（导出 / 编辑 / 生效范围 / 进度）。
+          IconButton(
+            key: const ValueKey<String>('library-subtitles'),
+            tooltip: '字幕文件',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const AsrSubtitleLibraryPage(),
+              ),
+            ),
+            icon: const Icon(Icons.subtitles_rounded),
+          ),
           // 下载管理二级入口（带进行中数量角标）。
           const _DownloadsEntryButton(),
           const SizedBox(width: 4),
