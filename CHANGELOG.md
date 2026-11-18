@@ -36,14 +36,21 @@
 - 文档：新增 [docs/asmrone-frontend-logic.md](docs/asmrone-frontend-logic.md)（官方前端页面逻辑：
   路由、首页排序 / 热门推荐、搜索 DSL、收藏页评价与进度、播放列表），并列出与
   `docs/asmrone-endpoints.md` 的增补 / 纠正项。
+- **详情文件树目录展开 / 收起动画**：改用 `SliverAnimatedList`，只对展开 / 收起时新增或移除的
+  连续行区间做 `SizeTransition + FadeTransition` 动画（180ms，`easeOutCubic`），未变化的行不重建，
+  保留按需构建（大树不一次性构建全部行）。
 - 测试：新增 `api_reviews`（7）、`user_reviews_state`（10）、`work_review_sheet`（4）、
-  `library_review_lists`（6）等用例，首页 / 搜索 / 工具条测试同步更新；全仓 **741** 用例通过。
+  `library_review_lists`（6）等用例，首页 / 搜索 / 工具条 / 卡片 / 文件树测试同步更新；全仓
+  **745** 用例通过。
 
 ### Changed
 - 首页信息流默认排序由「发售日期倒序」改为「最新收录」（`create_date desc`）；设置默认值同步。
 - 收藏页排序映射与 asmr.one 对齐：`updated_at` / `userRating` / `release` / `review_count` /
   `dl_count` / `nsfw asc`（全年龄新作）/ `nsfw desc`（18禁新作）。
 - 作品排序枚举新增「我的评价 / RJ号 / 年龄分级」三种字段，共 11 种 `WorkOrder`。
+- **详情文件树目录行**：标题字重 w400 → **w600**（高于文件行 w500，层级更清晰）；
+  文件夹图标与名称间距 **4 → 10dp**，每层缩进步长同步 **24 → 30dp**
+  （子项标题仍与父文件夹名左对齐，图片行缩略图同样对齐）。
 
 ### Fixed
 - 首页筛选面板 / 高级搜索不再显示随机排序下无意义的升 / 降序控件（改为排序预设）。
@@ -52,6 +59,9 @@
   `_WorkCardMetaLine` —— 辅助小字缩放封顶 **1.2×**（`MediaQuery.withClampedTextScaling`），
   编号与日期各占一半可用宽度、超宽时 `FittedBox(scaleDown)` 等比缩小，保持「编号贴左、
   日期贴右」且**永远单行、不换行、不省略、不重叠**；新增 2.5× / 3.0× 字号与 120dp 窄卡片回归测试。
+- **暗色模式下作品卡片标签与卡片背景融合**：`_Pill` 统一通过 `AppSurfaces.pillTint` 提亮一档
+  并补 0.8dp `outlineVariant` 细描边（覆盖普通标签 / 全年龄 / R18 / 中文字幕 / 社团 / 声优）；
+  浅色模式保持原无描边样式。
 
 ## [Unreleased] - 2026-11-18（第二十二轮）
 

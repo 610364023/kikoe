@@ -71,12 +71,25 @@ class _OriginalFileListState extends State<OriginalFileList> {
   bool _initialized = false;
   String _preferredSignature = '';
 
+  /// 当前可见行（已按展开状态拍平）；SliverAnimatedList 的插入 / 移除期间
+  /// 也始终是「最终形态」，动画由列表按索引区间负责。
+  List<_TreeRow> _rows = <_TreeRow>[];
+  GlobalKey<SliverAnimatedListState> _listKey =
+      GlobalKey<SliverAnimatedListState>();
+
+  /// 目录展开 / 收起动画时长。
+  static const Duration _expandDuration = Duration(milliseconds: 180);
+
   @override
   void didUpdateWidget(covariant OriginalFileList oldWidget) {
     super.didUpdateWidget(oldWidget);
     final signature = widget.plan.preferredPath.join('\u0000');
-    if (_initialized && signature != _preferredSignature) {
+    // 文件树重新加载（节点列表换了对象）或偏好目录变化时，整体重建行列表。
+    final nodesChanged = !identical(oldWidget.plan.nodes, widget.plan.nodes);
+    if (_initialized && (signature != _preferredSignature || nodesChanged)) {
       _initialized = false;
+      _rows = <_TreeRow>[];
+      _listKey = GlobalKey<SliverAnimatedListState>();
     }
   }
 
@@ -87,6 +100,13 @@ class _OriginalFileListState extends State<OriginalFileList> {
     _expanded
       ..clear()
       ..addAll(_prefixPaths(widget.plan.preferredPath));
+    _rows = _computeRows();
+  }
+
+  List<_TreeRow> _computeRows() {
+    final rows = <_TreeRow>[];
+    _flatten(widget.plan.nodes, depth: 0, path: const <String>[], rows: rows);
+    return rows;
   }
 
   static List<String> _prefixPaths(List<String> path) {
@@ -100,54 +120,133 @@ class _OriginalFileListState extends State<OriginalFileList> {
   }
 
   void _toggleFolder(String key) {
+    final before = List<_TreeRow>.of(_rows);
     setState(() {
       if (!_expanded.remove(key)) _expanded.add(key);
     });
+    _syncAnimatedRows(before, _computeRows());
+  }
+
+  /// 行唯一标识：目录用路径、文件用节点 key，用于 diff 展开 / 收起的区间。
+  static String _rowKey(_TreeRow row) => switch (row) {
+    _FolderTreeRow row => 'f:${row.key}',
+    _FileTreeRow row => 'x:${row.node.key}',
+  };
+
+  int _dividerDepthFor(_TreeRow row, int nextDepth) =>
+      nextDepth < row.depth ? nextDepth : row.depth;
+
+  /// 把「展开 / 收起后的可见行」同步到 [SliverAnimatedList]：
+  /// 中间连续变化区间逐个插入 / 移除，配合 [SizeTransition] 形成展开动画；
+  /// 未变化的前后缀不动，动画期间列表仍按需构建（不一次性构建整棵树）。
+  void _syncAnimatedRows(List<_TreeRow> before, List<_TreeRow> after) {
+    final listState = _listKey.currentState;
+    if (listState == null) {
+      setState(() => _rows = after);
+      return;
+    }
+    var start = 0;
+    while (start < before.length &&
+        start < after.length &&
+        _rowKey(before[start]) == _rowKey(after[start])) {
+      start++;
+    }
+    var beforeEnd = before.length - 1;
+    var afterEnd = after.length - 1;
+    while (beforeEnd >= start &&
+        afterEnd >= start &&
+        _rowKey(before[beforeEnd]) == _rowKey(after[afterEnd])) {
+      beforeEnd--;
+      afterEnd--;
+    }
+    final removed = beforeEnd - start + 1;
+    final inserted = afterEnd - start + 1;
+    setState(() => _rows = after);
+    if (removed <= 0 && inserted <= 0) return;
+    // 先移除旧行（动画收缩），再插入新行（动画展开）。
+    for (var i = 0; i < removed; i++) {
+      final removedRow = before[start + i];
+      final nextDepth = start + i + 1 < before.length
+          ? before[start + i + 1].depth
+          : removedRow.depth;
+      final dividerDepth = _dividerDepthFor(removedRow, nextDepth);
+      listState.removeItem(
+        start,
+        (context, animation) =>
+            _buildAnimatedRow(removedRow, dividerDepth, animation),
+        duration: _expandDuration,
+      );
+    }
+    for (var i = 0; i < inserted; i++) {
+      listState.insertItem(start + i, duration: _expandDuration);
+    }
+  }
+
+  Widget _buildAnimatedRow(
+    _TreeRow row,
+    int dividerDepth,
+    Animation<double> animation,
+  ) {
+    final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
+    return SizeTransition(
+      sizeFactor: curved,
+      axisAlignment: -1,
+      child: FadeTransition(
+        opacity: curved,
+        child: _buildRow(row, dividerDepth),
+      ),
+    );
+  }
+
+  Widget _buildRow(_TreeRow row, int dividerDepth) {
+    return switch (row) {
+      _FolderTreeRow row => _FolderRow(
+        rowKey: row.key,
+        node: row.node,
+        depth: row.depth,
+        dividerDepth: dividerDepth,
+        expanded: _expanded.contains(row.key),
+        showOriginalNames: widget.showOriginalNames,
+        directAudioTracks: row.directAudioTracks,
+        onTap: () => _toggleFolder(row.key),
+        onPlayFolder: widget.onPlayFolder,
+      ),
+      _FileTreeRow row => _FileRow(
+        node: row.node,
+        track: widget.plan.tracksByKey[row.node.key],
+        depth: row.depth,
+        dividerDepth: dividerDepth,
+        showOriginalNames: widget.showOriginalNames,
+        selectionMode: widget.selectionMode,
+        selected: widget.selectedKeys.contains(row.node.key),
+        subtitleExt: row.subtitleExt,
+        blurImagePreview: widget.blurImagePreviews,
+        onToggleSelection: widget.onToggleSelection,
+        onPlayTrack: widget.onPlayTrack,
+        onOpenDocument: widget.onOpenDocument,
+        onOpenImage: widget.onOpenImage,
+      ),
+    };
   }
 
   @override
   Widget build(BuildContext context) {
     _ensureInitialized();
-    final rows = <_TreeRow>[];
-    _flatten(widget.plan.nodes, depth: 0, path: const <String>[], rows: rows);
-    return SliverList.builder(
-      itemCount: rows.length,
-      itemBuilder: (context, index) {
-        final row = rows[index];
+    return SliverAnimatedList(
+      key: _listKey,
+      initialItemCount: _rows.length,
+      itemBuilder: (context, index, animation) {
+        final row = _rows[index];
         // 分隔线缩进取「相邻两行中较浅的一层」：缩进越深线越短，所以两行中
         // 较浅者的线更长、可同时覆盖本行与下一行；最后一行按自身层级收尾。
-        final nextDepth = index + 1 < rows.length
-            ? rows[index + 1].depth
+        final nextDepth = index + 1 < _rows.length
+            ? _rows[index + 1].depth
             : row.depth;
-        final dividerDepth = nextDepth < row.depth ? nextDepth : row.depth;
-        return switch (row) {
-          _FolderTreeRow row => _FolderRow(
-            rowKey: row.key,
-            node: row.node,
-            depth: row.depth,
-            dividerDepth: dividerDepth,
-            expanded: _expanded.contains(row.key),
-            showOriginalNames: widget.showOriginalNames,
-            directAudioTracks: row.directAudioTracks,
-            onTap: () => _toggleFolder(row.key),
-            onPlayFolder: widget.onPlayFolder,
-          ),
-          _FileTreeRow row => _FileRow(
-            node: row.node,
-            track: widget.plan.tracksByKey[row.node.key],
-            depth: row.depth,
-            dividerDepth: dividerDepth,
-            showOriginalNames: widget.showOriginalNames,
-            selectionMode: widget.selectionMode,
-            selected: widget.selectedKeys.contains(row.node.key),
-            subtitleExt: row.subtitleExt,
-            blurImagePreview: widget.blurImagePreviews,
-            onToggleSelection: widget.onToggleSelection,
-            onPlayTrack: widget.onPlayTrack,
-            onOpenDocument: widget.onOpenDocument,
-            onOpenImage: widget.onOpenImage,
-          ),
-        };
+        return _buildAnimatedRow(
+          row,
+          _dividerDepthFor(row, nextDepth),
+          animation,
+        );
       },
     );
   }
@@ -375,9 +474,15 @@ class _FileTreeRow extends _TreeRow {
 
 const double _baseIndent = 16;
 
-/// 每层缩进步长 = 文件夹行图标宽 20 + 间距 4，
-/// 使子项文字与父文件夹名左对齐（图片行预览缩略图也随缩进对齐）。
-const double _indentStep = 24;
+/// 文件夹行首图标尺寸。
+const double _folderIconSize = 20;
+
+/// 文件夹图标与其名称之间的间距（用户反馈：适当调大更美观）。
+const double _folderIconGap = 10;
+
+/// 每层缩进步长 = 文件夹图标宽 + 图标与名称间距，
+/// 使子项标题与父文件夹名左对齐（图片行预览缩略图也随缩进对齐）。
+const double _indentStep = _folderIconSize + _folderIconGap;
 const int _maxIndentDepth = 6;
 
 double _contentIndent(int depth) {
@@ -399,7 +504,7 @@ EdgeInsets _rowPadding(int depth) => EdgeInsets.fromLTRB(
 );
 
 /// 主行（文件名/文件夹名）基础文字样式：两种行共用字号/行高/颜色，
-/// 字重由各自的语义决定（文件标题 w500，文件夹标题更轻的 w400）。
+/// 字重由各自的语义决定（文件夹标题 w600 更重，文件标题 w500）。
 TextStyle _mainTitleStyle(ThemeData theme) =>
     (theme.textTheme.bodyMedium ?? const TextStyle()).copyWith(
       fontSize: 14,
@@ -496,9 +601,9 @@ class _FolderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 复用文件行的主行样式（14sp / 1.3 行高 / onSurface），只把字重调轻：
-    // 文件标题 w500，文件夹标题 w400，仍靠字号与颜色和副行区分层级。
-    final style = _mainTitleStyle(theme).copyWith(fontWeight: FontWeight.w400);
+    // 复用文件行的主行样式（14sp / 1.3 行高 / onSurface）；
+    // 文件夹是更高一层级的结构，标题字重比文件标题更重（w600 > w500）。
+    final style = _mainTitleStyle(theme).copyWith(fontWeight: FontWeight.w600);
     return _TreeRowShell(
       dividerDepth: dividerDepth,
       dividerKey: ValueKey<String>('detail-row-divider-$rowKey'),
@@ -516,12 +621,14 @@ class _FolderRow extends StatelessWidget {
               Icon(
                 key: ValueKey<String>('detail-folder-icon-$rowKey'),
                 expanded ? Icons.folder_open_rounded : Icons.folder_rounded,
-                size: 20,
+                size: _folderIconSize,
                 color: expanded
                     ? theme.colorScheme.primary
                     : theme.colorScheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 4),
+              // 图标与文件夹名之间留出更舒展的间距；缩进步长同步为
+              // 图标宽 + 间距，保证子项标题与父文件夹名左对齐。
+              const SizedBox(width: _folderIconGap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

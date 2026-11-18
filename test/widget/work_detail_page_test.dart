@@ -300,11 +300,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('音频').first);
     await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await tester.pump(const Duration(milliseconds: 240));
     expect(find.textContaining('Track1 第1轨.mp3'), findsNothing);
     await tester.tap(find.text('音频').first);
     await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await tester.pump(const Duration(milliseconds: 240));
 
     await ensureInList(
       tester,
@@ -325,7 +325,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('插画'));
     await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await tester.pump(const Duration(milliseconds: 240));
     // 展开后图片行带行首预览缩略图。
     expect(
       find.byKey(const ValueKey('detail-image-thumb-1707990/3001')),

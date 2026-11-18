@@ -48,10 +48,13 @@
 - **作品卡片**：统一用 `WorkCard`（masonry 场景）；卡片**无阴影**，用 `outlineVariant` α0.55 的
   1px 淡描边；圆角 12、标题 13sp；信息区顺序固定为「编号 + 日期同一行（编号左、日期右）→ 标题 →
   社团灰字（前置组/社团小图标，不用 pill）→ 其它 pill」；不展示评分/销量；封面不叠编号/日期徽章。
+  **卡片标签 pill 在暗色模式必须与卡片拉开层次**：统一走 `AppSurfaces.pillTint` 提亮一档并加
+  0.8dp `outlineVariant` 细描边（`AppSurfaces.pillBorder`），浅色模式保持无描边；禁止直接使用
+  `surfaceContainerHighest` 充当暗色卡片上的标签底色（与卡片同色会融合）。
   **编号 + 日期元信息行必须使用 `_WorkCardMetaLine` 硬约束**：文字缩放封顶 **1.2×**
   （`MediaQuery.withClampedTextScaling`）、两段各占一半可用宽度、超宽时 `FittedBox(scaleDown)`
   等比缩小；**禁止**退回普通 `Row` + 无约束 `Text`（系统超大字号下会相撞 / 省略号截断）。
-  该行必须保持单行 `softWrap: false`，号码贴左、日期贴右；回归测试见 `work_card_test.dart`（2.5× / 3.0× 字号 + 120dp 窄卡片）。
+  该行必须保持单行 `softWrap: false`，号码贴左、日期贴右；回归测试见 `work_card_test.dart`（2.5× / 3.0× 字号 + 120dp 窄卡片 + 暗色标签对比度）。
 - **设置页**：整体密度由 `SettingsPage._compactSettingsTheme` 统一控制（字号、ListTile 上下对称
   `minVerticalPadding/contentPadding`、`titleAlignment.center`）；分组卡片内**不逐行画分割线**
   （用卡片 + 行间距区分）；长说明优先缩短/换行，不用 ellipsis 截断。
@@ -63,9 +66,13 @@
   结果页**（把标签作为搜索 token 提交，`AppServices.requestTagSearch`），禁止新增独立的「标签作品
   列表页」。
 - **详情文件树**：分隔线缩进取相邻两行中**较浅层级**（线长取两行最长、能盖住上下两行）；文件夹行
-  复用文件行的行距/对齐（前置文件夹图标垂直居中），文字字重轻于文件行；副信息各项统一用 `·`
+  复用文件行的行距/对齐（前置文件夹图标垂直居中），**目录标题字重必须大于文件行**（目录 w600 /
+  文件 w500，历史「目录更轻」的约定已反转）；文件夹图标与名称间距 **10dp**，每层缩进步长
+  **30dp = 图标 20 + 间距 10**，保证子项标题与父文件夹名左对齐；副信息各项统一用 `·`
   分隔（字幕前也要有），合并字幕扩展名写作 `vtt`（不带前导点）；子文件夹概览使用**实心**
-  `Icons.folder_rounded` 并排在最后；目录播放键用无外圈 `play_arrow`。
+  `Icons.folder_rounded` 并排在最后；目录播放键用无外圈 `play_arrow`。目录展开 / 收起必须使用
+  `SliverAnimatedList` 对新增 / 移除的连续行区间做 `SizeTransition + FadeTransition` 动画
+  （180ms），**禁止**整表重建或瞬间展开（失去动画）；未变化的行不得重建，保留按需构建。
 - **跑马灯（`MarqueeText`）**：停靠（停顿在起点）时必须**隐藏左侧渐隐**、仅保留右侧；默认停顿
   `pauseDuration` ≥ 3s；短文本不创建动画/渐隐；**任何状态下文字都必须裁切在控件内**（静态兜底
   同样套 `ClipRect`，动画未就绪时显示起点文本）；父级尺寸后置（首帧 0 宽/offstage）时必须重试

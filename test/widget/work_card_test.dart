@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart'
     show
+        Border,
         BorderRadius,
         BoxDecoration,
+        Brightness,
         Center,
         Container,
         Icons,
@@ -12,6 +14,7 @@ import 'package:flutter/material.dart'
         Text,
         TextAlign,
         Theme,
+        ThemeMode,
         ValueKey;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +46,7 @@ void main() {
     Work work, {
     double textScale = 1.0,
     double width = 177,
+    ThemeMode themeMode = ThemeMode.light,
   }) async {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
@@ -57,6 +61,7 @@ void main() {
             ),
           ),
         ),
+        themeMode: themeMode,
       ),
     );
     await pumpFrames(tester, count: 8);
@@ -291,5 +296,33 @@ void main() {
     expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
     expect(find.text(work.workNo), findsOneWidget);
     expect(find.text('2026-10-01'), findsOneWidget);
+  });
+
+  testWidgets('卡片暗色模式：标签底色提亮并有细描边，不与卡片背景融合', (tester) async {
+    final work = TestData.work(0);
+    await pumpCard(tester, work, themeMode: ThemeMode.dark);
+    expect(tester.takeException(), isNull);
+
+    final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
+    expect(scheme.brightness, Brightness.dark);
+    final tagText = find.descendant(
+      of: cardFinder(),
+      matching: find.text('全年龄'),
+    );
+    expect(tagText, findsOneWidget);
+    final pillContainer = tester.widget<Container>(
+      find.ancestor(of: tagText, matching: find.byType(Container)).first,
+    );
+    final decoration = pillContainer.decoration! as BoxDecoration;
+    // 暗色下必须补细描边，且底色比卡片底色更亮（否则「融进」背景）。
+    expect(decoration.border, isNotNull);
+    expect((decoration.border! as Border).top.width, 0.8);
+    final cardColor = AppSurfaces.cardElevated(scheme);
+    expect(decoration.color, isNot(cardColor));
+    expect(
+      decoration.color!.computeLuminance(),
+      greaterThan(cardColor.computeLuminance()),
+      reason: '标签底色应比卡片更亮一档',
+    );
   });
 }

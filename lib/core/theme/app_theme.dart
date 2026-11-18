@@ -67,6 +67,20 @@ class AppSurfaces {
       ? scheme.surfaceContainerHighest
       : scheme.surfaceContainerLowest;
 
+  /// 标签（pill）底色：暗色模式下把容器色与白色混合提亮一点。
+  ///
+  /// 暗色模式下作品卡片底色就是 `surfaceContainerHighest`，普通标签若继续
+  /// 使用同色会与卡片融为一体；统一叠一点白色即可拉开层次（浅色模式不变）。
+  static Color pillTint(ColorScheme scheme, Color container) {
+    if (!_isDark(scheme)) return container;
+    return Color.alphaBlend(Colors.white.withValues(alpha: 0.10), container);
+  }
+
+  /// 标签细描边：仅暗色模式返回颜色，浅色模式保持无描边。
+  static Color? pillBorder(ColorScheme scheme) => _isDark(scheme)
+      ? scheme.outlineVariant.withValues(alpha: 0.55)
+      : null;
+
   /// 高斯模糊层上的半透明着色（支持模糊时使用）。
   static Color glassTint(ColorScheme scheme) => _isDark(scheme)
       ? scheme.surfaceContainer.withValues(alpha: 0.72)

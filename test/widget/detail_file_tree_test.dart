@@ -1,8 +1,8 @@
-// 详情页「原始模式」目录树测试：文件夹图标展开/收起、子项概览（实心文件夹图标
-// 排最后）、目录内排序（普通文件含图片 → 子目录）、字幕合并（扩展名不带点）、
-// 目录播放按钮、图片行预览缩略图、主/副行文字层级、文件夹行与文件行行距/对齐
-// 一致且标题字重更轻、文件夹图标垂直居中、副信息项中点分隔、分隔线取相邻两行
-// 较浅层（线长更长者）、深层目录缩进封顶。
+// 详情页「原始模式」目录树测试：文件夹图标展开/收起、展开/收起高度动画、
+// 子项概览（实心文件夹图标排最后）、目录内排序（普通文件含图片 → 子目录）、
+// 字幕合并（扩展名不带点）、目录播放按钮、图片行预览缩略图、主/副行文字层级、
+// 文件夹行与文件行行距/对齐一致且目录标题字重更重、文件夹图标垂直居中、
+// 副信息项中点分隔、分隔线取相邻两行较浅层（线长更长者）、深层目录缩进封顶。
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart'
     show
@@ -19,6 +19,7 @@ import 'package:flutter/material.dart'
         Padding,
         Scaffold,
         Size,
+        SizeTransition,
         Text,
         Theme,
         ValueChanged,
@@ -44,6 +45,12 @@ void main() {
   });
 
   String folderKey(List<String> path) => path.join('\u0000');
+
+  /// 等待目录展开 / 收起动画（180ms）结束并完成一帧布局。
+  Future<void> settleExpand(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 240));
+  }
 
   Future<void> pumpTree(
     WidgetTester tester,
@@ -120,8 +127,7 @@ void main() {
 
     // 点击「插画」文件夹行展开：图标切换为打开状态。
     await tester.tap(find.text('插画'));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
+    await settleExpand(tester);
     expect(fileRow('1707990/3001'), findsOneWidget);
     expect(
       tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
@@ -130,8 +136,7 @@ void main() {
 
     // 再次点击收起：图标切回闭合状态。
     await tester.tap(find.text('插画'));
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await settleExpand(tester);
     expect(fileRow('1707990/3001'), findsNothing);
     expect(
       tester.widget<Icon>(folderIcon(['音频', '插画'])).icon,
@@ -140,8 +145,7 @@ void main() {
 
     // mp3 文件夹可收起（音频行消失）。
     await tester.tap(find.text('mp3'));
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await settleExpand(tester);
     expect(find.textContaining('Track1'), findsNothing);
     await drainImageCacheTimers(tester);
   });
@@ -558,8 +562,7 @@ void main() {
   testWidgets('图片文件行：行首 40dp 圆角预览缩略图，缩进与目录层级对齐', (tester) async {
     await pumpTree(tester, TestData.trackNodes());
     await tester.tap(find.text('插画'));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
+    await settleExpand(tester);
 
     final thumb = find.byKey(
       const ValueKey<String>('detail-image-thumb-1707990/3001'),
@@ -601,8 +604,7 @@ void main() {
       onOpenImage: (node) => openedImage = node,
     );
     await tester.tap(find.text('插画'));
-    await tester.pump();
-    await pumpFrames(tester, count: 6);
+    await settleExpand(tester);
 
     final row = fileRow('1707990/3001');
     expect(row, findsOneWidget);
@@ -650,7 +652,7 @@ void main() {
     expect(metaText.style?.color, scheme.onSurfaceVariant);
   });
 
-  testWidgets('文件夹行复用文件行行距/对齐：标题字重更轻、图标整行垂直居中', (tester) async {
+  testWidgets('文件夹行复用文件行行距/对齐：目录标题字重更重、图标整行垂直居中', (tester) async {
     TrackNode audio(String hash, String title) => TrackNode(
       type: 'audio',
       hash: hash,
@@ -680,8 +682,7 @@ void main() {
     ];
     await pumpTree(tester, nodes);
     await tester.tap(find.text('目录'));
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await settleExpand(tester);
 
     final file = fileRow('1/a');
     final folder = folderRow(['目录']);
@@ -708,7 +709,7 @@ void main() {
       closeTo(tester.getSize(file).height, 0.01),
     );
 
-    // 主行字号/行高/颜色一致，文件夹标题字重比文件标题更轻。
+    // 主行字号/行高/颜色一致，文件夹（目录）标题字重比文件标题更重。
     final fileTitle = tester.widget<Text>(
       find.descendant(of: file, matching: find.text('a.mp3')),
     );
@@ -719,10 +720,11 @@ void main() {
     expect(folderTitle.style?.height, fileTitle.style?.height);
     expect(folderTitle.style?.color, fileTitle.style?.color);
     expect(fileTitle.style?.fontWeight, FontWeight.w500);
-    expect(folderTitle.style?.fontWeight, FontWeight.w400);
+    expect(folderTitle.style?.fontWeight, FontWeight.w600);
     expect(
       folderTitle.style!.fontWeight!.value,
-      lessThan(fileTitle.style!.fontWeight!.value),
+      greaterThan(fileTitle.style!.fontWeight!.value),
+      reason: '目录属于更高层级，标题字重应大于文件行',
     );
 
     // 行首文件夹图标在整行（含副行）中垂直居中，不再顶部对齐。
@@ -740,7 +742,7 @@ void main() {
       find.byKey(ValueKey<String>('detail-row-divider-$key')),
     );
     expect(dividerOf(folderKey(['目录'])).indent, 16);
-    expect(dividerOf('1/pic').indent, 16 + 24);
+    expect(dividerOf('1/pic').indent, 16 + 30);
     await drainImageCacheTimers(tester);
   });
 
@@ -772,14 +774,13 @@ void main() {
     await pumpTree(tester, nodes);
     // 偏好目录为根目录：文件夹默认收起，先展开。
     await tester.tap(find.text('目录'));
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
+    await settleExpand(tester);
 
     Divider dividerOf(String key) => tester.widget<Divider>(
       find.byKey(ValueKey<String>('detail-row-divider-$key')),
     );
     const baseIndent = 16.0;
-    const indentStep = 24.0;
+    const indentStep = 30.0;
 
     // 行序列：root-a(0) → root-b(0) → root-c(0) → 目录(0) →
     // child-a(1) → child-b(1) → 空目录(0)。
@@ -846,5 +847,40 @@ void main() {
     final l1Left = tester.getTopLeft(find.text('L1')).dx;
     expect(l2Left, greaterThan(l8Left));
     expect(l1Left, closeTo(l2Left, 0.01));
+  });
+
+  testWidgets('目录行展开 / 收起有高度动画（SliverAnimatedList + SizeTransition）', (
+    tester,
+  ) async {
+    await pumpTree(tester, TestData.trackNodes());
+    final imageRow = fileRow('1707990/3001');
+    expect(imageRow, findsNothing);
+
+    // 展开：行被插入并随动画逐步长高（量 SizeTransition 外壳高度）。
+    await tester.tap(find.text('插画'));
+    await tester.pump();
+    expect(imageRow, findsOneWidget);
+    Finder animatedRow() => find
+        .ancestor(of: imageRow, matching: find.byType(SizeTransition))
+        .first;
+    final startHeight = tester.getSize(animatedRow()).height;
+    await tester.pump(const Duration(milliseconds: 90));
+    final midHeight = tester.getSize(animatedRow()).height;
+    await tester.pump(const Duration(milliseconds: 160));
+    final endHeight = tester.getSize(animatedRow()).height;
+    expect(startHeight, lessThan(endHeight));
+    expect(midHeight, greaterThan(startHeight));
+    expect(endHeight, greaterThan(midHeight));
+    expect(endHeight, greaterThan(0));
+
+    // 收起：行先收缩（动画期间仍在），动画结束后才移除。
+    await tester.tap(find.text('插画'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(imageRow, findsOneWidget);
+    expect(tester.getSize(animatedRow()).height, greaterThan(0));
+    await settleExpand(tester);
+    expect(imageRow, findsNothing);
+    await drainImageCacheTimers(tester);
   });
 }

@@ -357,7 +357,7 @@ class WorkMetaPills extends StatelessWidget {
           foreground: theme.colorScheme.onErrorContainer,
         )
       else
-        // 全年龄与普通标签使用同一填充样式（无描边）。
+        // 全年龄与普通标签使用同一填充样式（浅色无描边；暗色自动提亮 + 细描边）。
         _Pill(
           text: '全年龄',
           background: theme.colorScheme.surfaceContainerHighest,
@@ -427,11 +427,19 @@ class _Pill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // 暗色模式下卡片本身就是 surfaceContainerHighest，标签同色会「融进」背景；
+    // 统一提亮一档并补细描边，浅色模式保持原样（无描边）。
+    final effectiveBackground = AppSurfaces.pillTint(scheme, background);
+    final borderColor = AppSurfaces.pillBorder(scheme);
     final child = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: background,
+        color: effectiveBackground,
         borderRadius: BorderRadius.circular(999),
+        border: borderColor == null
+            ? null
+            : Border.all(color: borderColor, width: 0.8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
