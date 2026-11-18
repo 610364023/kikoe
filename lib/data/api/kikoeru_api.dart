@@ -50,9 +50,8 @@ class KikoeruApi {
   Dio get dio => _dio;
 
   Map<String, String> get authHeaders => {
-        if (_token != null && _token!.isNotEmpty)
-          'Authorization': 'Bearer $_token',
-      };
+    if (_token != null && _token!.isNotEmpty) 'Authorization': 'Bearer $_token',
+  };
 
   /// 仅对同源 URL 返回鉴权头；第三方 CDN（封面/媒体直链）绝不携带 token。
   Map<String, String> authHeadersFor(String url) {
@@ -113,67 +112,74 @@ class KikoeruApi {
   }
 
   Dio _createDio() {
-    final dio = Dio(BaseOptions(
-      baseUrl: apiBase,
-      connectTimeout: ApiDefaults.connectTimeout,
-      receiveTimeout: ApiDefaults.receiveTimeout,
-      sendTimeout: ApiDefaults.sendTimeout,
-      responseType: _defaultResponseType,
-      headers: {
-        'User-Agent': 'Kikoe/${AppInfo.version} (Flutter; ${Platform.operatingSystem})',
-        'Accept': 'application/json',
-      },
-      validateStatus: (status) => status != null && status < 400,
-    ));
-    dio.interceptors.add(InterceptorsWrapper(
-      onRequest: (options, handler) {
-        // 显式跳过鉴权（第三方 CDN 的图片 / 资源），避免 token 泄漏。
-        final skipAuth = options.extra['kikoe_skip_auth'] == true;
-        if (!skipAuth && _token != null && _token!.isNotEmpty) {
-          options.headers['Authorization'] = 'Bearer $_token';
-        }
-        handler.next(options);
-      },
-      onError: (error, handler) async {
-        final options = error.requestOptions;
-        final alreadyRetried = options.extra['kikoe_auth_retried'] == true;
-        final skipAuth = options.extra['kikoe_skip_auth'] == true;
-        if (error.response?.statusCode == 401 &&
-            !alreadyRetried &&
-            !skipAuth) {
-          // 并发 401 共享同一次刷新；刷新完成后每个请求各自重试一次。
-          final refresh = _refreshFuture ??= _runUnauthorizedCallback();
-          try {
-            await refresh;
-          } catch (_) {
-            // 刷新失败：保留原始 401，不继续重试。
-          } finally {
-            if (identical(_refreshFuture, refresh)) _refreshFuture = null;
+    final dio = Dio(
+      BaseOptions(
+        baseUrl: apiBase,
+        connectTimeout: ApiDefaults.connectTimeout,
+        receiveTimeout: ApiDefaults.receiveTimeout,
+        sendTimeout: ApiDefaults.sendTimeout,
+        responseType: _defaultResponseType,
+        headers: {
+          'User-Agent':
+              'Kikoe/${AppInfo.version} (Flutter; ${Platform.operatingSystem})',
+          'Accept': 'application/json',
+        },
+        validateStatus: (status) => status != null && status < 400,
+      ),
+    );
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) {
+          // 显式跳过鉴权（第三方 CDN 的图片 / 资源），避免 token 泄漏。
+          final skipAuth = options.extra['kikoe_skip_auth'] == true;
+          if (!skipAuth && _token != null && _token!.isNotEmpty) {
+            options.headers['Authorization'] = 'Bearer $_token';
           }
-          if (_token != null && _token!.isNotEmpty) {
+          handler.next(options);
+        },
+        onError: (error, handler) async {
+          final options = error.requestOptions;
+          final alreadyRetried = options.extra['kikoe_auth_retried'] == true;
+          final skipAuth = options.extra['kikoe_skip_auth'] == true;
+          if (error.response?.statusCode == 401 &&
+              !alreadyRetried &&
+              !skipAuth) {
+            // 并发 401 共享同一次刷新；刷新完成后每个请求各自重试一次。
+            final refresh = _refreshFuture ??= _runUnauthorizedCallback();
             try {
-              options.extra['kikoe_auth_retried'] = true;
-              options.headers['Authorization'] = 'Bearer $_token';
-              final retryResponse = await _dio.fetch<dynamic>(options);
-              handler.resolve(retryResponse);
-              return;
+              await refresh;
             } catch (_) {
-              // 重试仍失败：交回原始错误。
+              // 刷新失败：保留原始 401，不继续重试。
+            } finally {
+              if (identical(_refreshFuture, refresh)) _refreshFuture = null;
+            }
+            if (_token != null && _token!.isNotEmpty) {
+              try {
+                options.extra['kikoe_auth_retried'] = true;
+                options.headers['Authorization'] = 'Bearer $_token';
+                final retryResponse = await _dio.fetch<dynamic>(options);
+                handler.resolve(retryResponse);
+                return;
+              } catch (_) {
+                // 重试仍失败：交回原始错误。
+              }
             }
           }
-        }
-        handler.next(error);
-      },
-    ));
+          handler.next(error);
+        },
+      ),
+    );
     if (enableNetworkLog) {
-      dio.interceptors.add(LogInterceptor(
-        requestBody: false,
-        responseBody: false,
-        request: false,
-        requestHeader: false,
-        responseHeader: false,
-        logPrint: (object) => developer.log('$object', name: 'http'),
-      ));
+      dio.interceptors.add(
+        LogInterceptor(
+          requestBody: false,
+          responseBody: false,
+          request: false,
+          requestHeader: false,
+          responseHeader: false,
+          logPrint: (object) => developer.log('$object', name: 'http'),
+        ),
+      );
     }
     return dio;
   }
@@ -206,10 +212,8 @@ class KikoeruApi {
   }
 
   /// ASMR One 的游客账号登录（匿名只读访问）。
-  Future<AuthSession> guestLogin() => login(
-        ApiDefaults.guestName,
-        ApiDefaults.guestPassword,
-      );
+  Future<AuthSession> guestLogin() =>
+      login(ApiDefaults.guestName, ApiDefaults.guestPassword);
 
   /// 校验当前 token 是否可用。
   Future<bool> validateToken() async {
@@ -244,13 +248,17 @@ class KikoeruApi {
   }
 
   Future<Map<String, dynamic>> _postJson(
-      String path, Map<String, dynamic> body) async {    try {
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    try {
       final response = await _dio.post<dynamic>(
         path,
         data: jsonEncode(body),
         options: Options(
           contentType: 'application/json',
           responseType: ResponseType.json,
+          headers: authHeaders,
           validateStatus: (status) => status != null && status < 500,
         ),
       );
@@ -302,18 +310,42 @@ class KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
     Map<String, dynamic>? extraParams,
   }) async {
     final params = <String, dynamic>{
       'page': page,
       'pageSize': pageSize,
-      if (keyword != null && keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
+      if (keyword != null && keyword.trim().isNotEmpty)
+        'keyword': keyword.trim(),
       if (order != null) 'order': order.value,
       if (sort != null) 'sort': sort.value,
       if (subtitleOnly == true) 'subtitle': 1,
+      // 随机排序用 seed 固定本次会话的洗牌顺序，翻页不会重复/跳变
+      // （与 asmr.one 作品页一致：仅 order=random 时携带）。
+      if (seed != null && order == WorkOrder.random) 'seed': seed,
       ...?extraParams,
     };
     final data = await _getJson('/works', query: params);
+    return WorkPage.fromJson(data);
+  }
+
+  /// 热门作品（对应 asmr.one 首页「热门作品」）：
+  /// `POST /api/recommender/popular`，匿名可用。
+  Future<WorkPage> fetchPopularWorks({
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String keyword = '',
+    bool? subtitleOnly,
+  }) async {
+    final data = await _postJson('/recommender/popular', {
+      'keyword': keyword,
+      'page': page,
+      'pageSize': pageSize,
+      'subtitle': subtitleOnly == true ? 1 : 0,
+      'localSubtitledWorks': <int>[],
+      'withPlaylistStatus': <String>[],
+    });
     return WorkPage.fromJson(data);
   }
 
@@ -324,20 +356,28 @@ class KikoeruApi {
     int page = 1,
     int pageSize = ApiDefaults.pageSize,
     String keyword = '',
+    bool? subtitleOnly,
   }) async {
     final data = await _postJson('/recommender/recommend-for-user', {
       'keyword': keyword,
       'recommenderUuid': recommenderUuid,
       'page': page,
       'pageSize': pageSize,
+      'subtitle': subtitleOnly == true ? 1 : 0,
+      'localSubtitledWorks': <int>[],
+      'withPlaylistStatus': <String>[],
     });
     return WorkPage.fromJson(data);
   }
+
   /// 搜索：ASMR One 使用 `/search/{keyword}`（支持 `$tag:xxx$` 等 DSL），
   /// 自建 Kikoeru 可能只有 `/search?keyword=` 或 `/works?keyword=`，因此按顺序回退。
   ///
   /// 注意：匿名访问时 `/works?keyword=` 会被服务端忽略而返回全部作品，
   /// 所以必须优先使用 `/search` 端点。
+  ///
+  /// 与 asmr.one 一致：关键词长度 > 500 时改用 `POST /api/search/`（把
+  /// 关键词放进 body，避免超长 URL）；`includeTranslationWorks` 固定为 true。
   Future<WorkPage> searchWorks({
     required String keyword,
     int page = 1,
@@ -345,6 +385,7 @@ class KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
   }) async {
     final text = keyword.trim();
     if (text.isEmpty) return WorkPage.empty;
@@ -355,9 +396,19 @@ class KikoeruApi {
       if (order != null) 'order': order.value,
       if (sort != null) 'sort': sort.value,
       if (subtitleOnly == true) 'subtitle': 1,
+      if (seed != null && order == WorkOrder.random) 'seed': seed,
+      'includeTranslationWorks': true,
     };
     final attempts = <Future<Map<String, dynamic>> Function()>[
-      () => _getJson('/search/$encoded', query: query),
+      if (text.length > 500)
+        () => _postJson('/search/', {
+          'keyword': text,
+          ...query,
+          'localSubtitledWorks': <int>[],
+          'withPlaylistStatus': <String>[],
+        })
+      else
+        () => _getJson('/search/$encoded', query: query),
       () => _getJson('/search', query: {...query, 'keyword': text}),
       () => _getJson('/works', query: {...query, 'keyword': text}),
     ];
@@ -416,7 +467,10 @@ class KikoeruApi {
     final nodes = await fetchTracks(work.id);
     final tracks = TrackTreeParser.parse(work, nodes);
     if (!dedupeVersions) return tracks;
-    return TrackTreeParser.dedupeVersions(tracks, preferLossless: preferLossless);
+    return TrackTreeParser.dedupeVersions(
+      tracks,
+      preferLossless: preferLossless,
+    );
   }
 
   /// 标签列表（ASMR One 匿名可用的路径为 `/tags/`，自建 Kikoeru 可能只支持 `/tags`）。
@@ -467,11 +521,18 @@ class KikoeruApi {
   // 收藏 / 进度 / 评分（/api/review，需登录）
   // ---------------------------------------------------------------------------
 
-  /// 拉取当前账号的收藏 / 进度标记（分页）。
+  /// 拉取当前账号的收藏 / 评价 / 进度列表（分页）。
+  ///
+  /// 与 asmr.one 收藏页一致：
+  /// - `filter` 为空 → 「我的评价」（评分 / 评论过的作品）；
+  /// - `filter=marked|listening|listened|replay|postponed` → 对应进度的作品；
+  /// - `order` + `sort` 控制排序（收藏页默认 `updated_at desc`）。
   Future<ReviewPage> fetchMyReviews({
     int page = 1,
-    int pageSize = 50,
+    int pageSize = 20,
     String? filter,
+    String order = 'updated_at',
+    String sort = 'desc',
   }) async {
     final json = await _requestJson(
       'GET',
@@ -479,8 +540,8 @@ class KikoeruApi {
       query: {
         'page': page,
         'pageSize': pageSize,
-        'order': 'updated_at',
-        'sort': 'desc',
+        'order': order,
+        'sort': sort,
         if (filter != null && filter.isNotEmpty) 'filter': filter,
       },
     );
@@ -501,19 +562,34 @@ class KikoeruApi {
     );
   }
 
-  /// 写入/更新收藏标记（progress: marked 即「想听/收藏」）。
+  /// 写入/更新评价与进度标记。
+  ///
+  /// [replaceAll] 为 true 时按 asmr.one 前端的整体覆盖语义发送全部字段
+  /// （`rating` / `review_text` / `progress` 均为 null 时对应值被清空），
+  /// 用于「编辑评价」；收藏同步等增量场景保持 false，只发送非空字段。
   Future<void> putReview({
     required int workId,
     int? rating,
     String? reviewText,
     String? progress,
+    bool replaceAll = false,
   }) async {
-    await _requestJson('PUT', '/review', body: {
-      'work_id': workId,
-      if (rating != null) 'rating': rating,
-      if (reviewText != null) 'review_text': reviewText,
-      if (progress != null) 'progress': progress,
-    });
+    await _requestJson(
+      'PUT',
+      '/review',
+      body: {
+        'work_id': workId,
+        if (replaceAll) ...{
+          'rating': rating,
+          'review_text': reviewText,
+          'progress': progress,
+        } else ...{
+          if (rating != null) 'rating': rating,
+          if (reviewText != null) 'review_text': reviewText,
+          if (progress != null) 'progress': progress,
+        },
+      },
+    );
   }
 
   /// 删除收藏标记。
@@ -554,8 +630,11 @@ class KikoeruApi {
         return json ?? <String, dynamic>{};
       }
       if (status == 401) {
-        throw ApiException('请先登录后再同步云端收藏',
-            type: ApiErrorType.unauthorized, statusCode: status);
+        throw ApiException(
+          '请先登录后再同步云端收藏',
+          type: ApiErrorType.unauthorized,
+          statusCode: status,
+        );
       }
       final message = (json?['error'] ?? '请求失败（$status）').toString();
       throw ApiException(
@@ -593,7 +672,9 @@ class KikoeruApi {
     final parsed = Uri.tryParse(value);
     if (parsed == null) return value;
     if (!parsed.hasScheme) {
-      value = parsed.hasAuthority ? '${parsed.scheme}:$value' : '$_origin$value';
+      value = parsed.hasAuthority
+          ? '${parsed.scheme}:$value'
+          : '$_origin$value';
     }
     final resolved = Uri.tryParse(value);
     if (resolved == null) return value;
@@ -625,9 +706,11 @@ class KikoeruApi {
       if (status == 401) {
         throw ApiException('字幕需要登录后访问', type: ApiErrorType.unauthorized);
       }
-      throw ApiException('获取字幕失败（$status）',
-          type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
-          statusCode: status);
+      throw ApiException(
+        '获取字幕失败（$status）',
+        type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
+        statusCode: status,
+      );
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -673,9 +756,11 @@ class KikoeruApi {
       if (status == 401) {
         throw ApiException('图片需要登录后访问', type: ApiErrorType.unauthorized);
       }
-      throw ApiException('读取图片失败（$status）',
-          type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
-          statusCode: status);
+      throw ApiException(
+        '读取图片失败（$status）',
+        type: status == 404 ? ApiErrorType.notFound : ApiErrorType.server,
+        statusCode: status,
+      );
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
     }
@@ -728,16 +813,12 @@ class KikoeruApi {
         }
       }
     }
-    throw lastError ??
-        ApiException('资源不存在', type: ApiErrorType.notFound);
+    throw lastError ?? ApiException('资源不存在', type: ApiErrorType.notFound);
   }
 
   Future<dynamic> _get(String path, {Map<String, dynamic>? query}) async {
     try {
-      final response = await _dio.get<dynamic>(
-        path,
-        queryParameters: query,
-      );
+      final response = await _dio.get<dynamic>(path, queryParameters: query);
       return response.data;
     } on DioException catch (e) {
       throw ApiException.fromDio(e);
@@ -746,7 +827,3 @@ class KikoeruApi {
 
   void dispose() => _dio.close(force: true);
 }
-
-
-
-

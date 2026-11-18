@@ -6,6 +6,7 @@ import 'package:flutter/material.dart'
         Divider,
         FocusManager,
         ListTile,
+        Scrollable,
         TextField,
         TextInputAction,
         ValueKey;
@@ -512,7 +513,7 @@ void main() {
     expect(find.text('仅中文字幕'), findsNothing);
   });
 
-  testWidgets('筛选面板支持随机排序：选中后隐藏升降序，应用后随搜索生效', (tester) async {
+  testWidgets('筛选面板支持随机排序：应用后随搜索生效', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
 
@@ -532,29 +533,30 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('筛选'), findsWidgets);
 
-    // 排序下拉里提供「随机 / 更好随机」。
-    await tester.tap(find.text('发售日期').first);
+    // 排序改为「字段 + 方向」合并的预设（与 asmr.one 作品页一致）。
+    await tester.tap(find.byKey(const ValueKey('filter-sort')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('随机'), findsWidgets);
-    expect(find.text('更好随机'), findsOneWidget);
-    await tester.tap(find.text('随机').last);
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('work-sort-option-random:desc')),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('work-sort-option-random:desc')),
+    );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-
-    // 随机排序与方向无关：升/降序分段隐藏，改为提示文案。
-    expect(find.text('降序'), findsNothing);
-    expect(find.text('升序'), findsNothing);
-    expect(find.text('随机排序不使用升序 / 降序'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 400));
 
     await tester.tap(find.text('应用'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 8);
     expect(search.lastQuery?.order, WorkOrder.random);
+    expect(search.lastQuery?.sort, SortDirection.desc);
   });
 
-  testWidgets('高级搜索面板可打开并取消', (tester) async {
+  testWidgets('高级搜索面板可打开、选择排序并取消', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
 
@@ -565,23 +567,81 @@ void main() {
     expect(find.text('应用并搜索'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
 
-    // 高级搜索同样提供随机排序，且随机时隐藏升降序。
-    await tester.ensureVisible(find.text('发布日期'));
+    // 高级搜索同样使用排序预设，并提供 DSL 数值筛选。
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('advanced-sort')),
+      100,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump();
-    await tester.tap(find.text('发布日期'));
+    await tester.tap(find.byKey(const ValueKey('advanced-sort')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('随机'), findsWidgets);
-    expect(find.text('更好随机'), findsOneWidget);
-    await tester.tap(find.text('更好随机'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(
+      find.byKey(const ValueKey('work-sort-option-create_date:desc')),
+    );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('随机排序不使用升序 / 降序'), findsOneWidget);
-    expect(find.text('降序'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('最新收录'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('评分下限'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('评分下限'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('语言'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('语言'), findsOneWidget);
 
     await tester.tap(find.text('取消'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text('高级搜索'), findsNothing);
+  });
+
+  testWidgets('高级搜索的评分 / 年龄 / 语言筛选会拼接为 DSL 并提交', (tester) async {
+    await pumpHome(tester);
+    await focusSearch(tester);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '雨',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('home-search-advanced')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    Future<void> tapChip(String title, String value) async {
+      await tester.scrollUntilVisible(
+        find.byKey(ValueKey('advanced-filter-$title-$value')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byKey(ValueKey('advanced-filter-$title-$value')));
+      await tester.pump();
+    }
+
+    await tapChip('评分下限', '4.7');
+    await tapChip('年龄分级', 'general');
+    await tapChip('语言', 'JPN');
+    await tester.scrollUntilVisible(
+      find.text('应用并搜索'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('应用并搜索'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 8);
+
+    final keyword = search.lastQuery?.keyword ?? '';
+    expect(keyword, contains(r'$rate:4.7$'));
+    expect(keyword, contains(r'$age:general$'));
+    expect(keyword, contains(r'$lang:JPN$'));
+    expect(keyword, contains('雨'));
   });
 }

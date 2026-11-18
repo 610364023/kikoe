@@ -8,9 +8,9 @@ class Va {
   final String name;
 
   factory Va.fromJson(Map<String, dynamic> json) => Va(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? '').toString(),
+  );
 
   Map<String, dynamic> toJson() => {'id': id, 'name': name};
 }
@@ -40,7 +40,10 @@ class Tag {
     final normalized = localeCode.toLowerCase();
     String? candidateKey;
     if (normalized.startsWith('zh')) {
-      candidateKey = normalized.contains('hant') || normalized.contains('tw') || normalized.contains('hk')
+      candidateKey =
+          normalized.contains('hant') ||
+              normalized.contains('tw') ||
+              normalized.contains('hk')
           ? 'zh-tw'
           : 'zh-cn';
     } else if (normalized.startsWith('ja')) {
@@ -50,13 +53,17 @@ class Tag {
     }
     if (candidateKey != null) {
       final entry = i18n[candidateKey];
-      if (entry is Map && entry['name'] is String && (entry['name'] as String).isNotEmpty) {
+      if (entry is Map &&
+          entry['name'] is String &&
+          (entry['name'] as String).isNotEmpty) {
         return entry['name'] as String;
       }
     }
     for (final key in ['zh-cn', 'zh-tw', 'ja-jp', 'en-us']) {
       final entry = i18n[key];
-      if (entry is Map && entry['name'] is String && (entry['name'] as String).isNotEmpty) {
+      if (entry is Map &&
+          entry['name'] is String &&
+          (entry['name'] as String).isNotEmpty) {
         return entry['name'] as String;
       }
     }
@@ -64,26 +71,26 @@ class Tag {
   }
 
   factory Tag.fromJson(Map<String, dynamic> json) => Tag(
-        id: _asInt(json['id']) ?? 0,
-        name: (json['name'] ?? '').toString(),
-        i18n: json['i18n'] is Map<String, dynamic>
-            ? json['i18n'] as Map<String, dynamic>
-            : const {},
-        count: _asInt(json['count']),
-        upvote: _asInt(json['upvote']) ?? 0,
-        downvote: _asInt(json['downvote']) ?? 0,
-        voteRank: _asInt(json['voteRank']) ?? 0,
-      );
+    id: _asInt(json['id']) ?? 0,
+    name: (json['name'] ?? '').toString(),
+    i18n: json['i18n'] is Map<String, dynamic>
+        ? json['i18n'] as Map<String, dynamic>
+        : const {},
+    count: _asInt(json['count']),
+    upvote: _asInt(json['upvote']) ?? 0,
+    downvote: _asInt(json['downvote']) ?? 0,
+    voteRank: _asInt(json['voteRank']) ?? 0,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'i18n': i18n,
-        if (count != null) 'count': count,
-        'upvote': upvote,
-        'downvote': downvote,
-        'voteRank': voteRank,
-      };
+    'id': id,
+    'name': name,
+    'i18n': i18n,
+    if (count != null) 'count': count,
+    'upvote': upvote,
+    'downvote': downvote,
+    'voteRank': voteRank,
+  };
 }
 
 /// 社团 / 同人圈子。
@@ -103,12 +110,12 @@ class Circle {
   final String? sourceType;
 
   factory Circle.fromJson(Map<String, dynamic> json) => Circle(
-        id: _asInt(json['id']) ?? 0,
-        name: (json['name'] ?? '').toString(),
-        count: _asInt(json['count']),
-        sourceId: json['source_id']?.toString(),
-        sourceType: json['source_type']?.toString(),
-      );
+    id: _asInt(json['id']) ?? 0,
+    name: (json['name'] ?? '').toString(),
+    count: _asInt(json['count']),
+    sourceId: json['source_id']?.toString(),
+    sourceType: json['source_type']?.toString(),
+  );
 }
 
 /// 语言版本（例如同一作品的简中/繁中/日文版）。
@@ -137,12 +144,12 @@ class LanguageEdition {
       );
 
   Map<String, dynamic> toJson() => {
-        'lang': lang,
-        'label': label,
-        'workno': workno,
-        if (editionId != null) 'edition_id': editionId,
-        'display_order': displayOrder,
-      };
+    'lang': lang,
+    'label': label,
+    'workno': workno,
+    if (editionId != null) 'edition_id': editionId,
+    'display_order': displayOrder,
+  };
 
   bool get isChinese => lang.toUpperCase().startsWith('CHI');
 }
@@ -175,6 +182,7 @@ class Work {
     this.originalWorkno,
     this.userRating,
     this.reviewText,
+    this.progress,
     this.workAttributes,
     this.thumbnailCoverUrl,
     this.samCoverUrl,
@@ -207,6 +215,11 @@ class Work {
   final String? originalWorkno;
   final double? userRating;
   final String? reviewText;
+
+  /// 当前账号的收听进度标记（`marked` / `listening` / `listened` /
+  /// `replay` / `postponed`）；未标记或匿名访问时为 null。
+  final String? progress;
+
   final String? workAttributes;
   final String? thumbnailCoverUrl;
   final String? samCoverUrl;
@@ -238,12 +251,11 @@ class Work {
   String get durationLabel => durationSeconds == null
       ? ''
       : Duration(seconds: durationSeconds!).inMinutes > 0
-          ? '${Duration(seconds: durationSeconds!).inHours > 0 ? '${Duration(seconds: durationSeconds!).inHours} 小时 ' : ''}${Duration(seconds: durationSeconds!).inMinutes % 60} 分钟'
-          : '${durationSeconds!} 秒';
+      ? '${Duration(seconds: durationSeconds!).inHours > 0 ? '${Duration(seconds: durationSeconds!).inHours} 小时 ' : ''}${Duration(seconds: durationSeconds!).inMinutes % 60} 分钟'
+      : '${durationSeconds!} 秒';
 
   /// 最佳可用封面。
-  String? get coverUrl =>
-      mainCoverUrl ?? samCoverUrl ?? thumbnailCoverUrl;
+  String? get coverUrl => mainCoverUrl ?? samCoverUrl ?? thumbnailCoverUrl;
 
   Work copyWith({
     int? id,
@@ -255,39 +267,52 @@ class Work {
     String? samCoverUrl,
     String? mainCoverUrl,
     int? durationSeconds,
-  }) =>
-      Work(
-        id: id ?? this.id,
-        title: title ?? this.title,
-        circleId: circleId,
-        circleName: circleName ?? this.circleName,
-        nsfw: nsfw ?? this.nsfw,
-        release: release,
-        dlCount: dlCount,
-        price: price,
-        reviewCount: reviewCount,
-        rateCount: rateCount,
-        rateAverage2dp: rateAverage2dp,
-        rank: rank,
-        hasSubtitle: hasSubtitle,
-        createDate: createDate,
-        vas: vas,
-        tags: tags ?? this.tags,
-        durationSeconds: durationSeconds ?? this.durationSeconds,
-        ageCategoryString: ageCategoryString,
-        sourceType: sourceType,
-        sourceId: sourceId,
-        languageEditions: languageEditions,
-        otherLanguageEditions: otherLanguageEditions,
-        originalWorkno: originalWorkno,
-        userRating: userRating,
-        reviewText: reviewText,
-        workAttributes: workAttributes,
-        thumbnailCoverUrl: thumbnailCoverUrl ?? this.thumbnailCoverUrl,
-        samCoverUrl: samCoverUrl ?? this.samCoverUrl,
-        mainCoverUrl: mainCoverUrl ?? this.mainCoverUrl,
-        circle: circle,
-      );
+    double? userRating,
+    String? reviewText,
+    String? progress,
+    bool clearUserReview = false,
+    bool clearUserRating = false,
+    bool clearReviewText = false,
+    bool clearProgress = false,
+  }) => Work(
+    id: id ?? this.id,
+    title: title ?? this.title,
+    circleId: circleId,
+    circleName: circleName ?? this.circleName,
+    nsfw: nsfw ?? this.nsfw,
+    release: release,
+    dlCount: dlCount,
+    price: price,
+    reviewCount: reviewCount,
+    rateCount: rateCount,
+    rateAverage2dp: rateAverage2dp,
+    rank: rank,
+    hasSubtitle: hasSubtitle,
+    createDate: createDate,
+    vas: vas,
+    tags: tags ?? this.tags,
+    durationSeconds: durationSeconds ?? this.durationSeconds,
+    ageCategoryString: ageCategoryString,
+    sourceType: sourceType,
+    sourceId: sourceId,
+    languageEditions: languageEditions,
+    otherLanguageEditions: otherLanguageEditions,
+    originalWorkno: originalWorkno,
+    userRating: clearUserReview || clearUserRating
+        ? null
+        : (userRating ?? this.userRating),
+    reviewText: clearUserReview || clearReviewText
+        ? null
+        : (reviewText ?? this.reviewText),
+    progress: clearUserReview || clearProgress
+        ? null
+        : (progress ?? this.progress),
+    workAttributes: workAttributes,
+    thumbnailCoverUrl: thumbnailCoverUrl ?? this.thumbnailCoverUrl,
+    samCoverUrl: samCoverUrl ?? this.samCoverUrl,
+    mainCoverUrl: mainCoverUrl ?? this.mainCoverUrl,
+    circle: circle,
+  );
 
   static Work fromJson(Map<String, dynamic> json) {
     final circleJson = json['circle'];
@@ -314,15 +339,15 @@ class Work {
       createDate: json['create_date']?.toString(),
       vas: vasJson is List
           ? vasJson
-              .whereType<Map>()
-              .map((e) => Va.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Va.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : const [],
       tags: tagsJson is List
           ? tagsJson
-              .whereType<Map>()
-              .map((e) => Tag.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Tag.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : const [],
       durationSeconds: _asInt(json['duration']),
       ageCategoryString: json['age_category_string']?.toString(),
@@ -330,19 +355,22 @@ class Work {
       sourceId: json['source_id']?.toString(),
       languageEditions: editionsJson is List
           ? editionsJson
-              .whereType<Map>()
-              .map((e) => LanguageEdition.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map(
+                  (e) => LanguageEdition.fromJson(Map<String, dynamic>.from(e)),
+                )
+                .toList()
           : const [],
       otherLanguageEditions: othersJson is List
           ? othersJson
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
           : const [],
       originalWorkno: json['original_workno']?.toString(),
       userRating: _asDouble(json['userRating']),
       reviewText: json['review_text']?.toString(),
+      progress: json['progress']?.toString(),
       workAttributes: json['work_attributes']?.toString(),
       thumbnailCoverUrl: json['thumbnailCoverUrl']?.toString(),
       samCoverUrl: json['samCoverUrl']?.toString(),
@@ -354,36 +382,37 @@ class Work {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        if (circleId != null) 'circle_id': circleId,
-        'name': circleName,
-        'nsfw': nsfw,
-        'release': release,
-        'dl_count': dlCount,
-        'price': price,
-        'review_count': reviewCount,
-        'rate_count': rateCount,
-        'rate_average_2dp': rateAverage2dp,
-        'rank': rank,
-        'has_subtitle': hasSubtitle,
-        'create_date': createDate,
-        'vas': vas.map((e) => e.toJson()).toList(),
-        'tags': tags.map((e) => e.toJson()).toList(),
-        'duration': durationSeconds,
-        'age_category_string': ageCategoryString,
-        'source_type': sourceType,
-        'source_id': sourceId,
-        'language_editions': languageEditions.map((e) => e.toJson()).toList(),
-        'other_language_editions_in_db': otherLanguageEditions,
-        'original_workno': originalWorkno,
-        'userRating': userRating,
-        'review_text': reviewText,
-        'work_attributes': workAttributes,
-        'thumbnailCoverUrl': thumbnailCoverUrl,
-        'samCoverUrl': samCoverUrl,
-        'mainCoverUrl': mainCoverUrl,
-      };
+    'id': id,
+    'title': title,
+    if (circleId != null) 'circle_id': circleId,
+    'name': circleName,
+    'nsfw': nsfw,
+    'release': release,
+    'dl_count': dlCount,
+    'price': price,
+    'review_count': reviewCount,
+    'rate_count': rateCount,
+    'rate_average_2dp': rateAverage2dp,
+    'rank': rank,
+    'has_subtitle': hasSubtitle,
+    'create_date': createDate,
+    'vas': vas.map((e) => e.toJson()).toList(),
+    'tags': tags.map((e) => e.toJson()).toList(),
+    'duration': durationSeconds,
+    'age_category_string': ageCategoryString,
+    'source_type': sourceType,
+    'source_id': sourceId,
+    'language_editions': languageEditions.map((e) => e.toJson()).toList(),
+    'other_language_editions_in_db': otherLanguageEditions,
+    'original_workno': originalWorkno,
+    'userRating': userRating,
+    'review_text': reviewText,
+    'progress': progress,
+    'work_attributes': workAttributes,
+    'thumbnailCoverUrl': thumbnailCoverUrl,
+    'samCoverUrl': samCoverUrl,
+    'mainCoverUrl': mainCoverUrl,
+  };
 }
 
 /// 分页信息。
@@ -400,39 +429,41 @@ class Pagination {
 
   bool get hasMore => currentPage * pageSize < totalCount;
 
-  int get totalPages =>
-      pageSize <= 0 ? 0 : (totalCount / pageSize).ceil();
+  int get totalPages => pageSize <= 0 ? 0 : (totalCount / pageSize).ceil();
 
   factory Pagination.fromJson(Map<String, dynamic>? json) => Pagination(
-        currentPage: _asInt(json?['currentPage']) ?? 1,
-        pageSize: _asInt(json?['pageSize']) ?? 0,
-        totalCount: _asInt(json?['totalCount']) ?? 0,
-      );
+    currentPage: _asInt(json?['currentPage']) ?? 1,
+    pageSize: _asInt(json?['pageSize']) ?? 0,
+    totalCount: _asInt(json?['totalCount']) ?? 0,
+  );
 
-  static const Pagination empty =
-      Pagination(currentPage: 1, pageSize: 0, totalCount: 0);
+  static const Pagination empty = Pagination(
+    currentPage: 1,
+    pageSize: 0,
+    totalCount: 0,
+  );
 }
 
 /// 作品分页结果。
 class WorkPage {
-  const WorkPage({
-    required this.works,
-    required this.pagination,
-  });
+  const WorkPage({required this.works, required this.pagination});
 
   final List<Work> works;
   final Pagination pagination;
 
-  static const WorkPage empty = WorkPage(works: [], pagination: Pagination.empty);
+  static const WorkPage empty = WorkPage(
+    works: [],
+    pagination: Pagination.empty,
+  );
 
   factory WorkPage.fromJson(Map<String, dynamic> json) {
     final list = json['works'];
     return WorkPage(
       works: list is List
           ? list
-              .whereType<Map>()
-              .map((e) => Work.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => Work.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : const [],
       pagination: Pagination.fromJson(
         json['pagination'] is Map

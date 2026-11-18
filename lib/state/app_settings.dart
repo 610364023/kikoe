@@ -182,7 +182,8 @@ class AppSettings extends ChangeNotifier {
     final raw = _values['defaultOrder']?.toString();
     return WorkOrder.values.firstWhere(
       (e) => e.value == raw,
-      orElse: () => WorkOrder.release,
+      // 与 asmr.one 作品页默认排序一致：`create_date desc`（最新收录）。
+      orElse: () => WorkOrder.createDate,
     );
   }
 
@@ -223,6 +224,24 @@ class AppSettings extends ChangeNotifier {
     _values['recommenderUuid'] = generated;
     _scheduleSave();
     return generated;
+  }
+
+  /// 首页是否显示「热门作品」横向区块（asmr.one 默认显示）。
+  bool get showPopularAtHome => _values['showPopularAtHome'] != false;
+
+  set showPopularAtHome(bool value) {
+    _values['showPopularAtHome'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 首页是否显示「推荐作品」横向区块（asmr.one 默认显示）。
+  bool get showRecommendAtHome => _values['showRecommendAtHome'] != false;
+
+  set showRecommendAtHome(bool value) {
+    _values['showRecommendAtHome'] = value;
+    _scheduleSave();
+    notifyListeners();
   }
 
   /// 播放页标题/名称是否优先显示译文（false = 原文）。

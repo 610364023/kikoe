@@ -11,6 +11,7 @@ import '../../data/models/work.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playlist_state.dart';
 import '../../state/search_state.dart';
+import '../../state/user_reviews_state.dart';
 import '../common/cloud_sync_status_icon.dart';
 import '../common/pill_widgets.dart';
 import '../common/states.dart';
@@ -18,6 +19,7 @@ import '../downloads/downloads_page.dart';
 import '../navigation/app_routes.dart';
 import 'library_work_grid.dart';
 import 'playlist_cover.dart';
+import 'review_list_view.dart';
 import 'playlist_detail_page.dart';
 import 'playlist_picker_sheet.dart';
 import 'history_section.dart';
@@ -70,6 +72,10 @@ class _CollectionPageState extends State<CollectionPage>
 
   /// 当前选中的收藏夹；为 null 表示「全部收藏」。
   String? _selectedPlaylistId;
+
+  /// 收藏 Tab 的列表范围；为 null 表示本地收藏，其余为服务端
+  /// 「我的评价 / 我的进度」列表（`/api/review`，需登录）。
+  ReviewListFilter? _reviewFilter;
 
   @override
   void initState() {
@@ -203,45 +209,64 @@ class _CollectionPageState extends State<CollectionPage>
     final works = selected == null
         ? [for (final entry in collection.favorites) entry.work]
         : selected.works;
+    final filter = _reviewFilter;
     return Column(
       children: [
-        _FavoritesHeader(
-          title: selected?.name ?? '全部收藏',
-          count: works.length,
-          playlists: playlists,
-          selected: selected,
-          onAction: (value) => _handleFolderAction(context, value),
-        ),
-        Expanded(
-          child: LibraryWorkGrid(
-            works: works,
-            onTapWork: (work) => AppRoutes.openWork(context, work),
-            onLongPressWork: (work) =>
-                _showFavoriteActions(context, work, selected),
-            onRefresh: collection.canSyncFavorites
-                ? () => collection.autoSyncFavorites(force: true)
-                : null,
-            // 底部防遮挡：滚动到末尾时最后一行作品不被浮动胶囊压住。
-            padding: const EdgeInsets.fromLTRB(
-              16,
-              8,
-              16,
-              _kFloatingTabsBottomPadding,
-            ),
-            emptyState: Padding(
-              padding: const EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-              child: EmptyState(
-                title: selected == null ? '还没有收藏' : '收藏夹还是空的',
-                subtitle: selected == null
-                    ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
-                    : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
-                icon: Icons.favorite_border_rounded,
-              ),
-            ),
+        // 顶部范围切换：本地收藏 + 服务端「我的评价 / 我的进度」列表。
+        _LibraryScopeChips(selected: filter, onSelected: _handleScopeSelected),
+        // 仅本地收藏范围展示收藏夹下拉；服务端列表没有收藏夹概念。
+        if (filter == null)
+          _FavoritesHeader(
+            title: selected?.name ?? '全部收藏',
+            count: works.length,
+            playlists: playlists,
+            selected: selected,
+            onAction: (value) => _handleFolderAction(context, value),
           ),
+        Expanded(
+          child: filter == null
+              ? LibraryWorkGrid(
+                  works: works,
+                  onTapWork: (work) => AppRoutes.openWork(context, work),
+                  onLongPressWork: (work) =>
+                      _showFavoriteActions(context, work, selected),
+                  onRefresh: collection.canSyncFavorites
+                      ? () => collection.autoSyncFavorites(force: true)
+                      : null,
+                  // 底部防遮挡：滚动到末尾时最后一行作品不被浮动胶囊压住。
+                  padding: const EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    _kFloatingTabsBottomPadding,
+                  ),
+                  emptyState: Padding(
+                    padding: const EdgeInsets.only(
+                      bottom: _kFloatingTabsBottomInset,
+                    ),
+                    child: EmptyState(
+                      title: selected == null ? '还没有收藏' : '收藏夹还是空的',
+                      subtitle: selected == null
+                          ? '在作品详情页点击收藏按钮，作品会出现在这里；也可用标题菜单新建收藏夹整理'
+                          : '在作品详情页把作品加入「${selected.name}」，就会出现在这里',
+                      icon: Icons.favorite_border_rounded,
+                    ),
+                  ),
+                )
+              : ReviewListSection(
+                  key: ValueKey<ReviewListFilter>(filter),
+                  filter: filter,
+                  bottomPadding: _kFloatingTabsBottomPadding,
+                ),
         ),
       ],
     );
+  }
+
+  /// 切换收藏 Tab 的列表范围；服务端列表由子组件按新条件重新加载。
+  void _handleScopeSelected(ReviewListFilter? filter) {
+    if (_reviewFilter == filter) return;
+    setState(() => _reviewFilter = filter);
   }
 
   Future<void> _handleFolderAction(BuildContext context, String value) async {
@@ -423,6 +448,76 @@ class _CollectionPageState extends State<CollectionPage>
         if (!context.mounted) return;
         showSnack(context, '已取消收藏');
     }
+  }
+}
+
+/// 收藏 Tab 顶部的范围切换：本地收藏 + 服务端「我的评价 / 进度」列表。
+class _LibraryScopeChips extends StatelessWidget {
+  const _LibraryScopeChips({required this.selected, required this.onSelected});
+
+  /// 当前范围；null 表示本地收藏。
+  final ReviewListFilter? selected;
+
+  final ValueChanged<ReviewListFilter?> onSelected;
+
+  /// 范围对应的测试 key 后缀（「我的评价」的 filter 为 null，用 reviews）。
+  static String _scopeKey(ReviewListFilter filter) =>
+      filter.filter ?? 'reviews';
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+      child: Row(
+        children: [
+          _scopeChip(
+            context,
+            key: 'library-scope-local',
+            label: '收藏',
+            selected: selected == null,
+            onTap: () => onSelected(null),
+          ),
+          for (final filter in ReviewListFilter.values) ...[
+            const SizedBox(width: 8),
+            _scopeChip(
+              context,
+              key: 'library-scope-${_scopeKey(filter)}',
+              label: filter.label,
+              selected: selected == filter,
+              onTap: () => onSelected(filter),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _scopeChip(
+    BuildContext context, {
+    required String key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return ChoiceChip(
+      key: ValueKey<String>(key),
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      visualDensity: VisualDensity.compact,
+      selectedColor: AppTheme.brandFill(scheme),
+      labelStyle: TextStyle(
+        fontSize: 12.5,
+        height: 1.2,
+        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        color: selected
+            ? AppTheme.onBrandFill(scheme)
+            : scheme.onSurfaceVariant,
+      ),
+      onSelected: (_) => onTap(),
+    );
   }
 }
 

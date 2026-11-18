@@ -7,27 +7,29 @@ import 'package:kikoe/services/download/download_utils.dart';
 void main() {
   group('FormatUtils.duration', () {
     test('分:秒 与 时:分:秒', () {
-      expect(FormatUtils.duration(const Duration(seconds: 413, milliseconds: 472)),
-          '06:53');
+      expect(
+        FormatUtils.duration(const Duration(seconds: 413, milliseconds: 472)),
+        '06:53',
+      );
       expect(FormatUtils.duration(const Duration(seconds: 90)), '01:30');
       expect(FormatUtils.duration(const Duration(seconds: 3661)), '1:01:01');
       expect(
-          FormatUtils.duration(const Duration(minutes: 59, seconds: 59)),
-          '59:59');
+        FormatUtils.duration(const Duration(minutes: 59, seconds: 59)),
+        '59:59',
+      );
     });
 
     test('showHours=false 时折叠为超大分钟数', () {
       expect(
-          FormatUtils.duration(const Duration(seconds: 3661), showHours: false),
-          '61:01');
+        FormatUtils.duration(const Duration(seconds: 3661), showHours: false),
+        '61:01',
+      );
     });
 
     test('负数与亚秒', () {
       expect(FormatUtils.duration(const Duration(seconds: -5)), '00:00');
-      expect(
-          FormatUtils.duration(const Duration(milliseconds: 999)), '00:00');
-      expect(
-          FormatUtils.duration(const Duration(milliseconds: 1500)), '00:01');
+      expect(FormatUtils.duration(const Duration(milliseconds: 999)), '00:00');
+      expect(FormatUtils.duration(const Duration(milliseconds: 1500)), '00:01');
     });
   });
 
@@ -87,16 +89,21 @@ void main() {
       expect(FormatUtils.date('2024-05-01'), '2024-05-01');
       expect(FormatUtils.date(null), '');
       expect(FormatUtils.date('bad'), 'bad');
-      expect(FormatUtils.date('2024-05-01T10:30:00Z', pattern: 'yyyy/MM/dd'),
-          matches(RegExp(r'^\d{4}/\d{2}/\d{2}$')));
+      expect(
+        FormatUtils.date('2024-05-01T10:30:00Z', pattern: 'yyyy/MM/dd'),
+        matches(RegExp(r'^\d{4}/\d{2}/\d{2}$')),
+      );
     });
 
     test('relative', () {
       final now = DateTime.now();
-      final justNow = now.subtract(const Duration(seconds: 5)).toIso8601String();
+      final justNow = now
+          .subtract(const Duration(seconds: 5))
+          .toIso8601String();
       expect(FormatUtils.relative(justNow), '刚刚');
-      final minutes =
-          now.subtract(const Duration(minutes: 5)).toIso8601String();
+      final minutes = now
+          .subtract(const Duration(minutes: 5))
+          .toIso8601String();
       expect(FormatUtils.relative(minutes), '5 分钟前');
       final hours = now.subtract(const Duration(hours: 3)).toIso8601String();
       expect(FormatUtils.relative(hours), '3 小时前');
@@ -174,8 +181,10 @@ void main() {
       expect(ServerKind.detect('https://api.ASMR.one'), ServerKind.asmrOne);
       expect(ServerKind.detect('https://api.asmr-200.com'), ServerKind.asmrOne);
       expect(ServerKind.detect('http://192.168.1.5:8888'), ServerKind.kikoeru);
-      expect(ServerKind.detect('https://kikoeru.example.com'),
-          ServerKind.kikoeru);
+      expect(
+        ServerKind.detect('https://kikoeru.example.com'),
+        ServerKind.kikoeru,
+      );
     });
 
     test('WorkOrder / SortDirection / CoverSize / AudioQuality', () {
@@ -183,7 +192,11 @@ void main() {
       expect(WorkOrder.release.label, '发售日期');
       expect(WorkOrder.dlCount.value, 'dl_count');
       expect(WorkOrder.rate.value, 'rate_average_2dp');
-      expect(WorkOrder.values.length, 8);
+      // asmr.one 作品页排序：新增「我的评价 / RJ号 / 年龄分级」三种字段。
+      expect(WorkOrder.userRating.value, 'rating');
+      expect(WorkOrder.id.value, 'id');
+      expect(WorkOrder.nsfw.value, 'nsfw');
+      expect(WorkOrder.values.length, 11);
       // 随机排序：random / betterRandom 不是列排序，且与升降序无关。
       expect(WorkOrder.random.value, 'random');
       expect(WorkOrder.random.label, '随机');
@@ -195,6 +208,18 @@ void main() {
       expect(WorkOrder.random.supportsDirection, isFalse);
       expect(WorkOrder.betterRandom.supportsDirection, isFalse);
       expect(WorkOrder.release.supportsDirection, isTrue);
+      // 排序预设：13 个官方排序 + 更好随机，字段与方向合并为一项。
+      expect(workSortOptions.length, 14);
+      expect(workSortOptions.first.label, '发售日期倒序');
+      expect(workSortOptions[1].label, '最新收录');
+      expect(workSortOptions[1].order, WorkOrder.createDate);
+      expect(workSortOptions[1].sort, SortDirection.desc);
+      expect(
+        workSortOptionFor(WorkOrder.nsfw, SortDirection.asc).label,
+        '全年龄顺序',
+      );
+      expect(workSortOptionFromKey('id:asc')?.order, WorkOrder.id);
+      expect(workSortOptionFromKey('missing:asc'), isNull);
       expect(SortDirection.desc.value, 'desc');
       expect(SortDirection.asc.label, '升序');
       expect(CoverSize.thumbnail.queryValue, '240x240');
@@ -205,7 +230,8 @@ void main() {
 
     test('默认配置', () {
       expect(ApiDefaults.defaultBaseUrl, 'https://api.asmr.one');
-      expect(ApiDefaults.pageSize, 24);
+      expect(ApiDefaults.pageSize, 20);
+      expect(ApiDefaults.reviewPageSize, 20);
       expect(ApiDefaults.guestName, 'guest');
       expect(AppInfo.appName, 'Kikoe');
       expect(AppInfo.version, '0.1.0-alpha.10');

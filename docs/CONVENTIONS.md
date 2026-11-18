@@ -76,6 +76,21 @@
   图片在上 / 译文在下，横屏图片在左 / 译文在右；**禁止使用弹窗、BottomSheet 或任何遮挡图片的
   浮层**。展开 / 收起会改变 PageView 视口高度，需在帧末校准回当前页；切换图片时重建面板自动
   翻译当前页；译文区域独立滚动，图片仍须可缩放 / 拖动 / 翻页。
+- **首页信息流**：默认排序固定为 asmr.one 的 **「最新收录」`order=create_date&sort=desc`**；排序选择统一使用
+  `workSortOptions`（`WorkSortOption` 把「字段 + 方向」合并为一项），禁止在首页 / 搜索 / 分类页各造一套
+  「字段下拉 + 升降序」控件；随机排序必须带固定 `seed`（0–99）且不显示方向；「更好随机」只返回单条。
+- **首页热门 / 推荐区块**：受 `AppSettings.showPopularAtHome` / `showRecommendAtHome` 控制（默认均开启），
+  仅在首页第一页且无关键词时展示；分别调用 `POST /api/recommender/popular` 与
+  `POST /api/recommender/recommend-for-user`；推荐前 3 条与热门前 3 条相同则隐藏推荐区块。
+  「随心听」= `order=betterRandom` 取第一条作品并打开详情（失败回退 `random`）。
+- **收藏页「我的评价 / 我的进度」**：统一由 `UserReviewsState` 走 `GET /api/review`（「我的评价」不带
+  `filter`，进度列表带 `filter=marked|listening|listened|replay|postponed`）；排序映射为
+  `updated_at` / `userRating` / `release` / `review_count` / `dl_count` / `nsfw asc`（全年龄新作）/
+  `nsfw desc`（18禁新作），分页使用服务端返回的 `pagination`；UI 不得自行拼 `/api/review` 请求。
+- **评价 / 进度写接口**：评价面板保存使用整体覆盖语义（`putReview(..., replaceAll: true)`，评分 0 发送
+  `null`）；收藏同步等增量场景保持 `replaceAll: false`，只发送非空字段，避免清掉用户已有评分 / 评论。
+  进度枚举只有 `marked` / `listening` / `listened` / `replay` / `postponed`；删除评价
+  （`DELETE /api/review?work_id=`）时必须同时移除本地收藏，避免下次同步把 `marked` 推回服务器。
 - 无障碍：图标按钮必须有 `tooltip`/`semanticLabel`；封面图提供语义描述；
   文本缩放 1.3× 不得溢出（用 `Flexible`/`FittedBox`/换行）。
 - 国际化：新文案集中在模块顶部常量或 `l10n`（待接入），不得散落重复字符串。

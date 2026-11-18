@@ -11,15 +11,18 @@ import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_language_detector.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
+import '../../state/auth_state.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/search_state.dart';
+import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
 import '../common/work_cover.dart';
 import '../library/playlist_picker_sheet.dart';
 import '../translation/translation_scope.dart';
 import 'detail_meta_pills.dart';
 import 'work_actions.dart';
+import 'work_review_sheet.dart';
 
 /// 详情页顶部操作行：返回 + 更多菜单。
 ///
@@ -317,16 +320,20 @@ class _HeroCover extends StatelessWidget {
 // 操作按钮
 // ---------------------------------------------------------------------------
 
-/// 操作区：播放全部（胶囊主按钮）+ 下载 / 收藏（同尺寸圆图标按钮）。
+/// 操作区：播放全部（胶囊主按钮）+ 评价 / 下载 / 收藏（同尺寸圆图标按钮）。
 class WorkDetailActions extends StatelessWidget {
   const WorkDetailActions({
     super.key,
     required this.work,
     required this.tracks,
+    this.onReviewChanged,
   });
 
   final Work work;
   final List<PlayableTrack> tracks;
+
+  /// 评价 / 进度保存后回调（详情页据此刷新作品上的个人字段）。
+  final VoidCallback? onReviewChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -352,6 +359,8 @@ class WorkDetailActions extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         _WorkDownloadCircle(work: work, tracks: tracks),
+        const SizedBox(width: 10),
+        _ReviewCircle(work: work, onChanged: onReviewChanged),
         const SizedBox(width: 10),
         _FavoriteCircle(work: work),
       ],
@@ -484,6 +493,45 @@ class _WorkDownloadCircle extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// 评价 / 进度入口（asmr.one 作品页的星标 + 进度菜单）：打开评价面板。
+class _ReviewCircle extends StatelessWidget {
+  const _ReviewCircle({required this.work, this.onChanged});
+
+  final Work work;
+  final VoidCallback? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final snapshot = context.watch<UserReviewsState>().snapshotForWork(work);
+    final rating = snapshot.rating;
+    final progress = ReviewProgress.fromValue(snapshot.progress);
+    final loggedIn = context.watch<AuthState>().isLoggedIn;
+    final tooltip = rating != null
+        ? '我的评价（$rating 星）'
+        : (progress != null ? '评价 / 标记进度（当前：${progress.label}）' : '评价 / 标记进度');
+    return _CircleButton(
+      tooltip: tooltip,
+      onPressed: () {
+        if (!loggedIn) {
+          showSnack(context, '请先登录后再评价或标记进度', error: true);
+          return;
+        }
+        showWorkReviewSheet(context, work).then((changed) {
+          if (changed) onChanged?.call();
+        });
+      },
+      child: Icon(
+        rating != null ? Icons.star_rounded : Icons.rate_review_outlined,
+        size: 20,
+        color: rating != null
+            ? Colors.amber.shade600
+            : theme.colorScheme.onSurface,
+      ),
     );
   }
 }
@@ -627,7 +675,23 @@ class _RatingSalesRow extends StatelessWidget {
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    // 我的评分 / 进度（来自详情接口或 /api/review 列表的本地快照）。
+    final snapshot = context.watch<UserReviewsState>().snapshotForWork(work);
+    final progress = ReviewProgress.fromValue(snapshot.progress);
     final items = <Widget>[
+      if (snapshot.rating != null)
+        _MetaStat(
+          icon: Icons.star_rounded,
+          color: Colors.amber.shade600,
+          text: '我的评分 ${snapshot.rating}',
+          style: style,
+        ),
+      if (progress != null)
+        _MetaStat(
+          icon: Icons.bookmark_added_rounded,
+          text: '进度：${progress.label}',
+          style: style,
+        ),
       if (work.rating > 0)
         _MetaStat(
           icon: Icons.star_rounded,

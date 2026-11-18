@@ -9,11 +9,12 @@ import 'package:flutter/foundation.dart';
 class WorkQuery {
   const WorkQuery({
     this.keyword,
-    this.order = WorkOrder.release,
+    this.order = WorkOrder.createDate,
     this.sort = SortDirection.desc,
     this.subtitleOnly = false,
     this.hideNsfw = false,
     this.pageSize = ApiDefaults.pageSize,
+    this.seed,
   });
 
   final String? keyword;
@@ -23,6 +24,9 @@ class WorkQuery {
   final bool hideNsfw;
   final int pageSize;
 
+  /// 随机排序种子（`order=random` 时固定洗牌顺序）；null 时由控制器生成。
+  final int? seed;
+
   WorkQuery copyWith({
     String? keyword,
     bool clearKeyword = false,
@@ -31,15 +35,16 @@ class WorkQuery {
     bool? subtitleOnly,
     bool? hideNsfw,
     int? pageSize,
-  }) =>
-      WorkQuery(
-        keyword: clearKeyword ? null : (keyword ?? this.keyword),
-        order: order ?? this.order,
-        sort: sort ?? this.sort,
-        subtitleOnly: subtitleOnly ?? this.subtitleOnly,
-        hideNsfw: hideNsfw ?? this.hideNsfw,
-        pageSize: pageSize ?? this.pageSize,
-      );
+    int? seed,
+  }) => WorkQuery(
+    keyword: clearKeyword ? null : (keyword ?? this.keyword),
+    order: order ?? this.order,
+    sort: sort ?? this.sort,
+    subtitleOnly: subtitleOnly ?? this.subtitleOnly,
+    hideNsfw: hideNsfw ?? this.hideNsfw,
+    pageSize: pageSize ?? this.pageSize,
+    seed: seed ?? this.seed,
+  );
 
   bool get hasKeyword => keyword != null && keyword!.trim().isNotEmpty;
 
@@ -51,11 +56,12 @@ class WorkQuery {
       other.sort == sort &&
       other.subtitleOnly == subtitleOnly &&
       other.hideNsfw == hideNsfw &&
-      other.pageSize == pageSize;
+      other.pageSize == pageSize &&
+      other.seed == seed;
 
   @override
   int get hashCode =>
-      Object.hash(keyword, order, sort, subtitleOnly, hideNsfw, pageSize);
+      Object.hash(keyword, order, sort, subtitleOnly, hideNsfw, pageSize, seed);
 }
 
 /// 通用作品列表控制器：分页、刷新、过滤、加载更多。
@@ -64,13 +70,16 @@ class WorkListController extends ChangeNotifier {
     required KikoeruApi api,
     required WorkQuery query,
     this.fetcher,
-  })  : _api = api,
-        _query = query;
+  }) : _api = api,
+       _query = query;
 
   final KikoeruApi _api;
 
   /// 自定义分页加载器（如推荐流）；为空时走普通作品/搜索接口。
   final Future<WorkPage> Function(WorkQuery query, int page)? fetcher;
+
+  /// 随机排序种子：控制器生命周期内固定，翻页不会重复/跳变。
+  final int _randomSeed = DateTime.now().microsecondsSinceEpoch % 100;
 
   WorkQuery _query;
 
@@ -199,9 +208,10 @@ class WorkListController extends ChangeNotifier {
 
   Future<WorkPage> _fetch(int page) async {
     final q = _query;
+    final seed = q.seed ?? _randomSeed;
     final customFetcher = fetcher;
     if (customFetcher != null) {
-      final pageResult = await customFetcher(q, page);
+      final pageResult = await customFetcher(q.copyWith(seed: seed), page);
       _lastPageCount = pageResult.works.length;
       return _filtered(pageResult, page);
     }
@@ -214,6 +224,7 @@ class WorkListController extends ChangeNotifier {
         order: q.order,
         sort: q.sort,
         subtitleOnly: q.subtitleOnly ? true : null,
+        seed: seed,
       );
     } else {
       result = await _api.fetchWorks(
@@ -222,6 +233,7 @@ class WorkListController extends ChangeNotifier {
         order: q.order,
         sort: q.sort,
         subtitleOnly: q.subtitleOnly ? true : null,
+        seed: seed,
       );
     }
     return _filtered(result, page);
@@ -273,6 +285,3 @@ class WorkListController extends ChangeNotifier {
     super.dispose();
   }
 }
-
-
-

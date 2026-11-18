@@ -8,6 +8,7 @@ import '../../core/utils/rj_utils.dart';
 import '../../data/api/api_exception.dart';
 import '../../data/models/dedicated_playlist.dart';
 import '../../data/models/playback_track.dart';
+import '../../data/models/review.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../../services/tags/tag_catalog.dart';
@@ -17,6 +18,7 @@ import '../../state/app_settings.dart';
 import '../../state/downloads_state.dart';
 import '../../state/playback_source_state.dart';
 import '../../state/playlist_state.dart';
+import '../../state/user_reviews_state.dart';
 import '../asr/asr_sheet.dart';
 import '../common/states.dart';
 import '../navigation/app_routes.dart';
@@ -157,6 +159,11 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
 
   void _applyData(Work work, List<TrackNode> nodes) {
     final tracks = TrackTreeParser.parse(work, nodes);
+    // 记住详情返回的个人评价 / 进度，供评价面板回填（无需先加载收藏列表）。
+    context.read<UserReviewsState>().rememberSnapshot(
+      work.id,
+      UserReviewSnapshot.fromWork(work),
+    );
     setState(() {
       _work = work;
       _nodes = nodes;
@@ -165,6 +172,23 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
       _loadingList = false;
       _listError = null;
     });
+  }
+
+  /// 评价 / 进度保存后：只重新拉取作品详情（不重载文件树），刷新头部个人字段。
+  Future<void> _refreshUserReview() async {
+    try {
+      final work = await context.read<AppServices>().api.fetchWork(
+        widget.work.id,
+      );
+      if (!mounted) return;
+      context.read<UserReviewsState>().rememberSnapshot(
+        work.id,
+        UserReviewSnapshot.fromWork(work),
+      );
+      setState(() => _work = work);
+    } catch (error) {
+      debugPrint('[detail] 刷新个人评价失败: $error');
+    }
   }
 
   List<TrackNode> _collectImages(List<TrackNode> nodes) {
@@ -433,6 +457,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                         child: WorkDetailActions(
                           work: work,
                           tracks: playAllTracks,
+                          onReviewChanged: _refreshUserReview,
                         ),
                       ),
                     ),

@@ -23,6 +23,7 @@ import 'state/playback_list_state.dart';
 import 'state/playback_source_state.dart';
 import 'state/playlist_state.dart';
 import 'state/search_state.dart';
+import 'state/user_reviews_state.dart';
 import 'ui/shell/app_shell.dart';
 
 /// 应用根组件：负责构建全部长期存活的依赖并注入 Provider。
@@ -40,6 +41,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
   late final MediaResolver _mediaResolver;
   late final CollectionState _collection;
   late final SearchState _search;
+  late final UserReviewsState _userReviews;
   late final DownloadsState _downloads;
   late final AsrState _asr;
   late final PlaybackController _playback;
@@ -64,6 +66,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
       api: _services.api,
       historyLimit: _services.settings.searchHistoryLimit,
     );
+    _userReviews = UserReviewsState(api: _services.api, auth: _services.auth);
     _downloads = DownloadsState(_services);
     _downloads.initialize();
     _asr = AsrState(_services);
@@ -125,6 +128,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
     _downloads.dispose();
     _asr.dispose();
     _search.dispose();
+    _userReviews.dispose();
     _translation.dispose();
     _playbackList.dispose();
     _playlists.dispose();
@@ -146,18 +150,15 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
         ChangeNotifierProvider<DownloadsState>.value(value: _downloads),
         ChangeNotifierProvider<AsrState>.value(value: _asr),
         ChangeNotifierProvider<SearchState>.value(value: _search),
+        ChangeNotifierProvider<UserReviewsState>.value(value: _userReviews),
         ChangeNotifierProvider<PlaybackListState>.value(value: _playbackList),
         ChangeNotifierProvider<PlaylistState>.value(value: _playlists),
         ChangeNotifierProvider<PlaybackSourceState>.value(
           value: _playbackSource,
         ),
         ChangeNotifierProvider<CollectionState>.value(value: _collection),
-        ChangeNotifierProvider<TagCatalog>.value(
-          value: _services.tagCatalog,
-        ),
-        ChangeNotifierProvider<MarkerStore>.value(
-          value: _services.markerStore,
-        ),
+        ChangeNotifierProvider<TagCatalog>.value(value: _services.tagCatalog),
+        ChangeNotifierProvider<MarkerStore>.value(value: _services.markerStore),
         ChangeNotifierProvider<TranslationController>.value(
           value: _translation,
         ),
@@ -182,12 +183,12 @@ class _MaterialAppRoot extends StatelessWidget {
       title: AppInfo.appName,
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
-      theme: AppTheme.fromScheme(lightScheme).copyWith(
-        extensions: [AppColors.fromScheme(lightScheme)],
-      ),
-      darkTheme: AppTheme.fromScheme(darkScheme).copyWith(
-        extensions: [AppColors.fromScheme(darkScheme)],
-      ),
+      theme: AppTheme.fromScheme(
+        lightScheme,
+      ).copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
+      darkTheme: AppTheme.fromScheme(
+        darkScheme,
+      ).copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [
         Locale('zh', 'CN'),
@@ -203,10 +204,3 @@ class _MaterialAppRoot extends StatelessWidget {
     );
   }
 }
-
-
-
-
-
-
-

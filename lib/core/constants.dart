@@ -23,6 +23,7 @@ class AppInfo {
   static const String asmrOneUrl = 'https://asmr.one';
 }
 
+/// 内置路径 / 存储键。
 class ApiDefaults {
   ApiDefaults._();
 
@@ -33,8 +34,11 @@ class ApiDefaults {
   static const String guestName = 'guest';
   static const String guestPassword = 'guest';
 
-  /// 作品列表分页大小。
-  static const int pageSize = 24;
+  /// 作品列表分页大小（与 asmr.one 作品页默认一致）。
+  static const int pageSize = 20;
+
+  /// 收藏 / 评价 / 进度列表分页大小（asmr.one 收藏页请求由服务端默认 20）。
+  static const int reviewPageSize = 20;
 
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 30);
@@ -59,13 +63,29 @@ enum ServerKind {
 }
 
 /// 作品排序字段。以 ASMR One / Kikoeru 的 `order` 查询参数为准。
+///
+/// 与 asmr.one 作品页排序下拉一致：`release` / `create_date` / `rating`
+/// （我的评价）/ `dl_count` / `price` / `rate_average_2dp` / `review_count` /
+/// `id` / `nsfw`（年龄分级）/ `random`；`betterRandom` 为 ASMR One 分叉的
+/// 「跨全库随机」。
 enum WorkOrder {
   release('release', '发售日期'),
   createDate('create_date', '收录时间'),
   dlCount('dl_count', '销量'),
-  rate('rate_average_2dp', '评分'),
-  reviewCount('review_count', '评价数'),
+
+  /// 我的评价排序（`order=rating`，需登录；匿名时由服务端回退）。
+  userRating('rating', '我的评价'),
+
+  /// 作品平均评分（`order=rate_average_2dp`）。
+  rate('rate_average_2dp', '评价'),
+  reviewCount('review_count', '评论数'),
   price('price', '价格'),
+
+  /// RJ 号排序（`order=id`）。
+  id('id', 'RJ号'),
+
+  /// 年龄分级排序（`order=nsfw`）：升序为全年龄优先，降序为 R18 优先。
+  nsfw('nsfw', '年龄分级'),
 
   /// 随机排序（`order=random`）：服务端在分页范围内洗牌，越往后翻越随机。
   random('random', '随机'),
@@ -96,6 +116,80 @@ enum SortDirection {
 
   final String value;
   final String label;
+}
+
+/// 带方向的排序预设（对应 asmr.one 作品页排序下拉）。
+///
+/// asmr.one 把「字段 + 方向」合并在一个下拉里（例如「发售日期倒序」），
+/// 因此客户端也用预设列表表达，避免用户先选字段再猜方向。
+class WorkSortOption {
+  const WorkSortOption(this.label, this.order, this.sort);
+
+  final String label;
+  final WorkOrder order;
+  final SortDirection sort;
+
+  /// 唯一键：`order:direction`。
+  String get key => '${order.value}:${sort.value}';
+}
+
+/// asmr.one 作品页 / 搜索页的完整排序选项（顺序与官方前端一致）。
+///
+/// 末尾额外保留 ASMR One 分叉的「更好随机」，便于自建服务器使用。
+const List<WorkSortOption> workSortOptions = [
+  WorkSortOption('发售日期倒序', WorkOrder.release, SortDirection.desc),
+  WorkSortOption('最新收录', WorkOrder.createDate, SortDirection.desc),
+  WorkSortOption('我的评价倒序', WorkOrder.userRating, SortDirection.desc),
+  WorkSortOption('发售日期顺序', WorkOrder.release, SortDirection.asc),
+  WorkSortOption('销量倒序', WorkOrder.dlCount, SortDirection.desc),
+  WorkSortOption('价格顺序', WorkOrder.price, SortDirection.asc),
+  WorkSortOption('价格倒序', WorkOrder.price, SortDirection.desc),
+  WorkSortOption('评价倒序', WorkOrder.rate, SortDirection.desc),
+  WorkSortOption('评论数量倒序', WorkOrder.reviewCount, SortDirection.desc),
+  WorkSortOption('RJ号倒序', WorkOrder.id, SortDirection.desc),
+  WorkSortOption('RJ号顺序', WorkOrder.id, SortDirection.asc),
+  WorkSortOption('全年龄顺序', WorkOrder.nsfw, SortDirection.asc),
+  WorkSortOption('随机排序', WorkOrder.random, SortDirection.desc),
+  WorkSortOption('更好随机', WorkOrder.betterRandom, SortDirection.desc),
+];
+
+/// 找到与 [order]/[sort] 对应的排序预设；没有匹配时返回第一项。
+WorkSortOption workSortOptionFor(WorkOrder order, SortDirection sort) {
+  for (final option in workSortOptions) {
+    if (option.order == order && option.sort == sort) return option;
+  }
+  return workSortOptions.first;
+}
+
+/// 按 [key] 查找排序预设（用于持久化恢复）；找不到时返回 null。
+WorkSortOption? workSortOptionFromKey(String? key) {
+  if (key == null || key.isEmpty) return null;
+  for (final option in workSortOptions) {
+    if (option.key == key) return option;
+  }
+  return null;
+}
+
+/// 收听进度标记（asmr.one `/api/review` 的 `progress` 枚举）。
+enum ReviewProgress {
+  marked('marked', '想听'),
+  listening('listening', '在听'),
+  listened('listened', '听过'),
+  replay('replay', '重听'),
+  postponed('postponed', '搁置');
+
+  const ReviewProgress(this.value, this.label);
+
+  final String value;
+  final String label;
+
+  static ReviewProgress? fromValue(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    for (final progress in ReviewProgress.values) {
+      if (progress.value == raw) return progress;
+    }
+    return null;
+  }
 }
 
 /// 封面尺寸类型（ASMR One 的 /api/cover/{id}.jpg?type=）。
@@ -176,5 +270,3 @@ class AppSpacing {
   static const double radiusXl = 24;
   static const double pagePadding = 16;
 }
-
-

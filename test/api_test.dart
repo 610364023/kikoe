@@ -33,7 +33,8 @@ class _StubHttpAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-ResponseBody _jsonBody(Object data, {int status = 200}) => ResponseBody.fromString(
+ResponseBody _jsonBody(Object data, {int status = 200}) =>
+    ResponseBody.fromString(
       jsonEncode(data),
       status,
       headers: {
@@ -41,7 +42,8 @@ ResponseBody _jsonBody(Object data, {int status = 200}) => ResponseBody.fromStri
       },
     );
 
-ResponseBody _textBody(String text, {int status = 200}) => ResponseBody.fromString(
+ResponseBody _textBody(String text, {int status = 200}) =>
+    ResponseBody.fromString(
       text,
       status,
       headers: {
@@ -49,7 +51,11 @@ ResponseBody _textBody(String text, {int status = 200}) => ResponseBody.fromStri
       },
     );
 
-KikoeruApi _apiWith(_StubHttpAdapter adapter, {String? token, String? baseUrl}) {
+KikoeruApi _apiWith(
+  _StubHttpAdapter adapter, {
+  String? token,
+  String? baseUrl,
+}) {
   final api = KikoeruApi(baseUrl: baseUrl ?? ApiDefaults.defaultBaseUrl);
   if (token != null) api.setToken(token);
   api.dio.httpClientAdapter = adapter;
@@ -59,32 +65,52 @@ KikoeruApi _apiWith(_StubHttpAdapter adapter, {String? token, String? baseUrl}) 
 void main() {
   group('KikoeruApi.normalizeBaseUrl', () {
     test('缺失 scheme / 尾斜杠 / 误填 /api', () {
-      expect(KikoeruApi.normalizeBaseUrl(''),
-          ApiDefaults.defaultBaseUrl);
-      expect(KikoeruApi.normalizeBaseUrl('   '),
-          ApiDefaults.defaultBaseUrl);
-      expect(KikoeruApi.normalizeBaseUrl('api.asmr.one'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('  api.asmr.one  '),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('api.asmr.one/'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('https://api.asmr.one'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('https://api.asmr.one///'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('https://api.asmr.one/api'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('https://api.asmr.one/api/'),
-          'https://api.asmr.one');
-      expect(KikoeruApi.normalizeBaseUrl('http://192.168.1.10:8888'),
-          'http://192.168.1.10:8888');
-      expect(KikoeruApi.normalizeBaseUrl('http://192.168.1.10:8888/api'),
-          'http://192.168.1.10:8888');
-      expect(KikoeruApi.normalizeBaseUrl('https://example.com/kikoeru/api'),
-          'https://example.com/kikoeru');
-      expect(KikoeruApi.normalizeBaseUrl('192.168.1.10:8888'),
-          'https://192.168.1.10:8888');
+      expect(KikoeruApi.normalizeBaseUrl(''), ApiDefaults.defaultBaseUrl);
+      expect(KikoeruApi.normalizeBaseUrl('   '), ApiDefaults.defaultBaseUrl);
+      expect(
+        KikoeruApi.normalizeBaseUrl('api.asmr.one'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('  api.asmr.one  '),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('api.asmr.one/'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('https://api.asmr.one'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('https://api.asmr.one///'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('https://api.asmr.one/api'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('https://api.asmr.one/api/'),
+        'https://api.asmr.one',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('http://192.168.1.10:8888'),
+        'http://192.168.1.10:8888',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('http://192.168.1.10:8888/api'),
+        'http://192.168.1.10:8888',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('https://example.com/kikoeru/api'),
+        'https://example.com/kikoeru',
+      );
+      expect(
+        KikoeruApi.normalizeBaseUrl('192.168.1.10:8888'),
+        'https://192.168.1.10:8888',
+      );
     });
   });
 
@@ -114,10 +140,9 @@ void main() {
     test('authHeadersFor 只对同源 URL 发送鉴权（避免 CDN 泄漏 token）', () {
       final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
       api.setToken('t');
-      expect(
-        api.authHeadersFor('https://api.asmr.one/api/cover/1.jpg'),
-        {'Authorization': 'Bearer t'},
-      );
+      expect(api.authHeadersFor('https://api.asmr.one/api/cover/1.jpg'), {
+        'Authorization': 'Bearer t',
+      });
       expect(
         api.authHeadersFor('https://raw.kiko-play-niptan.one/a.mp3'),
         isEmpty,
@@ -143,8 +168,7 @@ void main() {
     test('优先使用接口返回的完整地址', () {
       final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
       final work = Work.fromJson(Fixtures.work2Json());
-      expect(api.coverUrl(work), work.thumbnailCoverUrl,
-          reason: '默认尺寸为缩略图');
+      expect(api.coverUrl(work), work.thumbnailCoverUrl, reason: '默认尺寸为缩略图');
       expect(api.coverUrl(work, size: CoverSize.sam), work.samCoverUrl);
       expect(api.coverUrl(work, size: CoverSize.main), work.mainCoverUrl);
     });
@@ -152,21 +176,28 @@ void main() {
     test('ASMR One 无封面字段时拼接 /api/cover', () {
       final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
       const work = Work(id: 1707990, title: 'x');
-      expect(api.coverUrl(work),
-          'https://api.asmr.one/api/cover/1707990.jpg?type=240x240');
-      expect(api.coverUrl(work, size: CoverSize.sam),
-          'https://api.asmr.one/api/cover/1707990.jpg?type=sam');
-      expect(api.coverUrl(work, size: CoverSize.main),
-          'https://api.asmr.one/api/cover/1707990.jpg?type=main');
+      expect(
+        api.coverUrl(work),
+        'https://api.asmr.one/api/cover/1707990.jpg?type=240x240',
+      );
+      expect(
+        api.coverUrl(work, size: CoverSize.sam),
+        'https://api.asmr.one/api/cover/1707990.jpg?type=sam',
+      );
+      expect(
+        api.coverUrl(work, size: CoverSize.main),
+        'https://api.asmr.one/api/cover/1707990.jpg?type=main',
+      );
     });
 
     test('自建 Kikoeru 无封面字段时拼接 /api/works/{id}/cover', () {
       final api = KikoeruApi(baseUrl: 'http://192.168.1.2:8888');
       const work = Work(id: 42, title: 'x');
-      expect(api.coverUrl(work),
-          'http://192.168.1.2:8888/api/works/42/cover');
-      expect(api.coverUrl(work, size: CoverSize.main),
-          'http://192.168.1.2:8888/api/works/42/cover');
+      expect(api.coverUrl(work), 'http://192.168.1.2:8888/api/works/42/cover');
+      expect(
+        api.coverUrl(work, size: CoverSize.main),
+        'http://192.168.1.2:8888/api/works/42/cover',
+      );
       // 有接口地址时仍优先接口地址。
       const withCover = Work(
         id: 42,
@@ -182,35 +213,42 @@ void main() {
       final api = KikoeruApi(baseUrl: 'https://api.asmr.one');
       expect(api.resolveMediaUrl(null), '');
       expect(api.resolveMediaUrl(''), '');
-      expect(api.resolveMediaUrl('/api/media/stream/1707990/1965673'),
-          'https://api.asmr.one/api/media/stream/1707990/1965673');
+      expect(
+        api.resolveMediaUrl('/api/media/stream/1707990/1965673'),
+        'https://api.asmr.one/api/media/stream/1707990/1965673',
+      );
       const absolute =
           'https://raw.kiko-play-niptan.one/media/stream/daily/a.mp3';
       expect(api.resolveMediaUrl(absolute), absolute);
     });
 
     test('同源路径不再把 token 拼进 URL（鉴权走 header）', () {
-      final api = _apiWith(_StubHttpAdapter(
-        (_) async => _jsonBody({}),
-      ), token: 'tok');
+      final api = _apiWith(
+        _StubHttpAdapter((_) async => _jsonBody({})),
+        token: 'tok',
+      );
       final media = Uri.parse(api.resolveMediaUrl('/api/media/stream/1/2'));
       expect(media.host, 'api.asmr.one');
       expect(media.path, '/api/media/stream/1/2');
       expect(media.queryParameters, isEmpty);
       expect(api.authHeaders['Authorization'], 'Bearer tok');
 
-      final cover =
-          Uri.parse(api.resolveMediaUrl('/api/cover/1.jpg?type=sam'));
+      final cover = Uri.parse(api.resolveMediaUrl('/api/cover/1.jpg?type=sam'));
       expect(cover.queryParameters, {'type': 'sam'});
-      expect(api.resolveMediaUrl('/api/works/1/cover'), isNot(contains('token=')));
+      expect(
+        api.resolveMediaUrl('/api/works/1/cover'),
+        isNot(contains('token=')),
+      );
     });
 
     test('CDN / 非媒体接口不注入 token', () {
-      final api = _apiWith(_StubHttpAdapter(
-        (_) async => _jsonBody({}),
-      ), token: 'tok');
+      final api = _apiWith(
+        _StubHttpAdapter((_) async => _jsonBody({})),
+        token: 'tok',
+      );
       final cdn = api.resolveMediaUrl(
-          'https://raw.kiko-play-niptan.one/media/stream/daily/a.mp3');
+        'https://raw.kiko-play-niptan.one/media/stream/daily/a.mp3',
+      );
       expect(cdn, isNot(contains('token=')));
       final health = api.resolveMediaUrl('/health');
       expect(health, 'https://api.asmr.one/health');
@@ -218,9 +256,10 @@ void main() {
     });
 
     test('URL 自带 token 参数时保持原样（兼容旧服务端）', () {
-      final api = _apiWith(_StubHttpAdapter(
-        (_) async => _jsonBody({}),
-      ), token: 'tok');
+      final api = _apiWith(
+        _StubHttpAdapter((_) async => _jsonBody({})),
+        token: 'tok',
+      );
       final url = api.resolveMediaUrl('/api/media/stream/1/2?token=existing');
       expect(Uri.parse(url).queryParameters['token'], 'existing');
       expect(url, isNot(contains('token=tok')));
@@ -245,7 +284,10 @@ void main() {
       );
       final request = adapter.requests.single;
       expect(request.method, 'GET');
-      expect(request.uri.toString(), startsWith('https://api.asmr.one/api/works?'));
+      expect(
+        request.uri.toString(),
+        startsWith('https://api.asmr.one/api/works?'),
+      );
       expect(request.uri.queryParameters, {
         'page': '2',
         'pageSize': '10',
@@ -254,7 +296,10 @@ void main() {
         'subtitle': '1',
       });
       expect(request.headers['Accept'], 'application/json');
-      expect(request.headers['User-Agent'], contains('Kikoe/${AppInfo.version}'));
+      expect(
+        request.headers['User-Agent'],
+        contains('Kikoe/${AppInfo.version}'),
+      );
       expect(page.works.length, 1);
       expect(page.works.single.id, 1707990);
       expect(page.pagination.totalCount, 62976);
@@ -262,7 +307,8 @@ void main() {
 
     test('fetchWorks 注入 Bearer token', () async {
       final adapter = _StubHttpAdapter(
-          (_) async => _jsonBody(Fixtures.worksListJson()));
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
       final api = _apiWith(adapter, token: 'secret');
       await api.fetchWorks();
       expect(adapter.requests.single.headers['Authorization'], 'Bearer secret');
@@ -295,8 +341,10 @@ void main() {
       final api = _apiWith(adapter);
       final work = await api.fetchWork(1707990);
       expect(work.id, 1707990);
-      expect(adapter.requests.map((r) => r.uri.path).toList(),
-          ['/api/work/1707990', '/api/works/1707990']);
+      expect(adapter.requests.map((r) => r.uri.path).toList(), [
+        '/api/work/1707990',
+        '/api/works/1707990',
+      ]);
     });
 
     test('fetchTracks：404 回退 /works/{id}/tracks，并解析文件树', () async {
@@ -316,8 +364,9 @@ void main() {
     });
 
     test('fetchTracks：支持 {data: [...]} 包装', () async {
-      final adapter = _StubHttpAdapter((_) async =>
-          _jsonBody({'data': Fixtures.tracksJson()}));
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody({'data': Fixtures.tracksJson()}),
+      );
       final api = _apiWith(adapter);
       final nodes = await api.fetchTracks(1);
       expect(nodes.length, 2);
@@ -341,15 +390,18 @@ void main() {
       expect(tracks.every((t) => t.rawTitle.endsWith('.mp3')), isTrue);
       final all = await api.fetchPlayableTracks(work, dedupeVersions: false);
       expect(all.length, 28);
-      final lossless =
-          await api.fetchPlayableTracks(work, preferLossless: true);
+      final lossless = await api.fetchPlayableTracks(
+        work,
+        preferLossless: true,
+      );
       expect(lossless.length, 14);
       expect(lossless.every((t) => t.rawTitle.endsWith('.wav')), isTrue);
     });
 
     test('searchWorks：优先使用 /search/{keyword}，一次成功即返回', () async {
       final adapter = _StubHttpAdapter(
-          (_) async => _jsonBody(Fixtures.worksListJson()));
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
       final api = _apiWith(adapter);
       final page = await api.searchWorks(keyword: '复仇 式');
       expect(adapter.requests.length, 1);
@@ -393,12 +445,18 @@ void main() {
 
     test('searchWorks：三次尝试都 404 时抛出 notFound', () async {
       final adapter = _StubHttpAdapter(
-          (_) async => _jsonBody({'message': 'nf'}, status: 404));
+        (_) async => _jsonBody({'message': 'nf'}, status: 404),
+      );
       final api = _apiWith(adapter);
       await expectLater(
         api.searchWorks(keyword: 'x'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.notFound)),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.notFound,
+          ),
+        ),
       );
       expect(adapter.requests.length, 3);
     });
@@ -417,7 +475,9 @@ void main() {
     });
     test('fetchTags / fetchCircles 解析列表', () async {
       final adapter = _StubHttpAdapter((options) async {
-        if (options.uri.path == '/api/tags') return _jsonBody(Fixtures.tagsJson());
+        if (options.uri.path == '/api/tags') {
+          return _jsonBody(Fixtures.tagsJson());
+        }
         if (options.uri.path == '/api/circles') {
           return _jsonBody(Fixtures.circlesJson());
         }
@@ -438,8 +498,7 @@ void main() {
         return _textBody('WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n');
       });
       final api = _apiWith(adapter, token: 'tok');
-      final text =
-          await api.fetchText('/api/media/stream/1707990/1965673');
+      final text = await api.fetchText('/api/media/stream/1707990/1965673');
       expect(text, startsWith('WEBVTT'));
       expect(adapter.requests.single.headers['Authorization'], 'Bearer tok');
       expect(adapter.requests.single.uri.host, 'api.asmr.one');
@@ -455,19 +514,31 @@ void main() {
       final api = _apiWith(adapter);
       await expectLater(
         api.fetchText('/api/media/401'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.unauthorized)),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.unauthorized,
+          ),
+        ),
       );
       await expectLater(
         api.fetchText('/api/media/404'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.notFound)),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.notFound,
+          ),
+        ),
       );
     });
 
     test('healthCheck：2xx 为 true，其他为 false', () async {
       var status = 200;
-      final adapter = _StubHttpAdapter((_) async => _jsonBody({}, status: status));
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody({}, status: status),
+      );
       final api = _apiWith(adapter);
       expect(await api.healthCheck(), isTrue);
       status = 404;
@@ -494,7 +565,10 @@ void main() {
       final adapter = _StubHttpAdapter((options) async {
         expect(options.method, 'POST');
         expect(options.uri.path, '/api/auth/me');
-        expect(options.headers[Headers.contentTypeHeader], contains('application/json'));
+        expect(
+          options.headers[Headers.contentTypeHeader],
+          contains('application/json'),
+        );
         final body = jsonDecode(options.data as String) as Map<String, dynamic>;
         expect(body, {'name': 'alice', 'password': 'pw'});
         return _jsonBody({
@@ -529,38 +603,52 @@ void main() {
       var status = 401;
       var data = {'message': 'bad credentials'};
       final adapter = _StubHttpAdapter(
-          (_) async => _jsonBody(data, status: status));
+        (_) async => _jsonBody(data, status: status),
+      );
       final api = _apiWith(adapter);
       await expectLater(
         api.login('a', 'b'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.unauthorized)
-            .having((e) => e.message, 'message', '账号或密码错误')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.type, 'type', ApiErrorType.unauthorized)
+              .having((e) => e.message, 'message', '账号或密码错误'),
+        ),
       );
       status = 422;
       await expectLater(
         api.login('a', 'b'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.unauthorized)),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.type,
+            'type',
+            ApiErrorType.unauthorized,
+          ),
+        ),
       );
       status = 500;
       data = {'message': 'boom'};
       await expectLater(
         api.login('a', 'b'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.server)
-            .having((e) => e.message, 'message', 'boom')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.type, 'type', ApiErrorType.server)
+              .having((e) => e.message, 'message', 'boom'),
+        ),
       );
     });
 
     test('响应缺少 token 时抛出解析错误', () async {
       final adapter = _StubHttpAdapter(
-          (_) async => _jsonBody({'user': {'name': 'x'}}));
+        (_) async => _jsonBody({
+          'user': {'name': 'x'},
+        }),
+      );
       final api = _apiWith(adapter);
       await expectLater(
         api.login('a', 'b'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.type, 'type', ApiErrorType.parse)),
+        throwsA(
+          isA<ApiException>().having((e) => e.type, 'type', ApiErrorType.parse),
+        ),
       );
     });
   });
@@ -599,10 +687,7 @@ void main() {
       callbackCount++;
       api.setToken('new-token');
     };
-    await expectLater(
-      api.fetchWorks(),
-      throwsA(isA<ApiException>()),
-    );
+    await expectLater(api.fetchWorks(), throwsA(isA<ApiException>()));
     expect(callbackCount, 1);
     expect(adapter.requests.length, 2, reason: '初始请求 + 一次重试');
   });
@@ -631,16 +716,11 @@ void main() {
       );
       expect(bytes, [1, 2, 3, 4]);
       expect(adapter.requests.single.headers['Authorization'], 'Bearer tok');
-      expect(
-        adapter.requests.single.responseType,
-        ResponseType.bytes,
-      );
+      expect(adapter.requests.single.responseType, ResponseType.bytes);
     });
 
     test('第三方 CDN 不携带鉴权头', () async {
-      final adapter = _StubHttpAdapter(
-        (options) async => bytesBody([9]),
-      );
+      final adapter = _StubHttpAdapter((options) async => bytesBody([9]));
       final api = _apiWith(adapter, token: 'tok');
       await api.fetchBytes('https://cdn.example.com/image.png');
       expect(
@@ -694,10 +774,9 @@ void main() {
         (options) async => bytesBody(List<int>.filled(32, 0)),
       );
       await expectLater(
-        _apiWith(big).fetchBytes(
-          'https://api.asmr.one/api/cover/1.jpg',
-          maxBytes: 16,
-        ),
+        _apiWith(
+          big,
+        ).fetchBytes('https://api.asmr.one/api/cover/1.jpg', maxBytes: 16),
         throwsA(
           isA<ApiException>().having(
             (e) => e.message,
@@ -712,22 +791,25 @@ void main() {
   group('ApiException', () {
     test('fromDio：超时 / 网络 / 取消', () {
       final req = RequestOptions(path: '/x');
-      final timeout = ApiException.fromDio(DioException(
-        requestOptions: req,
-        type: DioExceptionType.connectionTimeout,
-      ));
+      final timeout = ApiException.fromDio(
+        DioException(
+          requestOptions: req,
+          type: DioExceptionType.connectionTimeout,
+        ),
+      );
       expect(timeout.type, ApiErrorType.timeout);
       expect(timeout.friendlyMessage, '请求超时，请稍后重试');
-      final network = ApiException.fromDio(DioException(
-        requestOptions: req,
-        type: DioExceptionType.connectionError,
-      ));
+      final network = ApiException.fromDio(
+        DioException(
+          requestOptions: req,
+          type: DioExceptionType.connectionError,
+        ),
+      );
       expect(network.type, ApiErrorType.network);
       expect(network.friendlyMessage, '网络连接失败，请检查网络或服务器地址');
-      final canceled = ApiException.fromDio(DioException(
-        requestOptions: req,
-        type: DioExceptionType.cancel,
-      ));
+      final canceled = ApiException.fromDio(
+        DioException(requestOptions: req, type: DioExceptionType.cancel),
+      );
       expect(canceled.type, ApiErrorType.canceled);
       expect(canceled.friendlyMessage, '请求已取消');
     });
@@ -735,15 +817,17 @@ void main() {
     test('fromDio：HTTP 状态映射与服务器消息', () {
       ApiException fromStatus(int status, [Object? data]) {
         final req = RequestOptions(path: '/x');
-        return ApiException.fromDio(DioException(
-          requestOptions: req,
-          type: DioExceptionType.badResponse,
-          response: Response<dynamic>(
+        return ApiException.fromDio(
+          DioException(
             requestOptions: req,
-            statusCode: status,
-            data: data,
+            type: DioExceptionType.badResponse,
+            response: Response<dynamic>(
+              requestOptions: req,
+              statusCode: status,
+              data: data,
+            ),
           ),
-        ));
+        );
       }
 
       expect(fromStatus(401).type, ApiErrorType.unauthorized);
@@ -765,16 +849,23 @@ void main() {
 
     test('friendlyMessage 覆盖所有类型', () {
       expect(
-          ApiException('m', type: ApiErrorType.forbidden).friendlyMessage,
-          '没有访问权限');
-      expect(ApiException('m', type: ApiErrorType.parse).friendlyMessage,
-          '数据解析失败');
-      expect(ApiException('自定义', type: ApiErrorType.unknown).friendlyMessage,
-          '自定义');
+        ApiException('m', type: ApiErrorType.forbidden).friendlyMessage,
+        '没有访问权限',
+      );
+      expect(
+        ApiException('m', type: ApiErrorType.parse).friendlyMessage,
+        '数据解析失败',
+      );
+      expect(
+        ApiException('自定义', type: ApiErrorType.unknown).friendlyMessage,
+        '自定义',
+      );
       expect(ApiException('m').isAuthorization, isFalse);
       expect(ApiException('m', statusCode: 401).isAuthorization, isTrue);
-      expect(ApiException('m', type: ApiErrorType.notFound).toString(),
-          contains('ApiErrorType.notFound'));
+      expect(
+        ApiException('m', type: ApiErrorType.notFound).toString(),
+        contains('ApiErrorType.notFound'),
+      );
     });
   });
 
@@ -783,6 +874,158 @@ void main() {
       expect(RjUtils.extract('RJ01707990'), 'RJ01707990');
       expect(RjUtils.isWorkCode('RJ01707990'), isTrue);
       expect(RjUtils.codeToId('RJ01707990'), 1707990);
+    });
+  });
+
+  group('浏览排序 / 推荐 / 评价接口（第二十三轮）', () {
+    test('fetchWorks：随机排序才携带 seed', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
+      final api = _apiWith(adapter);
+      await api.fetchWorks(order: WorkOrder.random, seed: 7);
+      expect(adapter.requests.last.uri.queryParameters['seed'], '7');
+
+      await api.fetchWorks(order: WorkOrder.release, seed: 7);
+      expect(
+        adapter.requests.last.uri.queryParameters.containsKey('seed'),
+        isFalse,
+      );
+    });
+
+    test('fetchPopularWorks：POST /recommender/popular 与 body 字段', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
+      final api = _apiWith(adapter);
+      final page = await api.fetchPopularWorks(
+        page: 2,
+        pageSize: 5,
+        subtitleOnly: true,
+      );
+      final request = adapter.requests.single;
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/api/recommender/popular');
+      final body = jsonDecode(request.data as String) as Map;
+      expect(body['page'], 2);
+      expect(body['pageSize'], 5);
+      expect(body['subtitle'], 1);
+      expect(body['localSubtitledWorks'], isEmpty);
+      expect(page.works.single.id, 1707990);
+    });
+
+    test('fetchRecommendations：body 携带 recommenderUuid 与 keyword', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
+      final api = _apiWith(adapter);
+      await api.fetchRecommendations(recommenderUuid: 'uuid-1', keyword: '耳かき');
+      final request = adapter.requests.single;
+      expect(request.uri.path, '/api/recommender/recommend-for-user');
+      final body = jsonDecode(request.data as String) as Map;
+      expect(body['recommenderUuid'], 'uuid-1');
+      expect(body['keyword'], '耳かき');
+      expect(body['withPlaylistStatus'], isEmpty);
+    });
+
+    test('searchWorks：GET 恒带 includeTranslationWorks', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
+      final api = _apiWith(adapter);
+      await api.searchWorks(keyword: r'$tag:耳かき$');
+      final query = adapter.requests.single.uri.queryParameters;
+      expect(query['includeTranslationWorks'], 'true');
+    });
+
+    test('searchWorks：超长关键词改用 POST /search/', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody(Fixtures.worksListJson()),
+      );
+      final api = _apiWith(adapter);
+      final keyword = 'x' * 501;
+      await api.searchWorks(keyword: keyword, pageSize: 20);
+      final request = adapter.requests.single;
+      expect(request.method, 'POST');
+      expect(request.uri.path, '/api/search/');
+      final body = jsonDecode(request.data as String) as Map;
+      expect(body['keyword'], keyword);
+      expect(body['pageSize'], 20);
+    });
+
+    test('fetchMyReviews：order / sort / filter 透传并携带 Bearer', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody({
+          'works': [
+            {
+              'id': 1707990,
+              'title': '作品',
+              'userRating': 4,
+              'review_text': '不错',
+              'progress': 'marked',
+              'updated_at': '2026-11-18T10:00:00Z',
+            },
+          ],
+          'pagination': {'currentPage': 1, 'pageSize': 20, 'totalCount': 1},
+        }),
+      );
+      final api = _apiWith(adapter, token: 'tok');
+      final page = await api.fetchMyReviews(
+        page: 1,
+        pageSize: 20,
+        filter: 'listening',
+        order: 'userRating',
+        sort: 'asc',
+      );
+      final request = adapter.requests.single;
+      expect(request.method, 'GET');
+      expect(request.uri.path, '/api/review');
+      expect(request.headers['Authorization'], 'Bearer tok');
+      expect(request.uri.queryParameters, {
+        'page': '1',
+        'pageSize': '20',
+        'order': 'userRating',
+        'sort': 'asc',
+        'filter': 'listening',
+      });
+      expect(page.reviews.single.rating, 4);
+      expect(page.reviews.single.reviewText, '不错');
+      expect(page.reviews.single.progress, 'marked');
+      expect(page.reviews.single.updatedAt, isNotNull);
+    });
+
+    test('putReview：replaceAll 显式发送 null 以清空字段', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody({'message': 'ok'}),
+      );
+      final api = _apiWith(adapter, token: 'tok');
+      await api.putReview(
+        workId: 12,
+        rating: null,
+        reviewText: null,
+        progress: null,
+        replaceAll: true,
+      );
+      final request = adapter.requests.single;
+      expect(request.method, 'PUT');
+      expect(request.uri.path, '/api/review');
+      final body = jsonDecode(request.data as String) as Map;
+      expect(body, {
+        'work_id': 12,
+        'rating': null,
+        'review_text': null,
+        'progress': null,
+      });
+    });
+
+    test('putReview：默认只发送非空字段（收藏同步不误清评价）', () async {
+      final adapter = _StubHttpAdapter(
+        (_) async => _jsonBody({'message': 'ok'}),
+      );
+      final api = _apiWith(adapter, token: 'tok');
+      await api.putReview(workId: 12, progress: 'marked');
+      final body = jsonDecode(adapter.requests.single.data as String) as Map;
+      expect(body, {'work_id': 12, 'progress': 'marked'});
     });
   });
 }

@@ -9,27 +9,22 @@ import 'package:kikoe/state/work_list_controller.dart';
 
 import 'helpers/fake_api.dart';
 
-Work _work(int id, {bool nsfw = false, bool hasSubtitle = false}) => Work(
-      id: id,
-      title: '作品$id',
-      nsfw: nsfw,
-      hasSubtitle: hasSubtitle,
-    );
+Work _work(int id, {bool nsfw = false, bool hasSubtitle = false}) =>
+    Work(id: id, title: '作品$id', nsfw: nsfw, hasSubtitle: hasSubtitle);
 
 WorkPage _page(
   List<Work> works, {
   int currentPage = 1,
   int pageSize = 2,
   int totalCount = 4,
-}) =>
-    WorkPage(
-      works: works,
-      pagination: Pagination(
-        currentPage: currentPage,
-        pageSize: pageSize,
-        totalCount: totalCount,
-      ),
-    );
+}) => WorkPage(
+  works: works,
+  pagination: Pagination(
+    currentPage: currentPage,
+    pageSize: pageSize,
+    totalCount: totalCount,
+  ),
+);
 
 /// 可控的列表 API：记录调用参数、可注入错误 / 延迟 / 分页实现。
 class _ListApi extends KikoeruApi {
@@ -47,15 +42,19 @@ class _ListApi extends KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
   }) async {
-    calls.add(WorkListCall(
-      page: page,
-      pageSize: pageSize,
-      keyword: keyword,
-      order: order,
-      sort: sort,
-      subtitleOnly: subtitleOnly,
-    ));
+    calls.add(
+      WorkListCall(
+        page: page,
+        pageSize: pageSize,
+        keyword: keyword,
+        order: order,
+        sort: sort,
+        subtitleOnly: subtitleOnly,
+        seed: seed,
+      ),
+    );
     final pending = gate;
     if (pending != null) await pending.future;
     if (error != null) throw error!;
@@ -70,14 +69,17 @@ class _ListApi extends KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
     Map<String, dynamic>? extraParams,
-  }) =>
-      _run(page,
-          pageSize: pageSize,
-          keyword: keyword,
-          order: order,
-          sort: sort,
-          subtitleOnly: subtitleOnly);
+  }) => _run(
+    page,
+    pageSize: pageSize,
+    keyword: keyword,
+    order: order,
+    sort: sort,
+    subtitleOnly: subtitleOnly,
+    seed: seed,
+  );
 
   @override
   Future<WorkPage> searchWorks({
@@ -87,13 +89,16 @@ class _ListApi extends KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
-  }) =>
-      _run(page,
-          pageSize: pageSize,
-          keyword: keyword,
-          order: order,
-          sort: sort,
-          subtitleOnly: subtitleOnly);
+    int? seed,
+  }) => _run(
+    page,
+    pageSize: pageSize,
+    keyword: keyword,
+    order: order,
+    sort: sort,
+    subtitleOnly: subtitleOnly,
+    seed: seed,
+  );
 }
 
 void main() {
@@ -101,7 +106,7 @@ void main() {
     test('默认值与 copyWith', () {
       const query = WorkQuery();
       expect(query.keyword, isNull);
-      expect(query.order, WorkOrder.release);
+      expect(query.order, WorkOrder.createDate);
       expect(query.sort, SortDirection.desc);
       expect(query.subtitleOnly, isFalse);
       expect(query.hideNsfw, isFalse);
@@ -118,10 +123,11 @@ void main() {
     test('相等性参与刷新判断', () {
       expect(const WorkQuery(), const WorkQuery());
       expect(const WorkQuery(keyword: 'a'), const WorkQuery(keyword: 'a'));
-      expect(const WorkQuery(keyword: 'a') == const WorkQuery(keyword: 'b'),
-          isFalse);
       expect(
-          const WorkQuery().hashCode, const WorkQuery().hashCode);
+        const WorkQuery(keyword: 'a') == const WorkQuery(keyword: 'b'),
+        isFalse,
+      );
+      expect(const WorkQuery().hashCode, const WorkQuery().hashCode);
     });
   });
 
@@ -131,8 +137,10 @@ void main() {
         ..handler = (page) => page == 1
             ? _page([_work(1), _work(2)])
             : _page([], currentPage: page);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       expect(controller.initialized, isFalse);
       expect(controller.works, isEmpty);
       await controller.loadInitial();
@@ -147,10 +155,11 @@ void main() {
     });
 
     test('loadInitial 重复调用不重复请求，force 时重新加载', () async {
-      final api = _ListApi()
-        ..handler = (page) => _page([_work(1), _work(2)]);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final api = _ListApi()..handler = (page) => _page([_work(1), _work(2)]);
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       await controller.loadInitial();
       expect(api.calls.length, 1);
@@ -164,8 +173,10 @@ void main() {
         ..handler = (page) => page == 1
             ? _page([_work(1), _work(2)])
             : _page([_work(3), _work(4)], currentPage: 2);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       await controller.loadMore();
       expect(controller.works.map((w) => w.id), [1, 2, 3, 4]);
@@ -182,8 +193,10 @@ void main() {
         ..handler = (page) => page == 1
             ? _page([_work(1), _work(2)])
             : _page([_work(2), _work(3)], currentPage: 2);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       await controller.loadMore();
       expect(controller.works.map((w) => w.id), [1, 2, 3]);
@@ -193,8 +206,10 @@ void main() {
     test('loading / loadingMore 状态在请求期间为 true', () async {
       final gate = Completer<void>();
       final api = _ListApi()..gate = gate;
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       final future = controller.loadInitial();
       expect(controller.isLoading, isTrue);
       gate.complete();
@@ -206,8 +221,10 @@ void main() {
     test('错误态可读且 initialized 为 true', () async {
       final api = _ListApi()
         ..error = ApiException('network down', type: ApiErrorType.network);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       expect(controller.error, '网络连接失败，请检查网络或服务器地址');
       expect(controller.initialized, isTrue);
@@ -218,8 +235,10 @@ void main() {
 
     test('非 ApiException 错误给出通用文案', () async {
       final api = _ListApi()..error = StateError('boom');
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       expect(controller.error, '加载失败，请稍后重试');
       controller.dispose();
@@ -231,8 +250,10 @@ void main() {
         ..handler = (page) => version == 1
             ? _page([_work(1), _work(2)])
             : _page([_work(9), _work(10)]);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       await controller.loadInitial();
       version = 2;
       await controller.refresh();
@@ -246,8 +267,10 @@ void main() {
       final api = _ListApi()
         ..gate = gate
         ..handler = (page) => _page([_work(1), _work(2)]);
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 2));
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 2),
+      );
       final future = controller.loadInitial();
       controller.dispose();
       gate.complete();
@@ -265,19 +288,20 @@ void main() {
       );
       await controller.loadInitial();
       await controller.updateQuery(
-          const WorkQuery(pageSize: 2, order: WorkOrder.dlCount));
+        const WorkQuery(pageSize: 2, order: WorkOrder.dlCount),
+      );
       expect(controller.query.order, WorkOrder.dlCount);
       expect(api.calls.length, 2);
       // 相同查询不再触发。
       await controller.updateQuery(
-          const WorkQuery(pageSize: 2, order: WorkOrder.dlCount));
+        const WorkQuery(pageSize: 2, order: WorkOrder.dlCount),
+      );
       expect(api.calls.length, 2);
       controller.dispose();
     });
 
     test('搜索查询走 searchWorks', () async {
-      final api = _ListApi()
-        ..handler = (page) => _page([_work(1), _work(2)]);
+      final api = _ListApi()..handler = (page) => _page([_work(1), _work(2)]);
       final controller = WorkListController(
         api: api,
         query: const WorkQuery(keyword: '  复仇  ', pageSize: 2),
@@ -290,11 +314,8 @@ void main() {
 
     test('hideNsfw 过滤', () async {
       final api = _ListApi()
-        ..handler = (page) => _page([
-              _work(1),
-              _work(2, nsfw: true),
-              _work(3),
-            ], totalCount: 3);
+        ..handler = (page) =>
+            _page([_work(1), _work(2, nsfw: true), _work(3)], totalCount: 3);
       final controller = WorkListController(
         api: api,
         query: const WorkQuery(pageSize: 5, hideNsfw: true),
@@ -307,10 +328,10 @@ void main() {
     test('subtitleOnly 过滤并向接口传递 subtitle=1', () async {
       final api = _ListApi()
         ..handler = (page) => _page([
-              _work(1, hasSubtitle: true),
-              _work(2),
-              _work(3, hasSubtitle: true),
-            ], totalCount: 3);
+          _work(1, hasSubtitle: true),
+          _work(2),
+          _work(3, hasSubtitle: true),
+        ], totalCount: 3);
       final controller = WorkListController(
         api: api,
         query: const WorkQuery(pageSize: 5, subtitleOnly: true),
@@ -323,12 +344,12 @@ void main() {
 
     test('响应缺少分页信息时使用查询条件补齐', () async {
       final api = _ListApi()
-        ..handler = (page) => WorkPage(
-              works: [_work(1), _work(2)],
-              pagination: Pagination.empty,
-            );
-      final controller =
-          WorkListController(api: api, query: const WorkQuery(pageSize: 7));
+        ..handler = (page) =>
+            WorkPage(works: [_work(1), _work(2)], pagination: Pagination.empty);
+      final controller = WorkListController(
+        api: api,
+        query: const WorkQuery(pageSize: 7),
+      );
       await controller.loadInitial();
       expect(controller.pagination.currentPage, 1);
       expect(controller.pagination.pageSize, 7);
@@ -338,16 +359,17 @@ void main() {
     });
   });
 
-  group('并发与竞态', () {    test('加载中切换查询不会永久停在 loading', () async {
+  group('并发与竞态', () {
+    test('加载中切换查询不会永久停在 loading', () async {
       final gate = Completer<void>();
       final api = _ListApi()
         ..gate = gate
         ..handler = (page) => _page(
-              [_work(page)],
-              currentPage: page,
-              pageSize: 1,
-              totalCount: 10,
-            );
+          [_work(page)],
+          currentPage: page,
+          pageSize: 1,
+          totalCount: 10,
+        );
       final controller = WorkListController(
         api: api,
         query: const WorkQuery(pageSize: 1),

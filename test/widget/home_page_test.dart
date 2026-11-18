@@ -74,7 +74,9 @@ void main() {
         .whereType<BoxDecoration>()
         .toList();
     expect(
-      decorations.any((decoration) => decoration.boxShadow?.isNotEmpty ?? false),
+      decorations.any(
+        (decoration) => decoration.boxShadow?.isNotEmpty ?? false,
+      ),
       isFalse,
       reason: '作品卡片不应再使用阴影',
     );
@@ -116,18 +118,48 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('首页仅保留最新信息流：只请求最新排序，不再拉取热门 / 推荐', (tester) async {
+  testWidgets('首页信息流默认「最新收录」，并加载热门 / 推荐区块', (tester) async {
     await pumpHome(tester);
     expect(harness.api.workCalls, isNotEmpty);
     expect(
-      harness.api.workCalls.every((call) => call.order == WorkOrder.release),
+      harness.api.workCalls.every((call) => call.order == WorkOrder.createDate),
       isTrue,
-      reason: '首页信息流只应使用「最新」（release）排序',
+      reason: '首页信息流默认与 asmr.one 一致，使用「最新收录」排序',
     );
-    expect(harness.api.fetchRecommendationsCalls, 0);
-    expect(find.text('热门'), findsNothing);
-    expect(find.text('推荐'), findsNothing);
+    // asmr.one 首页默认显示热门 / 推荐区块（开关默认开启）。
+    expect(harness.api.fetchPopularCalls, greaterThanOrEqualTo(1));
+    expect(harness.api.fetchRecommendationsCalls, greaterThanOrEqualTo(1));
+    expect(find.text('热门作品'), findsOneWidget);
+    // 假数据下热门与推荐前 3 条相同，按 asmr.one 规则隐藏重复的推荐区块。
+    expect(find.text('推荐作品'), findsNothing);
     expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('关闭个性化推荐后首页不再拉取热门 / 推荐', (tester) async {
+    harness.settings.showPopularAtHome = false;
+    harness.settings.showRecommendAtHome = false;
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpHome(tester);
+    expect(harness.api.fetchPopularCalls, 0);
+    expect(harness.api.fetchRecommendationsCalls, 0);
+    expect(find.text('热门作品'), findsNothing);
+    expect(find.text('推荐作品'), findsNothing);
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('首页工具条可切换「仅字幕」并重建信息流', (tester) async {
+    await pumpHome(tester);
+    final callsBefore = harness.api.workCalls.length;
+    await tester.tap(find.byKey(const ValueKey('feed-subtitle-chip')));
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(harness.api.workCalls.length, greaterThan(callsBefore));
+    expect(
+      harness.api.workCalls.last.subtitleOnly,
+      isTrue,
+      reason: '「仅字幕」应作为 subtitle=1 传给作品列表接口',
+    );
     await drainImageCacheTimers(tester);
   });
 

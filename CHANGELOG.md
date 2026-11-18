@@ -4,6 +4,51 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-18（第二十三轮）
+
+对齐 asmr.one 官方前端的「首页排序 / 搜索 / 列表内容获取 / 收藏·评价·进度列表」逻辑。
+
+### Added
+- **首页信息流工具条**：排序预设（14 种，把「字段 + 方向」合并为一项，与 asmr.one 作品页一致）、
+  **仅字幕**开关、**随心听**按钮；默认排序改为 asmr.one 的 **「最新收录」`create_date desc`**，
+  信息流排序会写入设置并持久化。
+- **首页「热门作品 / 推荐作品」横向区块**（对应 asmr.one 首页 swiper）：分别走
+  `POST /api/recommender/popular` 与 `POST /api/recommender/recommend-for-user`，默认开启；
+  推荐前 3 条与热门前 3 条相同则隐藏推荐；设置页新增「个性化推荐」分组（显示热门作品 /
+  显示推荐作品）。
+- **随心听**：`order=betterRandom` 取一条作品直接打开详情（失败回退 `order=random`）。
+- **搜索增强**：筛选面板与高级搜索的排序统一为 14 种预设；高级搜索新增 **评分下限 / 销量下限 /
+  价格下限 / 时长下限 / 年龄分级 / 语言** 的 DSL 筛选（`$rate:` `$sell:` `$price:` `$duration:`
+  `$age:` `$lang:`，取值与 `20m/30m/…/1.2h` 单位按 asmr.one）；关键词 >500 字符时改用
+  `POST /api/search/`；GET 搜索恒带 `includeTranslationWorks=true`；随机排序携带固定 `seed`（0–99）。
+- **作品详情「我的评价 / 标记进度」**（对应 asmr.one WriteReview + 进度菜单）：操作行新增评价圆按钮，
+  面板可设置 **1–5 星评分**（再次点击当前星级取消）、**五种进度**（想听 / 在听 / 听过 / 重听 / 搁置）、
+  **评价文字**（≤500 字），支持**删除评价**（二次确认，同时移除本地收藏）；详情头部显示「我的评分 /
+  进度」；未登录时提示先登录。
+- **资料库收藏页「范围」切换**：本地收藏 / 收藏夹之外，登录后可直接浏览服务端
+  `GET /api/review` 的 **我的评价** 与 **我的进度**（想听 / 在听 / 听过 / 重听 / 搁置）；支持
+  7 种排序（标记时间 / 评价 / 发布时间 / 评论数量 / 售出数量 / 全年龄新作 / 18禁新作）、下拉刷新、
+  滚动分页与条目内编辑；未登录显示登录提示，空列表按 asmr.one 文案提示。
+- **API / 模型**：`fetchPopularWorks`、`fetchRecommendations(subtitleOnly)`、
+  `fetchMyReviews(order/sort)`、`putReview(replaceAll)`（整体覆盖语义）、`Work.progress`、
+  `ReviewProgress`、`WorkSortOption` / `workSortOptions`、`RemoteReview.copyWith`、
+  `UserReviewSnapshot`、`UserReviewsState`；作品列表默认 `pageSize` 由 24 改为 **20**（与 asmr.one 一致）。
+- 文档：新增 [docs/asmrone-frontend-logic.md](docs/asmrone-frontend-logic.md)（官方前端页面逻辑：
+  路由、首页排序 / 热门推荐、搜索 DSL、收藏页评价与进度、播放列表），并列出与
+  `docs/asmrone-endpoints.md` 的增补 / 纠正项。
+- 测试：新增 `api_reviews`（7）、`user_reviews_state`（10）、`work_review_sheet`（4）、
+  `library_review_lists`（6）等用例，首页 / 搜索 / 工具条测试同步更新；全仓 **741** 用例通过。
+
+### Changed
+- 首页信息流默认排序由「发售日期倒序」改为「最新收录」（`create_date desc`）；设置默认值同步。
+- 收藏页排序映射与 asmr.one 对齐：`updated_at` / `userRating` / `release` / `review_count` /
+  `dl_count` / `nsfw asc`（全年龄新作）/ `nsfw desc`（18禁新作）。
+- 作品排序枚举新增「我的评价 / RJ号 / 年龄分级」三种字段，共 11 种 `WorkOrder`。
+
+### Fixed
+- 首页筛选面板 / 高级搜索不再显示随机排序下无意义的升 / 降序控件（改为排序预设）。
+- 收藏同步等增量写入只发送非空字段，避免覆盖用户已有评分 / 评论（评价面板保存才使用整体覆盖）。
+
 ## [Unreleased] - 2026-11-18（第二十二轮）
 
 新增哔哩哔哩 Index-Translate 免费翻译渠道与作品图片翻译。

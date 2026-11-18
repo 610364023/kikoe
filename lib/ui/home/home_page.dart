@@ -13,9 +13,10 @@ import '../../services/tags/tag_catalog.dart';
 import '../../state/app_settings.dart';
 import '../../state/search_state.dart';
 import '../../state/work_list_controller.dart';
-import '../common/pill_widgets.dart';
 import '../common/states.dart';
+import '../common/work_cover.dart';
 import '../common/work_grid.dart';
+import '../common/work_sort_picker.dart';
 import '../navigation/app_routes.dart';
 import '../search/advanced_search_sheet.dart';
 
@@ -57,6 +58,29 @@ class _HomePageState extends State<HomePage> {
   bool _showSuggestions = false;
   bool _submitted = false;
 
+  /// 高级搜索的数值 / 年龄 / 语言过滤（asmr.one 搜索 DSL）。
+  double? _minRate;
+  int? _minSell;
+  int? _minPrice;
+  String? _minDuration;
+  String? _ageFilter;
+  String? _languageFilter;
+
+  /// 首页信息流（不受搜索影响）的排序与字幕筛选。
+  WorkOrder _feedOrder = WorkOrder.createDate;
+  SortDirection _feedSort = SortDirection.desc;
+  bool _feedSubtitleOnly = false;
+
+  /// 首页「热门作品 / 推荐作品」区块（asmr.one 首页对应功能）。
+  List<Work> _popularWorks = const [];
+  List<Work> _recommendedWorks = const [];
+  bool _sectionsLoading = false;
+  int _sectionsToken = 0;
+  bool _shuffling = false;
+
+  /// 上次加载热门 / 推荐区块时的开关状态，用于设置变化时判断是否重拉。
+  ({bool popular, bool recommend})? _sectionsConfig;
+
   @override
   void initState() {
     super.initState();
@@ -68,6 +92,8 @@ class _HomePageState extends State<HomePage> {
     _pageSize = _settings.pageSize;
     _order = _settings.defaultOrder;
     _sort = _settings.defaultSort;
+    _feedOrder = _settings.defaultOrder;
+    _feedSort = _settings.defaultSort;
     _controller = _createFeedController();
     _scrollController = ScrollController()..addListener(_onScroll);
     _settings.addListener(_onSettingsChanged);
@@ -79,6 +105,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) _tagCatalog.ensureLoaded();
     });
     _controller.loadInitial();
+    unawaited(_loadHomeSections());
   }
 
   /// 其它页面（如详情页）请求「用某个标签展示搜索结果页」。
@@ -105,31 +132,167 @@ class _HomePageState extends State<HomePage> {
     if (_searchScroll.hasClients) _searchScroll.jumpTo(0);
   }
 
-  /// 「最新」信息流：不再包含热门 / 推荐（随机排序只在筛选 / 分类页提供）。
+  /// 首页信息流：默认「最新收录」（create_date desc），与 asmr.one 作品页一致；
+  /// 排序 / 仅字幕 / 隐藏 NSFW / 分页大小均可通过首页工具条或筛选面板调整。
   WorkListController _createFeedController() => WorkListController(
     api: _services.api,
     query: WorkQuery(
-      order: WorkOrder.release,
-      sort: SortDirection.desc,
+      order: _feedOrder,
+      sort: _feedSort,
+      subtitleOnly: _feedSubtitleOnly,
       hideNsfw: _hideNsfw,
       pageSize: _pageSize,
+      seed: _feedOrder == WorkOrder.random
+          ? DateTime.now().microsecondsSinceEpoch % 100
+          : null,
     ),
   );
 
-  /// 首页隐藏 NSFW / 页面大小是构造参数，设置变化后重建信息流。
+  /// 首页隐藏 NSFW / 页面大小 / 排序变化后重建信息流；
+  /// 热门 / 推荐开关变化后重新拉取区块。
   void _onSettingsChanged() {
     if (!mounted) return;
-    if (_settings.hideNsfwInHome == _hideNsfw &&
-        _settings.pageSize == _pageSize) {
+    final order = _settings.defaultOrder;
+    final sort = _settings.defaultSort;
+    final feedChanged =
+        _settings.hideNsfwInHome != _hideNsfw ||
+        _settings.pageSize != _pageSize ||
+        order != _feedOrder ||
+        sort != _feedSort;
+    if (feedChanged) {
+      _hideNsfw = _settings.hideNsfwInHome;
+      _pageSize = _settings.pageSize;
+      _feedOrder = order;
+      _feedSort = sort;
+      final old = _controller;
+      _controller = _createFeedController();
+      old.dispose();
+      setState(() {});
+      _controller.loadInitial();
+    }
+    final config = (
+      popular: _settings.showPopularAtHome,
+      recommend: _settings.showRecommendAtHome,
+    );
+    if (_sectionsConfig != config) {
+      unawaited(_loadHomeSections());
+    }
+  }
+
+  /// 加载首页「热门作品 / 推荐作品」区块（与 asmr.one 一致：首页第一页、
+  /// 无关键词时才显示，受设置开关控制）。
+  Future<void> _loadHomeSections() async {
+    final token = ++_sectionsToken;
+    final showPopular = _settings.showPopularAtHome;
+    final showRecommend = _settings.showRecommendAtHome;
+    _sectionsConfig = (popular: showPopular, recommend: showRecommend);
+    if (!showPopular && !showRecommend) {
+      if (mounted) {
+        setState(() {
+          _popularWorks = const [];
+          _recommendedWorks = const [];
+          _sectionsLoading = false;
+        });
+      }
       return;
     }
-    _hideNsfw = _settings.hideNsfwInHome;
-    _pageSize = _settings.pageSize;
+    if (mounted) setState(() => _sectionsLoading = true);
+    final api = _services.api;
+    final popular = showPopular
+        ? await _sectionRequest(
+            () => api.fetchPopularWorks(page: 1, pageSize: 10),
+          )
+        : const <Work>[];
+    final recommend = showRecommend
+        ? await _sectionRequest(
+            () => api.fetchRecommendations(
+              recommenderUuid: _settings.recommenderUuid,
+              page: 1,
+              pageSize: 10,
+            ),
+          )
+        : const <Work>[];
+    if (!mounted || token != _sectionsToken) return;
+    // asmr.one：推荐与热门前 3 条完全相同时不显示推荐区块，避免重复。
+    final dedupeRecommend =
+        recommend.length >= 3 &&
+        popular.length >= 3 &&
+        List.generate(
+          3,
+          (index) => recommend[index].id == popular[index].id,
+        ).every((same) => same);
+    setState(() {
+      _popularWorks = popular;
+      _recommendedWorks = dedupeRecommend ? const [] : recommend;
+      _sectionsLoading = false;
+    });
+  }
+
+  Future<List<Work>> _sectionRequest(
+    Future<WorkPage> Function() request,
+  ) async {
+    try {
+      final page = await request();
+      return page.works;
+    } catch (error) {
+      debugPrint('[home] 首页推荐区块加载失败: $error');
+      return const [];
+    }
+  }
+
+  Future<void> _refreshFeed() async {
+    await Future.wait([_controller.refresh(), _loadHomeSections()]);
+  }
+
+  /// 随心听（asmr.one 侧栏）：随机取一条作品并打开详情。
+  Future<void> _shuffleRandom() async {
+    if (_shuffling) return;
+    setState(() => _shuffling = true);
+    try {
+      var page = await _services.api.fetchWorks(
+        order: WorkOrder.betterRandom,
+        pageSize: 1,
+      );
+      if (page.works.isEmpty) {
+        page = await _services.api.fetchWorks(
+          order: WorkOrder.random,
+          pageSize: 1,
+          seed: DateTime.now().microsecondsSinceEpoch % 100,
+        );
+      }
+      if (!mounted) return;
+      if (page.works.isEmpty) {
+        showSnack(context, '服务器没有返回随机作品');
+        return;
+      }
+      AppRoutes.openWork(context, page.works.first);
+    } catch (error) {
+      if (!mounted) return;
+      showSnack(context, '随心听失败：$error', error: true);
+    } finally {
+      if (mounted) setState(() => _shuffling = false);
+    }
+  }
+
+  Future<void> _changeFeedSort() async {
+    final picked = await showWorkSortPicker(
+      context,
+      current: workSortOptionFor(_feedOrder, _feedSort),
+      title: '信息流排序',
+    );
+    if (picked == null || !mounted) return;
+    if (picked.order == _feedOrder && picked.sort == _feedSort) return;
+    // 写入设置后由 _onSettingsChanged 统一重建信息流。
+    _settings.defaultOrder = picked.order;
+    _settings.defaultSort = picked.sort;
+  }
+
+  void _toggleFeedSubtitle() {
+    setState(() => _feedSubtitleOnly = !_feedSubtitleOnly);
     final old = _controller;
     _controller = _createFeedController();
     old.dispose();
-    setState(() {});
-    _controller.loadInitial();
+    unawaited(_controller.loadInitial());
   }
 
   @override
@@ -287,6 +450,7 @@ class _HomePageState extends State<HomePage> {
     final text = _searchText.text.trim();
     final parts = <String>[
       for (final token in _tokens) token.dslQuery,
+      ..._extraDslTerms(),
       if (text.isNotEmpty) text,
     ];
     if (parts.isEmpty) {
@@ -355,6 +519,12 @@ class _HomePageState extends State<HomePage> {
         sort: _sort,
         subtitleOnly: _subtitleOnly,
         hideNsfw: _hideNsfwSearch,
+        minRate: _minRate,
+        minSell: _minSell,
+        minPrice: _minPrice,
+        minDuration: _minDuration,
+        age: _ageFilter,
+        language: _languageFilter,
       ),
     );
     if (result == null || !mounted) return;
@@ -366,8 +536,31 @@ class _HomePageState extends State<HomePage> {
       _sort = result.sort;
       _subtitleOnly = result.subtitleOnly;
       _hideNsfwSearch = result.hideNsfw;
+      _minRate = result.minRate;
+      _minSell = result.minSell;
+      _minPrice = result.minPrice;
+      _minDuration = result.minDuration;
+      _ageFilter = result.age;
+      _languageFilter = result.language;
     });
     await _submitSearch();
+  }
+
+  /// 数值 / 年龄 / 语言过滤对应的 DSL 片段（与高级搜索面板一致）。
+  List<String> _extraDslTerms() => [
+    if (_minRate != null) '\$rate:${_formatRate(_minRate!)}\$',
+    if (_minSell != null) '\$sell:$_minSell\$',
+    if (_minPrice != null) '\$price:$_minPrice\$',
+    if (_minDuration != null) '\$duration:$_minDuration\$',
+    if (_ageFilter != null) '\$age:$_ageFilter\$',
+    if (_languageFilter != null) '\$lang:$_languageFilter\$',
+  ];
+
+  static String _formatRate(double value) {
+    final text = value.toStringAsFixed(2);
+    return text
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
   }
 
   int get _activeFilterCount {
@@ -376,6 +569,12 @@ class _HomePageState extends State<HomePage> {
     if (_hideNsfwSearch) count++;
     if (_order != _settings.defaultOrder) count++;
     if (_sort != _settings.defaultSort) count++;
+    if (_minRate != null) count++;
+    if (_minSell != null) count++;
+    if (_minPrice != null) count++;
+    if (_minDuration != null) count++;
+    if (_ageFilter != null) count++;
+    if (_languageFilter != null) count++;
     return count;
   }
 
@@ -415,6 +614,19 @@ class _HomePageState extends State<HomePage> {
                             _HomeFeed(
                               controller: _controller,
                               scrollController: _scrollController,
+                              sortOption: workSortOptionFor(
+                                _feedOrder,
+                                _feedSort,
+                              ),
+                              subtitleOnly: _feedSubtitleOnly,
+                              popularWorks: _popularWorks,
+                              recommendedWorks: _recommendedWorks,
+                              sectionsLoading: _sectionsLoading,
+                              shuffling: _shuffling,
+                              onSortTap: _changeFeedSort,
+                              onSubtitleToggle: _toggleFeedSubtitle,
+                              onShuffle: _shuffleRandom,
+                              onRefresh: _refreshFeed,
                               onTapWork: (work) {
                                 // 打开作品页时显式收起面板。
                                 _dismissSuggestions();
@@ -881,11 +1093,31 @@ class _HomeFeed extends StatefulWidget {
   const _HomeFeed({
     required this.controller,
     required this.scrollController,
+    required this.sortOption,
+    required this.subtitleOnly,
+    required this.popularWorks,
+    required this.recommendedWorks,
+    required this.sectionsLoading,
+    required this.shuffling,
+    required this.onSortTap,
+    required this.onSubtitleToggle,
+    required this.onShuffle,
+    required this.onRefresh,
     required this.onTapWork,
   });
 
   final WorkListController controller;
   final ScrollController scrollController;
+  final WorkSortOption sortOption;
+  final bool subtitleOnly;
+  final List<Work> popularWorks;
+  final List<Work> recommendedWorks;
+  final bool sectionsLoading;
+  final bool shuffling;
+  final VoidCallback onSortTap;
+  final VoidCallback onSubtitleToggle;
+  final VoidCallback onShuffle;
+  final Future<void> Function() onRefresh;
   final ValueChanged<Work> onTapWork;
 
   @override
@@ -900,22 +1132,61 @@ class _HomeFeedState extends State<_HomeFeed>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return ListenableBuilder(
-      listenable: widget.controller,
-      builder: (context, _) {
-        return RefreshIndicator(
-          onRefresh: widget.controller.refresh,
-          child: CustomScrollView(
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: ListenableBuilder(
+        listenable: widget.controller,
+        builder: (context, _) {
+          return CustomScrollView(
             controller: widget.scrollController,
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: _buildSlivers(context),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
   List<Widget> _buildSlivers(BuildContext context) {
+    final slivers = <Widget>[
+      SliverToBoxAdapter(
+        child: _FeedToolbar(
+          sortLabel: widget.sortOption.label,
+          subtitleOnly: widget.subtitleOnly,
+          shuffling: widget.shuffling,
+          onSortTap: widget.onSortTap,
+          onSubtitleToggle: widget.onSubtitleToggle,
+          onShuffle: widget.onShuffle,
+        ),
+      ),
+    ];
+    if (widget.popularWorks.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: _HomeWorkCarousel(
+            title: '热门作品',
+            works: widget.popularWorks,
+            onTapWork: widget.onTapWork,
+          ),
+        ),
+      );
+    }
+    if (widget.recommendedWorks.isNotEmpty) {
+      slivers.add(
+        SliverToBoxAdapter(
+          child: _HomeWorkCarousel(
+            title: '推荐作品',
+            works: widget.recommendedWorks,
+            onTapWork: widget.onTapWork,
+          ),
+        ),
+      );
+    }
+    slivers.addAll(_buildBodySlivers(context));
+    return slivers;
+  }
+
+  List<Widget> _buildBodySlivers(BuildContext context) {
     final controller = widget.controller;
     final works = controller.works;
     if (works.isEmpty && (controller.isLoading || !controller.initialized)) {
@@ -974,6 +1245,196 @@ class _HomeFeedState extends State<_HomeFeed>
       else
         const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)),
     ];
+  }
+}
+
+/// 首页信息流工具条：排序（预设）+ 仅字幕 + 随心听。
+class _FeedToolbar extends StatelessWidget {
+  const _FeedToolbar({
+    required this.sortLabel,
+    required this.subtitleOnly,
+    required this.shuffling,
+    required this.onSortTap,
+    required this.onSubtitleToggle,
+    required this.onShuffle,
+  });
+
+  final String sortLabel;
+  final bool subtitleOnly;
+  final bool shuffling;
+  final VoidCallback onSortTap;
+  final VoidCallback onSubtitleToggle;
+  final VoidCallback onShuffle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+      child: Row(
+        children: [
+          InkWell(
+            key: const ValueKey<String>('feed-sort-button'),
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            onTap: onSortTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.sort_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    sortLabel,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Icon(
+                    Icons.expand_more_rounded,
+                    size: 18,
+                    color: theme.colorScheme.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          FilterChip(
+            key: const ValueKey<String>('feed-subtitle-chip'),
+            label: const Text('仅字幕'),
+            selected: subtitleOnly,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => onSubtitleToggle(),
+          ),
+          const Spacer(),
+          IconButton(
+            key: const ValueKey<String>('feed-shuffle'),
+            tooltip: '随心听',
+            onPressed: shuffling ? null : onShuffle,
+            icon: shuffling
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.shuffle_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 首页横向作品区块（热门 / 推荐），与 asmr.one 首页 swiper 对应。
+class _HomeWorkCarousel extends StatelessWidget {
+  const _HomeWorkCarousel({
+    required this.title,
+    required this.works,
+    required this.onTapWork,
+  });
+
+  final String title;
+  final List<Work> works;
+  final ValueChanged<Work> onTapWork;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              title,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 190,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: works.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                final work = works[index];
+                return _CarouselCard(
+                  key: ValueKey<String>('home-carousel-${work.id}'),
+                  work: work,
+                  onTap: () => onTapWork(work),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CarouselCard extends StatelessWidget {
+  const _CarouselCard({super.key, required this.work, required this.onTap});
+
+  final Work work;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: 140,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.md),
+              child: WorkCover(
+                work: work,
+                width: 140,
+                size: CoverSize.thumbnail,
+                borderRadius: 0,
+                showRjBadge: false,
+                showDateBadge: false,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              work.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12,
+                height: 1.25,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              work.displayCircle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -1323,9 +1784,22 @@ class _FilterSheetState extends State<_FilterSheet> {
   late bool _subtitleOnly = widget.filters.subtitleOnly;
   late bool _hideNsfw = widget.filters.hideNsfw;
 
+  Future<void> _pickSort() async {
+    final picked = await showWorkSortPicker(
+      context,
+      current: workSortOptionFor(_order, _sort),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _order = picked.order;
+      _sort = picked.sort;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final sortOption = workSortOptionFor(_order, _sort);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1340,7 +1814,7 @@ class _FilterSheetState extends State<_FilterSheet> {
               const Spacer(),
               TextButton(
                 onPressed: () => setState(() {
-                  _order = WorkOrder.release;
+                  _order = WorkOrder.createDate;
                   _sort = SortDirection.desc;
                   _subtitleOnly = false;
                   _hideNsfw = false;
@@ -1360,52 +1834,16 @@ class _FilterSheetState extends State<_FilterSheet> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              DropdownButtonFormField<WorkOrder>(
-                value: _order,
-                decoration: InputDecoration(
-                  labelText: '排序方式',
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadius.radiusPill,
-                  ),
-                ),
-                items: [
-                  for (final order in WorkOrder.values)
-                    DropdownMenuItem(value: order, child: Text(order.label)),
-                ],
-                onChanged: (value) {
-                  if (value != null) setState(() => _order = value);
-                },
+              // 排序字段与方向合并为一个预设（与 asmr.one 作品页一致）。
+              ListTile(
+                key: const ValueKey<String>('filter-sort'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.sort_rounded),
+                title: const Text('排序方式'),
+                subtitle: Text(sortOption.label),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _pickSort,
               ),
-              const SizedBox(height: 12),
-              // 随机排序与升/降序无关，隐藏方向选择避免误导。
-              if (_order.supportsDirection)
-                Center(
-                  child: PillSegmented<SortDirection>(
-                    dense: true,
-                    segments: const [
-                      PillSegment<SortDirection>(
-                        value: SortDirection.desc,
-                        label: '降序',
-                      ),
-                      PillSegment<SortDirection>(
-                        value: SortDirection.asc,
-                        label: '升序',
-                      ),
-                    ],
-                    selected: _sort,
-                    onChanged: (value) => setState(() => _sort = value),
-                  ),
-                )
-              else
-                Center(
-                  child: Text(
-                    '随机排序不使用升序 / 降序',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('仅中文字幕'),

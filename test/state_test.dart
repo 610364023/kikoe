@@ -17,13 +17,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'helpers/fake_api.dart';
 import 'helpers/test_env.dart';
 
-Work _work(int id, {String? title, bool nsfw = false, bool hasSubtitle = false}) =>
-    Work(
-      id: id,
-      title: title ?? '作品$id',
-      nsfw: nsfw,
-      hasSubtitle: hasSubtitle,
-    );
+Work _work(
+  int id, {
+  String? title,
+  bool nsfw = false,
+  bool hasSubtitle = false,
+}) =>
+    Work(id: id, title: title ?? '作品$id', nsfw: nsfw, hasSubtitle: hasSubtitle);
 
 void main() {
   late FakeKikoeruApi api;
@@ -43,7 +43,7 @@ void main() {
       expect(settings.seedColor, isNull);
       expect(settings.blurNsfwCovers, isFalse);
       expect(settings.pageSize, ApiDefaults.pageSize);
-      expect(settings.defaultOrder, WorkOrder.release);
+      expect(settings.defaultOrder, WorkOrder.createDate);
       expect(settings.defaultSort, SortDirection.desc);
       expect(settings.hideNsfwInHome, isFalse);
       expect(settings.preferLowQuality, isTrue);
@@ -159,8 +159,9 @@ void main() {
     });
 
     test('损坏的存储 JSON 回退默认值', () async {
-      SharedPreferences.setMockInitialValues(
-          {StorageKeys.settings: 'not-json'});
+      SharedPreferences.setMockInitialValues({
+        StorageKeys.settings: 'not-json',
+      });
       final loaded = await AppSettings.load();
       expect(loaded.serverUrl, ApiDefaults.defaultBaseUrl);
       expect(loaded.pageSize, ApiDefaults.pageSize);
@@ -341,11 +342,9 @@ void main() {
 
     test('applyQuery / loadMore / refresh / clearResults', () async {
       await search.submit('作品');
-      await search.applyQuery(const WorkQuery(
-        keyword: '作品',
-        order: WorkOrder.dlCount,
-        pageSize: 10,
-      ));
+      await search.applyQuery(
+        const WorkQuery(keyword: '作品', order: WorkOrder.dlCount, pageSize: 10),
+      );
       expect(search.keyword, '作品');
       expect(search.controller!.query.order, WorkOrder.dlCount);
       expect(search.works.length, 3);
@@ -416,36 +415,38 @@ void main() {
       await collection.createPlaylist('   ');
       expect(collection.playlists.first.name, '未命名歌单');
       await collection.renamePlaylist(playlist.id, '改名');
-      final renamed = collection.playlists
-          .firstWhere((p) => p.id == playlist.id);
+      final renamed = collection.playlists.firstWhere(
+        (p) => p.id == playlist.id,
+      );
       expect(renamed.name, '改名');
 
       await collection.addToPlaylist(playlist.id, _work(1));
       await collection.addToPlaylist(playlist.id, _work(2));
       await collection.addToPlaylist(playlist.id, _work(1));
-      final playlistById = collection.playlists
-          .firstWhere((p) => p.id == playlist.id);
+      final playlistById = collection.playlists.firstWhere(
+        (p) => p.id == playlist.id,
+      );
       expect(playlistById.length, 2);
       expect(collection.isInPlaylist(playlist.id, 1), isTrue);
       await collection.removeFromPlaylist(playlist.id, 1);
       expect(collection.isInPlaylist(playlist.id, 1), isFalse);
       expect(
-          collection.playlists.firstWhere((p) => p.id == playlist.id).length,
-          1);
+        collection.playlists.firstWhere((p) => p.id == playlist.id).length,
+        1,
+      );
       await collection.deletePlaylist(playlist.id);
-      expect(
-          collection.playlists.any((p) => p.id == playlist.id), isFalse);
+      expect(collection.playlists.any((p) => p.id == playlist.id), isFalse);
     });
 
     test('播放历史记录、查询、清空', () async {
       HistoryEntry entry(int workId, int position) => HistoryEntry(
-            work: _work(workId),
-            trackKey: 'k$workId',
-            trackTitle: '曲目',
-            positionMs: position,
-            durationMs: 100,
-            updatedAt: DateTime.now(),
-          );
+        work: _work(workId),
+        trackKey: 'k$workId',
+        trackTitle: '曲目',
+        positionMs: position,
+        durationMs: 100,
+        updatedAt: DateTime.now(),
+      );
       await collection.recordHistory(entry(1, 50));
       await collection.recordHistory(entry(2, 10));
       await collection.recordHistory(entry(1, 90));
@@ -485,7 +486,10 @@ void main() {
       expect(workDir.path, contains('99'));
       await AppPaths.clearDirectory(AppPaths.tmp);
       expect(await AppPaths.tmp.list().isEmpty, isTrue);
-      expect(await AppPaths.directorySize(AppPaths.lyrics), greaterThanOrEqualTo(0));
+      expect(
+        await AppPaths.directorySize(AppPaths.lyrics),
+        greaterThanOrEqualTo(0),
+      );
     });
   });
 }

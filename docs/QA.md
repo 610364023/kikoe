@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-17（第二十一轮：歌词/详情/迷你播放器/资料库细节修复）
+> 负责人：qa-verifier · 最后更新：2026-11-18（第二十三轮：asmr.one 首页排序 / 搜索 / 收藏·评价·进度列表对齐）
 
 ## 1. 结论摘要
 
@@ -10,11 +10,11 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.10+10`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**661 / 661**，含装配/启动/播放/下载/ASR 回归；本轮新增跑马灯裁切/尺寸后置回归、玻璃胶囊透明度等守卫） |
+| `flutter test` | ✅ 全部通过（**741 / 741**，本轮新增 asmr.one 首页排序 / 热门推荐 / 搜索 DSL / 评价进度 / 资料库服务端列表相关回归） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
-| 测试文件 | **53 个测试文件 + 11 个 helper**（新增 `work_card_test.dart`、`cloud_sync_status_icon_test.dart`；此前新增 `theme_test.dart`、`db_test.dart`、`version_consistency_test.dart`、`launcher_icon_test.dart` 等） |
+| 测试文件 | **60 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 第二十一轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,373,470 bytes / 64.25 MB**，SHA256 `26F839CC…7AC9`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 第二十三轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,767,406 bytes / 64.62 MB**，**2026-11-18 14:02:46** 构建，Gradle 112.4s，SHA256 `D08754749D7B74B8D5622A55F8354DDF05B4ECFBE6E527773D6982B0AF982D58`）；3 个 ABI `libapp.so` 无真实 Key（`sk-` 仅为输入框占位提示）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -117,18 +117,32 @@
 | 无障碍 | 播放封面增加图片语义「播放封面」 | 新增语义断言 |
 | 版本 | `0.1.0-alpha.10+10`，展示名 Alpha 0.1.0 | `version_consistency_test` |
 
+### 1.11 第二十三轮：asmr.one 首页 / 搜索 / 收藏页逻辑对齐（2026-11-18）
+
+| 类别 | 变更 | 验证 |
+| --- | --- | --- |
+| 首页排序 | 默认排序改为 asmr.one 的「最新收录」`create_date desc`；信息流工具条支持 14 种排序预设 + 仅字幕，排序持久化；随机排序固定 `seed` | `home_page_test`（8 用例）、`home_search_test`、`utils_test`（`WorkSortOption` / `workSortOptions` 映射） |
+| 热门 / 推荐 | 首页「热门作品 / 推荐作品」横向区块，`POST recommender/popular` 与 `recommend-for-user`；设置「个性化推荐」两个开关（默认开启）；推荐前 3 与热门前 3 相同隐藏推荐；「随心听」`betterRandom` 打开随机作品 | `home_page_test`（区块展示 / 关闭后不请求 / 仅字幕重建信息流）、`api_test`（POST body） |
+| 搜索 | 筛选 / 高级搜索统一排序预设；新增评分 / 销量 / 价格 / 时长 / 年龄 / 语言 DSL（`$rate:` `$sell:` `$price:` `$duration:` `$age:` `$lang:`）；GET 恒带 `includeTranslationWorks=true`；关键词 >500 改 POST `/api/search/`；随机 `seed` | `home_search_test`（排序选择、DSL 拼接提交）、`api_test`（POST 阈值 / includeTranslationWorks / seed） |
+| 评价 / 进度 | 详情页评价面板（1–5 星、5 种进度、≤500 字评价、删除二次确认并移除本地收藏）；详情头部显示「我的评分 / 进度」；未登录提示 | `work_review_sheet_test`（4 用例）、`user_reviews_state_test`（10 用例）、`work_detail_page_test` |
+| 收藏页 | 收藏 Tab 新增范围 chips：本地收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置；服务端列表 7 种排序、下拉刷新、滚动分页、条目编辑；未登录 / 空态文案 | `library_review_lists_test`（6 用例）、`collection_page_test`（原有 6 用例无退化） |
+| 数据 / 模型 | `Work.progress`、`UserReviewSnapshot`、`RemoteReview.copyWith`；`fetchMyReviews(order/sort)`、`putReview(replaceAll)`；作品列表默认 `pageSize` 24 → 20 | `api_test`（51 用例）、`user_reviews_state_test`、`models_test` |
+| 文档 | 新增 `docs/asmrone-frontend-logic.md`（官方前端页面逻辑与端点文档增补项） | 代码评审 |
+| 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
+
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（36 个文件 / 529 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（37 个文件 / 551 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
 | `subtitle_parser_test.dart` | 24 | VTT / SRT / LRC / 纯文本解析、BOM/CRLF/HTML 清理、cueAt/indexAt 边界、LRC↔VTT 往返、真实 VTT（105 条）解析、`SubtitleAssembler` ASR 合并 |
 | `models_test.dart` | 42 | Work / Tag / Circle / LanguageEdition / Pagination / WorkPage / TrackNode / PlayableTrack / `TrackTreeParser`（真实文件树 28 音频全部配对字幕；精确词干优先、全局评分兜底、一对一不重复、自然排序、多版本去重）/ PlaybackTrack / Download 模型 / 收藏歌单历史模型 / Auth / Review 模型；全部 JSON 往返 |
-| `api_test.dart` | 43 | URL 归一化、封面/媒体地址与 token 注入、fetchWorks/fetchWork/fetchTracks/fetchPlayableTracks/searchWorks（`/search` → `/search?keyword=` → `/works?keyword=` 回退）、fetchRecommendations、fetchTags/fetchCircles/fetchVas、fetchMyReviews/putReview/deleteReview、登录/游客/错误映射、401 自动重登重试、ApiException 分类；**fetchBytes 图片字节下载（同源带鉴权 / 第三方 CDN 跳过 token / 401·404·空内容·超过上限错误）** |
-| `utils_test.dart` | 19 | 时长 / 体积 / 速度 / 日期 / 数量 / 评分 / 价格 / 百分比格式化；RjUtils；常量与枚举 |
+| `api_test.dart` | 51 | URL 归一化、封面/媒体地址与 token 注入、fetchWorks/fetchWork/fetchTracks/fetchPlayableTracks/searchWorks（`/search` → `/search?keyword=` → `/works?keyword=` 回退）、fetchRecommendations、fetchTags/fetchCircles/fetchVas、fetchMyReviews/putReview/deleteReview、登录/游客/错误映射、401 自动重登重试、ApiException 分类；**fetchBytes 图片字节下载（同源带鉴权 / 第三方 CDN 跳过 token / 401·404·空内容·超过上限错误）**；**热门 / 推荐 POST body、随机 seed、搜索 `includeTranslationWorks` 与 >500 字符改 POST、fetchMyReviews order/sort/filter、putReview 整体覆盖 / 增量语义** |
+| `utils_test.dart` | 21 | 时长 / 体积 / 速度 / 日期 / 数量 / 评分 / 价格 / 百分比格式化；RjUtils；常量与枚举（**`WorkOrder` 11 种、`workSortOptions` 14 项映射与默认值**） |
 | `work_list_controller_test.dart` | 17 | 分页、错误态、hideNsfw / subtitleOnly 过滤、查询更新、dispose 竞态；`fetcher` 自定义数据源（推荐流） |
 | `state_test.dart` | 25 | AppSettings（含 `detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
+| `user_reviews_state_test.dart` | 10 | **新增**：未登录不请求 / 保存提示、默认 `filter=marked` 与服务端列表回填、范围 / 排序切换参数（`userRating` / `nsfw asc` 等）、分页去重、保存评价整体覆盖与本地列表同步（移出当前进度范围）、保存失败不污染快照、删除评价、退出登录清空、`rememberSnapshot` |
 | `services_test.dart` | 21 | MediaResolver、LyricCache、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
 | `tag_catalog_test.dart` | 19 | TagCatalog 加载 / 7 天缓存 TTL / 联想排序 / DSL / topTags / JSON 往返 |
 | `playback_marker_test.dart` | 12 | PlaybackMarker JSON / 片段判定 / 时间格式化 / copyWith；MarkerStore 排序、导出、持久化、清除 |
@@ -153,13 +167,13 @@
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（第十七轮淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（21 个文件 / 181 用例）
+### 2.2 Widget 测试（23 个文件 / 190 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
 | `app_shell_test.dart` | 4 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根、**首页全屏搜索隐藏底栏/迷你播放器并可由返回键恢复** |
-| `home_page_test.dart` | 6 | 首页单列「最新」信息流（无热门/推荐）、搜索卡片、masonry 卡片、`WorkMetaPills` 标签、隐藏 NSFW、进详情、随机排序筛选入口、错误态 |
-| `home_search_test.dart` | 18 | **重写**：搜索卡片、全屏预选框、失焦不收起、历史左滑删除、联想 token、DSL 提交、随机排序选项、筛选/高级搜索；**联想态同时展示搜索历史（历史区在联想下方、可点击/删除、无历史不显示）** |
+| `home_page_test.dart` | 8 | 首页默认「最新收录」信息流、热门 / 推荐区块与去重、关闭个性化推荐后不请求、仅字幕重建信息流、搜索卡片、masonry 卡片、`WorkMetaPills` 标签、隐藏 NSFW、进详情、错误态 |
+| `home_search_test.dart` | 19 | **重写**：搜索卡片、全屏预选框、失焦不收起、历史左滑删除、联想 token、DSL 提交、排序预设选择（信息流 / 筛选 / 高级搜索）、筛选/高级搜索、**评分 / 年龄 / 语言 DSL 拼接提交**；**联想态同时展示搜索历史（历史区在联想下方、可点击/删除、无历史不显示）** |
 | `player_page_test.dart` | 50 | 封面模式单屏（真实比例、封面页顶部无标题、有/无歌词封面同宽）、**歌词页标题区无封面 + 作品名可换行不跑马灯 + 文件名 16-17sp 完整换行**、4 秒自动跟随、更多菜单无模糊、队列同作品不重复作品名、长按拖动排序（无提示文案）、无「清空」、播放/字幕/A-B/标记/歌词/错误、无 overflow |
 | `marquee_text_test.dart` | 9 | 短文本静态不滚动、超宽文本创建循环动画（手动 pump，不 settle）、边缘渐隐 ShaderMask、**停靠时隐藏左过渡（仅右侧渐隐）+ 默认停靠时间 ≥3s**、横向位移、文本变化重测、**长文本始终被裁切在控件内（不越界）、父级宽度从 0 变为有界后仍能启动滚动** |
 | `mini_player_test.dart` | 7 | 无播放隐藏、曲目 + 作品标题跑马灯（**停靠时隐藏左过渡**）、播放键、播放列表键、左右滑切歌、点击进播放页、播放来源列表名优先 + 长标题不截断 |
@@ -178,6 +192,8 @@
 | `asr_tasks_page_test.dart` | 5 | **新增**：空态、进行中任务卡（进度/取消）、终态卡（句数/错误/打开作品/删除记录）、**歌词语言与译文状态行**、清除历史 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
 | `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
+| `library_review_lists_test.dart` | 6 | **新增**：收藏 Tab 范围 chips、未登录登录提示、登录后「想听」按 `filter=marked` 请求、列表项评分 / 进度 / 评价文字、切换排序触发 `order` 变化、条目编辑打开评价面板 |
+| `work_review_sheet_test.dart` | 4 | **新增**：评价面板回填与整体保存（评分 / 进度 / 评论，`replaceAll=true`）、再次点击当前星级取消评分、删除评价二次确认并调用 DELETE、未登录时详情评价按钮提示先登录 |
 
 测试基础设施位于 `test/helpers/`：
 
@@ -245,6 +261,8 @@ All tests passed!   (710 / 710)
 | Android 真机运行（第二十一轮 细节修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ debug 包（User 级 Key 注入，仅本地验收）+ ASMR One 真实网络 | ✅ **第二十一轮验收通过**：① **歌词页**：标题区无封面缩略图，作品名（多行完整换行、不跑马灯）与文件名（16-17sp 换行）正常；② **详情页**：WAV 目录副信息行「子文件夹数量」图标为实心（♪5 🎬5 ■1），仍排最后；③ **迷你播放器**：第一行/第二行跑马灯正常，文字裁切在控件内、不再越界（长标题下与右侧播放/队列按钮不重叠）；④ **资料库**：底部浮动切换改为**始终模糊的半透明玻璃胶囊**（不再走 `GlassContainer` 的降级实心背景），列表/网格底部留白小于胶囊高度——滚动到底时最后一行会部分位于胶囊之后，可透过玻璃看到模糊内容，形成真正的「浮在内容上」效果，且无阴影；⑤ 冒烟：首页/详情/播放/歌词/队列/资料库/档案/设置正常，无溢出。截图见 §5 |
 | Android Release APK（第二十二轮 Bilibili 翻译 + 图片翻译） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,635,834 bytes / 64.50 MB**，debug 签名；**2026-11-18 12:36:47** 构建，Gradle **113.4s**，SHA256 `5748C4980ADB2751E8D413416AA32A6038E1F27ABFCF69A2F81C7AF9B816647C`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**不含 DEEPSEEK/DASHSCOPE Key**（`sk-...` 仅为设置页 API Key 输入框占位提示）；体积较上轮 +262,364 bytes（新增 Bilibili 客户端 / 图片压缩 / 并列面板） |
 | Android 真机运行（第二十二轮 Bilibili 翻译 + 图片翻译） | 模拟器 emulator-5554（1080×2400，411dp，density 420/dpr 2.625）+ release 包 + ASMR One 真实网络 + 哔哩哔哩 Index-Translate 真实免费接口 | ✅ **第二十二轮验收通过**：① **设置 → 翻译**：场景渠道下拉为「LLM / Bing / B站」，新增「图片翻译」场景（固定 B站 视觉渠道）；「哔哩哔哩免费通道」说明为「B站 Index-Translate · 无需 Key · 支持文本与图片翻译」，模型尺寸 chips = **2B 轻量 / 9B 均衡（默认）/ 35B-A3B 旗舰**；「测试连接」同时返回三行：`LLM 未配置 API Key`、`Bing 免费通道正常 · 1119 ms`、`哔哩哔哩免费通道正常 · 127 ms`；② **文本翻译**：作品标题场景切到 B站 后，首页/详情标题被翻译为中文（如「魔性继女的反向NTR造人性爱…」「由你的小弟弟决定预算的学生会」）；③ **图片翻译（并列不弹窗）**：RJ01699648「02 【愛里】.png」（1750×1313 / 2.28 MB，第三方 CDN）→ 图集右上角翻译按钮 → 图片下方出现内嵌译文面板，图片仍可缩放/翻页；9B 结果出现重复行，切 **35B-A3B** chips 后立即重译出逐行译文（CHARACTER / cv. 日向葵ゆか様 / 黑崎爱里 / 年龄 15 岁 职业 继女JK / …）；④ **翻页联动**：面板开启时左滑到 3/8「03 ストーリー.png」自动重建面板并翻译（❤️ 故事 / STORY / 逆NTR×财产榨取 / …），图片与译文同时可见；⑤ **收起同步**：收起面板后回到 3/8 全屏图（页码与图片一致；修复了收起后错位到相邻页的问题）；⑥ **无文字图片**：8/8 纯插画翻译结果为「图片中没有检测到可翻译的文字」，复制禁用；⑦ 冒烟：首页/详情/播放/资料库/档案/设置正常，无 overflow。截图见 §5 |
+| Android Release APK（第二十三轮 asmr.one 页面逻辑对齐） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,767,406 bytes / 64.62 MB**，debug 签名；**2026-11-18 14:02:46** 构建，Gradle **112.4s**，SHA256 `D08754749D7B74B8D5622A55F8354DDF05B4ECFBE6E527773D6982B0AF982D58`）；已复制本地 `dist/kikoe-1.0.0-release.apk`；解包 3 个 ABI 的 `libapp.so` 校验**无真实 API Key**（`sk-` 仅设置页占位提示、`api.deepseek.com` 为默认 Endpoint 常量，无 `sk-`+长随机串）；体积较上轮 +131,572 bytes（新增首页区块 / 排序预设 / 评价面板 / 服务端列表） |
+| Android 真机运行（第二十三轮 asmr.one 页面逻辑对齐） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + ASMR One 真实网络 | ✅ **第二十三轮验收通过**：① **首页**：信息流工具条显示「最新收录」+ 仅字幕 + 随心听；顶部「热门作品」横向区块（`recommender/popular` 真实数据，推荐与热门前 3 相同按规则隐藏）；② **排序**：打开排序面板可见 14 项（发售日期倒序 / 最新收录（勾选）/ 我的评价倒序 / … / RJ号倒序 / RJ号顺序 / 全年龄顺序 / 随机排序 / 更好随机）；选「随机排序」后标签与信息流立即切换、筛选入口出现条件角标（1）；③ **筛选 / 高级搜索**：筛选面板「排序方式 → 最新收录」+ 仅中文字幕 / 隐藏 R18 开关；高级搜索含标签 / 社团 / 声优 + 排序预设 + **评分下限 4.7+/4.75+/4.8+/4.85+/4.9+/4.95+**、销量 / 价格 / 时长（20m+…1.2h+）/ 年龄分级 / 语言 chips + DSL 提示；④ **详情评价入口**：详情操作行新增评价圆按钮，匿名点击提示「请先登录后再评价或标记进度」；详情元信息行显示服务器返回的「进度：在听」；⑤ **资料库**：收藏 Tab 顶部范围 chips（收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置），本地收藏正常（1 个作品）；切「想听」显示「登录后可查看我的评价与进度」登录提示；⑥ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常，无 overflow。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -274,6 +292,8 @@ All tests passed!   (710 / 710)
 第二十一轮（细节修复）验收截图（本地、gitignored，不提交）：`q21_01_detail_folder_icons.png`（详情副信息行子文件夹图标为实心、迷你播放器跑马灯正常裁切）、`q21_03_lyrics_no_cover.png`（歌词页标题区无封面、作品名/文件名完整换行）、`q21_pill_float_final.png`（紧凑历史页滚动到底：内容位于半透明胶囊之后，胶囊可见模糊内容、无实心背景）、`q21_04_library_glass.png`（资料库底部浮动切换（空页对照））。
 
 第二十二轮（Bilibili 翻译 + 图片翻译）验收截图（本地、gitignored，不提交）：`r22_02_translation_top.png`（翻译场景区：图片翻译场景渠道固定 B站）、`r22_03_translation_bottom.png`（哔哩哔哩免费通道 + 2B/9B/35B-A3B 模型尺寸 chips + 测试连接）、`r22_04_test_connection.png`（LLM 未配置 / Bing 1119ms / 哔哩哔哩 127ms 三行结果）、`r22_05_home_bilibili_translate.png`（标题场景切 B站 后首页日文标题显示中文译文）、`r22_13_panel_inline_35b.png`（图片与 35B 译文**并列**：竖屏图片在上、译文在下，图片仍可见）、`r22_14_panel_swipe_next.png`（面板开启时翻到 3/8 自动翻译新图）、`r22_15_panel_collapsed.png`（收起面板后图片与页码同步为 3/8）、`r22_16_panel_no_text.png`（纯插画显示「图片中没有检测到可翻译的文字」且复制禁用）。
+
+第二十三轮（asmr.one 首页 / 搜索 / 收藏页逻辑对齐）验收截图（本地、gitignored，不提交）：`r23_01_home.png`（首页工具条「最新收录 / 仅字幕 / 随心听」+ 热门作品横向区块）、`r23_02_sort_picker.png`（14 种排序预设，最新收录勾选）、`r23_03_home_random_sort.png`（切换随机排序后标签与条件角标）、`r23_05_detail_progress.png`（详情操作行新增评价按钮 + 元信息「进度：在听」）、`r23_06_review_login_gate.png`（匿名点评价提示「请先登录后再评价或标记进度」）、`r23_07_filter_sheet.png`（筛选面板「排序方式 → 最新收录」+ 仅中文字幕 / 隐藏 R18）、`r23_08_advanced_top.png` / `r23_09_advanced_filters.png`（高级搜索：评分下限 4.7+~4.95+、销量 / 价格 / 时长 20m+~1.2h+ / 年龄分级 / 语言 chips）、`r23_11_library_scopes.png`（资料库收藏 Tab 范围 chips：收藏 / 我的评价 / 想听 / 在听 / 听过 / 重听 / 搁置）、`r23_12_library_login_required.png`（服务端范围未登录提示「登录后可查看我的评价与进度」）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -309,6 +329,12 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 哔哩哔哩模型尺寸质量差异 | 2B 最快但长图/密集文字可能漏行或重复，9B 均衡（默认），35B-A3B 旗舰（图片翻译推荐）；可在设置或图片翻译面板随时切换，切换后缓存按模型尺寸隔离 |
 | 低 | 图片翻译面板占用屏幕 | 竖屏图片区会被译文面板压缩（译文面板约占 46% 高度，长译文需面板内滚动），横屏改为左右并列；收起面板可恢复全屏看图 |
 | 低 | 图片翻译首次较慢 | 需先下载原图（大图数 MB）再缩放上传，首次翻译通常数秒；同一图片再次打开命中本地缓存，切换模型/语言会重新请求 |
+| 低 | 服务端「我的评价 / 我的进度」需登录且依赖后端 | `GET /api/review` 需要登录；asmr.one 官方后端可用，自建 Kikoeru 分叉若未实现 review/filter 时列表为空或报错（有重试与登录提示），不影响本地收藏 / 历史 |
+| 低 | 收藏页服务端列表分页大小 | 客户端请求 `pageSize=20`（asmr.one 收藏页不传 pageSize、由服务端默认 20）；分页以响应 `pagination` 为准，兼容自建服务器返回不同大小 |
+| 低 | 收藏页排序方向固定 | 与 asmr.one 一致使用固定方向预设（标记时间 / 评价 / 发布时间 / 评论数量 / 售出数量为 desc，全年龄新作为 `nsfw asc`、18禁新作为 `nsfw desc`），未提供单独升 / 降序开关 |
+| 低 | 首页热门 / 推荐依赖 recommender 扩展端点 | `POST /api/recommender/popular` 与 `recommend-for-user` 为 asmr.one 扩展接口；自建 Kikoeru 未实现时静默隐藏区块（不弹错），首页主信息流不受影响 |
+| 低 | 评价保存为整体覆盖语义 | 评价面板保存会整体覆盖评分 / 评价文字 / 进度（与 asmr.one 一致，未填写项发送 null）；收藏同步等增量写入保持只发非空字段，不会误清用户评价 |
+| 低 | 首页随机排序跨页重复 | `order=random` 由服务端按页洗牌，客户端带固定 `seed` 降低跨页跳变，但极端情况下仍可能出现重复作品（按 id 去重）；「更好随机」仅返回单条 |
 | 中 | 桌面端无音频输出 | Windows/Linux 缺少 `just_audio` 原生实现，播放降级为演示模式，仅用于 UI 预览 |
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
 | 中 | 自建服务器兼容性 | 不同 Kikoeru 分叉接口/鉴权存在差异，客户端已做搜索/字幕/媒体回退，不能覆盖所有部署 |
@@ -319,7 +345,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 710 / 710 全绿
+flutter test             # 741 / 741 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

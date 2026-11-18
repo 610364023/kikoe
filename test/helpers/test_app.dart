@@ -26,6 +26,7 @@ import 'package:kikoe/state/playback_list_state.dart';
 import 'package:kikoe/state/playback_source_state.dart';
 import 'package:kikoe/state/playlist_state.dart';
 import 'package:kikoe/state/search_state.dart';
+import 'package:kikoe/state/user_reviews_state.dart';
 import 'package:provider/provider.dart';
 
 import 'fake_api.dart';
@@ -50,6 +51,7 @@ class TestHarness {
     required this.downloads,
     required this.asr,
     required this.search,
+    required this.userReviews,
     required this.collection,
     required this.tagCatalog,
     required this.markerStore,
@@ -70,6 +72,7 @@ class TestHarness {
   final DownloadsState downloads;
   final AsrState asr;
   final SearchState search;
+  final UserReviewsState userReviews;
   final CollectionState collection;
   final TagCatalog tagCatalog;
   final MarkerStore markerStore;
@@ -131,11 +134,10 @@ class TestHarness {
     );
     final mediaResolver = MediaResolver(services);
     final collection = CollectionState();
-    final search = searchBuilder?.call(fakeApi, settings.searchHistoryLimit) ??
-        SearchState(
-          api: fakeApi,
-          historyLimit: settings.searchHistoryLimit,
-        );
+    final search =
+        searchBuilder?.call(fakeApi, settings.searchHistoryLimit) ??
+        SearchState(api: fakeApi, historyLimit: settings.searchHistoryLimit);
+    final userReviews = UserReviewsState(api: fakeApi, auth: auth);
     final downloads =
         downloadsBuilder?.call(services) ?? DownloadsState(services);
     final asr = asrBuilder?.call(services) ?? AsrState(services);
@@ -161,6 +163,7 @@ class TestHarness {
       downloads: downloads,
       asr: asr,
       search: search,
+      userReviews: userReviews,
       collection: collection,
       tagCatalog: tagCatalog,
       markerStore: markerStore,
@@ -169,7 +172,7 @@ class TestHarness {
       dedicatedPlaylists: dedicatedPlaylists,
       playlists: playlists,
       playbackSource: playbackSource,
-      );
+    );
   }
 
   static Future<void> _waitUntil(
@@ -213,9 +216,9 @@ class TestHarness {
     final lightScheme = AppTheme.light(primary: seed).colorScheme;
     final darkScheme = AppTheme.dark(primary: seed).colorScheme;
     ThemeData withTestFont(ThemeData theme) => theme.copyWith(
-          textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
-          primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: 'Roboto'),
-        );
+      textTheme: theme.textTheme.apply(fontFamily: 'Roboto'),
+      primaryTextTheme: theme.primaryTextTheme.apply(fontFamily: 'Roboto'),
+    );
     final app = MultiProvider(
       providers: [
         Provider<AppServices>.value(value: services),
@@ -226,6 +229,7 @@ class TestHarness {
         ChangeNotifierProvider<DownloadsState>.value(value: downloads),
         ChangeNotifierProvider<AsrState>.value(value: asr),
         ChangeNotifierProvider<SearchState>.value(value: search),
+        ChangeNotifierProvider<UserReviewsState>.value(value: userReviews),
         ChangeNotifierProvider<CollectionState>.value(value: collection),
         ChangeNotifierProvider<TagCatalog>.value(value: tagCatalog),
         ChangeNotifierProvider<MarkerStore>.value(value: markerStore),
@@ -246,14 +250,14 @@ class TestHarness {
         debugShowCheckedModeBanner: false,
         themeMode: themeMode,
         theme: withTestFont(
-          AppTheme.fromScheme(lightScheme).copyWith(
-            extensions: [AppColors.fromScheme(lightScheme)],
-          ),
+          AppTheme.fromScheme(
+            lightScheme,
+          ).copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
         ),
         darkTheme: withTestFont(
-          AppTheme.fromScheme(darkScheme).copyWith(
-            extensions: [AppColors.fromScheme(darkScheme)],
-          ),
+          AppTheme.fromScheme(
+            darkScheme,
+          ).copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
         ),
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [
@@ -279,6 +283,7 @@ class TestHarness {
     downloads.dispose();
     asr.dispose();
     search.dispose();
+    userReviews.dispose();
     collection.dispose();
     tagCatalog.dispose();
     markerStore.dispose();

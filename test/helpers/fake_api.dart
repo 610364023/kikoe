@@ -13,15 +13,17 @@ class PutReviewCall {
     this.rating,
     this.reviewText,
     this.progress,
+    this.replaceAll = false,
   });
 
   final int workId;
   final int? rating;
   final String? reviewText;
   final String? progress;
+  final bool replaceAll;
 }
 
-/// 一次 fetchWorks 调用的参数快照，便于断言。
+/// 一次 fetchWorks / searchWorks 调用的参数快照，便于断言。
 class WorkListCall {
   WorkListCall({
     required this.page,
@@ -30,6 +32,7 @@ class WorkListCall {
     this.order,
     this.sort,
     this.subtitleOnly,
+    this.seed,
   });
 
   final int page;
@@ -38,6 +41,24 @@ class WorkListCall {
   final WorkOrder? order;
   final SortDirection? sort;
   final bool? subtitleOnly;
+  final int? seed;
+}
+
+/// 一次 fetchMyReviews 调用的参数快照。
+class ReviewListCall {
+  const ReviewListCall({
+    required this.page,
+    required this.pageSize,
+    this.filter,
+    this.order,
+    this.sort,
+  });
+
+  final int page;
+  final int pageSize;
+  final String? filter;
+  final String? order;
+  final String? sort;
 }
 
 /// 不联网的 KikoeruApi 假实现。
@@ -45,10 +66,8 @@ class WorkListCall {
 /// 覆盖全部网络方法：默认从内存数据合成分页结果；可通过
 /// [worksHandler] / [failWith] / [delay] 控制分页、错误与延迟。
 class FakeKikoeruApi extends KikoeruApi {
-  FakeKikoeruApi({
-    List<Work>? works,
-    super.baseUrl = 'https://api.asmr.one',
-  }) : works = works ?? const [];
+  FakeKikoeruApi({List<Work>? works, super.baseUrl = 'https://api.asmr.one'})
+    : works = works ?? const [];
 
   List<Work> works;
 
@@ -68,6 +87,8 @@ class FakeKikoeruApi extends KikoeruApi {
 
   final List<WorkListCall> workCalls = [];
   int fetchRecommendationsCalls = 0;
+  int fetchPopularCalls = 0;
+  final List<WorkListCall> popularCalls = [];
   final List<String> searchKeywords = [];
   final List<int> workDetailCalls = [];
   final List<int> trackCalls = [];
@@ -144,8 +165,11 @@ class FakeKikoeruApi extends KikoeruApi {
     if (keyword != null && keyword.trim().isNotEmpty) {
       final lower = keyword.trim().toLowerCase();
       list = list
-          .where((w) =>
-              w.title.toLowerCase().contains(lower) || w.workNo.toLowerCase() == lower)
+          .where(
+            (w) =>
+                w.title.toLowerCase().contains(lower) ||
+                w.workNo.toLowerCase() == lower,
+          )
           .toList();
     }
     final start = (page - 1) * pageSize;
@@ -169,19 +193,44 @@ class FakeKikoeruApi extends KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
     Map<String, dynamic>? extraParams,
   }) async {
-    workCalls.add(WorkListCall(
-      page: page,
-      pageSize: pageSize,
-      keyword: keyword,
-      order: order,
-      sort: sort,
-      subtitleOnly: subtitleOnly,
-    ));
+    workCalls.add(
+      WorkListCall(
+        page: page,
+        pageSize: pageSize,
+        keyword: keyword,
+        order: order,
+        sort: sort,
+        subtitleOnly: subtitleOnly,
+        seed: seed,
+      ),
+    );
     await _maybeDelay();
     _maybeFail();
     return _pageFor(page, pageSize, keyword: keyword);
+  }
+
+  @override
+  Future<WorkPage> fetchPopularWorks({
+    int page = 1,
+    int pageSize = ApiDefaults.pageSize,
+    String keyword = '',
+    bool? subtitleOnly,
+  }) async {
+    fetchPopularCalls++;
+    popularCalls.add(
+      WorkListCall(
+        page: page,
+        pageSize: pageSize,
+        keyword: keyword,
+        subtitleOnly: subtitleOnly,
+      ),
+    );
+    await _maybeDelay();
+    _maybeFail();
+    return _pageFor(page, pageSize, keyword: keyword.isEmpty ? null : keyword);
   }
 
   @override
@@ -190,6 +239,7 @@ class FakeKikoeruApi extends KikoeruApi {
     int page = 1,
     int pageSize = ApiDefaults.pageSize,
     String keyword = '',
+    bool? subtitleOnly,
   }) async {
     fetchRecommendationsCalls++;
     await _maybeDelay();
@@ -205,6 +255,7 @@ class FakeKikoeruApi extends KikoeruApi {
     WorkOrder? order,
     SortDirection? sort,
     bool? subtitleOnly,
+    int? seed,
   }) async {
     searchKeywords.add(keyword);
     await _maybeDelay();
@@ -242,8 +293,10 @@ class FakeKikoeruApi extends KikoeruApi {
     final nodes = await fetchTracks(work.id);
     final tracks = TrackTreeParser.parse(work, nodes);
     if (!dedupeVersions) return tracks;
-    return TrackTreeParser.dedupeVersions(tracks,
-        preferLossless: preferLossless);
+    return TrackTreeParser.dedupeVersions(
+      tracks,
+      preferLossless: preferLossless,
+    );
   }
 
   @override
@@ -344,31 +397,40 @@ class FakeKikoeruApi extends KikoeruApi {
 
   int fetchMyReviewsCalls = 0;
   final List<String?> fetchMyReviewsFilters = [];
+  final List<ReviewListCall> fetchMyReviewsCallsDetailed = [];
   final List<PutReviewCall> putReviewCalls = [];
   final List<int> deleteReviewCalls = [];
 
   @override
   Future<ReviewPage> fetchMyReviews({
     int page = 1,
-    int pageSize = 50,
+    int pageSize = 20,
     String? filter,
+    String order = 'updated_at',
+    String sort = 'desc',
   }) async {
     fetchMyReviewsCalls++;
     fetchMyReviewsFilters.add(filter);
+    fetchMyReviewsCallsDetailed.add(
+      ReviewListCall(
+        page: page,
+        pageSize: pageSize,
+        filter: filter,
+        order: order,
+        sort: sort,
+      ),
+    );
     await _maybeDelay();
     _maybeFail();
     final source = filter == null || filter.isEmpty
         ? myReviews
         : myReviews
-            .where((review) => review.progress == filter)
-            .toList(growable: false);
+              .where((review) => review.progress == filter)
+              .toList(growable: false);
     final start = (page - 1) * pageSize;
     final slice = start >= source.length
         ? <RemoteReview>[]
-        : source.sublist(
-            start,
-            (start + pageSize).clamp(0, source.length),
-          );
+        : source.sublist(start, (start + pageSize).clamp(0, source.length));
     return ReviewPage(
       reviews: slice,
       pagination: Pagination(
@@ -385,13 +447,17 @@ class FakeKikoeruApi extends KikoeruApi {
     int? rating,
     String? reviewText,
     String? progress,
+    bool replaceAll = false,
   }) async {
-    putReviewCalls.add(PutReviewCall(
-      workId: workId,
-      rating: rating,
-      reviewText: reviewText,
-      progress: progress,
-    ));
+    putReviewCalls.add(
+      PutReviewCall(
+        workId: workId,
+        rating: rating,
+        reviewText: reviewText,
+        progress: progress,
+        replaceAll: replaceAll,
+      ),
+    );
     await _maybeDelay();
     _maybeFail();
     if (putReviewFails) {

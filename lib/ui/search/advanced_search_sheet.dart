@@ -4,17 +4,23 @@ import 'package:provider/provider.dart';
 import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/tags/tag_catalog.dart';
-import '../common/pill_widgets.dart';
+import '../common/work_sort_picker.dart';
 
-/// 高级搜索条件（标签/声优/社团 + 排序 + 筛选）。
+/// 高级搜索条件（标签/声优/社团 + 排序 + 数值 / 年龄 / 语言过滤）。
 @immutable
 class AdvancedSearchResult {
   const AdvancedSearchResult({
     this.tokens = const [],
-    this.order = WorkOrder.release,
+    this.order = WorkOrder.createDate,
     this.sort = SortDirection.desc,
     this.subtitleOnly = false,
     this.hideNsfw = false,
+    this.minRate,
+    this.minSell,
+    this.minPrice,
+    this.minDuration,
+    this.age,
+    this.language,
   });
 
   final List<TagSuggestion> tokens;
@@ -22,6 +28,41 @@ class AdvancedSearchResult {
   final SortDirection sort;
   final bool subtitleOnly;
   final bool hideNsfw;
+
+  /// 评分下限（对应 `$rate:4.7$`，服务端语义为「大于」）。
+  final double? minRate;
+
+  /// 销量下限（`$sell:N$`）。
+  final int? minSell;
+
+  /// 价格下限（`$price:N$`，日元）。
+  final int? minPrice;
+
+  /// 时长下限（`$duration:30m$`，服务端语义为「大于」；支持 m / h 单位）。
+  final String? minDuration;
+
+  /// 年龄分级：general / r15 / adult（`$age:X$`）。
+  final String? age;
+
+  /// 语言：JPN / CHI_HANS / CHI_HANT / ENG / KO_KR（`$lang:X$`）。
+  final String? language;
+
+  /// 数值 / 年龄 / 语言过滤对应的 DSL 片段（标签等 token 由调用方拼接）。
+  List<String> get dslTerms => [
+    if (minRate != null) '\$rate:${_formatRate(minRate!)}\$',
+    if (minSell != null) '\$sell:$minSell\$',
+    if (minPrice != null) '\$price:$minPrice\$',
+    if (minDuration != null) '\$duration:$minDuration\$',
+    if (age != null && age!.isNotEmpty) '\$age:$age\$',
+    if (language != null && language!.isNotEmpty) '\$lang:$language\$',
+  ];
+
+  static String _formatRate(double value) {
+    final text = value.toStringAsFixed(2);
+    return text
+        .replaceFirst(RegExp(r'0+$'), '')
+        .replaceFirst(RegExp(r'\.$'), '');
+  }
 }
 
 /// 打开高级搜索面板；返回 null 表示取消。
@@ -50,19 +91,68 @@ class _AdvancedSearchSheet extends StatefulWidget {
 }
 
 class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
+  static const List<double> _rateOptions = [4.7, 4.75, 4.8, 4.85, 4.9, 4.95];
+  static const List<int> _sellOptions = [100, 300, 500, 700, 1000, 2000];
+  static const List<int> _priceOptions = [100, 300, 500, 700, 1000, 2000];
+  static const List<String> _durationOptions = [
+    '20m',
+    '30m',
+    '40m',
+    '50m',
+    '1h',
+    '1.2h',
+  ];
+  static const List<({String code, String label})> _languageOptions = [
+    (code: 'JPN', label: '日语'),
+    (code: 'CHI_HANS', label: '简体中文'),
+    (code: 'CHI_HANT', label: '繁體中文'),
+    (code: 'CHI', label: '中文'),
+    (code: 'ENG', label: '英语'),
+    (code: 'KO_KR', label: '韩语'),
+  ];
+  static const List<({String code, String label})> _ageOptions = [
+    (code: 'general', label: '全年龄'),
+    (code: 'r15', label: 'R-15'),
+    (code: 'adult', label: 'R18'),
+  ];
+
   late final List<TagSuggestion> _tokens = List.of(widget.initial.tokens);
   late WorkOrder _order = widget.initial.order;
   late SortDirection _sort = widget.initial.sort;
   late bool _subtitleOnly = widget.initial.subtitleOnly;
   late bool _hideNsfw = widget.initial.hideNsfw;
+  late double? _minRate = widget.initial.minRate;
+  late int? _minSell = widget.initial.minSell;
+  late int? _minPrice = widget.initial.minPrice;
+  late String? _minDuration = widget.initial.minDuration;
+  late String? _age = widget.initial.age;
+  late String? _language = widget.initial.language;
 
   void _reset() {
     setState(() {
       _tokens.clear();
-      _order = WorkOrder.release;
+      _order = WorkOrder.createDate;
       _sort = SortDirection.desc;
       _subtitleOnly = false;
       _hideNsfw = false;
+      _minRate = null;
+      _minSell = null;
+      _minPrice = null;
+      _minDuration = null;
+      _age = null;
+      _language = null;
+    });
+  }
+
+  Future<void> _pickSort() async {
+    final picked = await showWorkSortPicker(
+      context,
+      current: workSortOptionFor(_order, _sort),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _order = picked.order;
+      _sort = picked.sort;
     });
   }
 
@@ -87,9 +177,24 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
   List<TagSuggestion> _tokensOf(TagSuggestionType type) =>
       _tokens.where((e) => e.type == type).toList();
 
+  AdvancedSearchResult _result() => AdvancedSearchResult(
+    tokens: List.of(_tokens),
+    order: _order,
+    sort: _sort,
+    subtitleOnly: _subtitleOnly,
+    hideNsfw: _hideNsfw,
+    minRate: _minRate,
+    minSell: _minSell,
+    minPrice: _minPrice,
+    minDuration: _minDuration,
+    age: _age,
+    language: _language,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final sortOption = workSortOptionFor(_order, _sort);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -139,60 +244,64 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                 const SizedBox(height: 14),
               ],
               const Divider(height: 1),
-              const SizedBox(height: 10),
-              Text('排序', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<WorkOrder>(
-                value: _order,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadius.radiusPill,
-                  ),
-                ),
-                items: [
-                  for (final order in WorkOrder.values)
-                    DropdownMenuItem(
-                      value: order,
-                      child: Text(_orderLabel(order)),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) setState(() => _order = value);
-                },
+              ListTile(
+                key: const ValueKey<String>('advanced-sort'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.sort_rounded),
+                title: const Text('排序方式'),
+                subtitle: Text(sortOption.label),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _pickSort,
               ),
-              const SizedBox(height: 10),
-              // 随机排序与升/降序无关，隐藏方向选择避免误导。
-              if (_order.supportsDirection)
-                Center(
-                  child: PillSegmented<SortDirection>(
-                    dense: true,
-                    segments: const [
-                      PillSegment<SortDirection>(
-                        value: SortDirection.desc,
-                        label: '降序',
-                        icon: Icons.south_rounded,
-                      ),
-                      PillSegment<SortDirection>(
-                        value: SortDirection.asc,
-                        label: '升序',
-                        icon: Icons.north_rounded,
-                      ),
-                    ],
-                    selected: _sort,
-                    onChanged: (value) => setState(() => _sort = value),
-                  ),
-                )
-              else
-                Center(
-                  child: Text(
-                    '随机排序不使用升序 / 降序',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
+              _buildChoiceSection<double>(
+                context,
+                title: '评分下限',
+                options: _rateOptions,
+                selected: _minRate,
+                label: (value) =>
+                    '${AdvancedSearchResult._formatRate(value)}+',
+                onChanged: (value) => setState(() => _minRate = value),
+              ),
+              _buildChoiceSection<int>(
+                context,
+                title: '销量下限',
+                options: _sellOptions,
+                selected: _minSell,
+                label: (value) => '$value+',
+                onChanged: (value) => setState(() => _minSell = value),
+              ),
+              _buildChoiceSection<int>(
+                context,
+                title: '价格下限（日元）',
+                options: _priceOptions,
+                selected: _minPrice,
+                label: (value) => '¥$value+',
+                onChanged: (value) => setState(() => _minPrice = value),
+              ),
+              _buildChoiceSection<String>(
+                context,
+                title: '时长下限',
+                options: _durationOptions,
+                selected: _minDuration,
+                label: (value) => '$value+',
+                onChanged: (value) => setState(() => _minDuration = value),
+              ),
+              _buildStringSection(
+                context,
+                title: '年龄分级',
+                options: _ageOptions,
+                selected: _age,
+                onChanged: (value) => setState(() => _age = value),
+              ),
+              _buildStringSection(
+                context,
+                title: '语言',
+                options: _languageOptions,
+                selected: _language,
+                onChanged: (value) => setState(() => _language = value),
+              ),
+              const Divider(height: 20),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('仅中文字幕'),
@@ -208,7 +317,7 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
               const SizedBox(height: 6),
               Text(
                 '提示：搜索框也支持原始高级语法，例如 '
-                r'$tag:耳かき$ $va:声优名$ $circle:社团名$，'
+                r'$tag:耳かき$ $va:声优名$ $rate:4.7$ $-tag:睡眠$，'
                 '与上面选择的条件会用空格组合。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -233,15 +342,7 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: FilledButton(
-                    onPressed: () => Navigator.of(context).pop(
-                      AdvancedSearchResult(
-                        tokens: List.of(_tokens),
-                        order: _order,
-                        sort: _sort,
-                        subtitleOnly: _subtitleOnly,
-                        hideNsfw: _hideNsfw,
-                      ),
-                    ),
+                    onPressed: () => Navigator.of(context).pop(_result()),
                     child: const Text('应用并搜索'),
                   ),
                 ),
@@ -265,16 +366,89 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
     );
   }
 
-  static String _orderLabel(WorkOrder order) => switch (order) {
-    WorkOrder.release => '发布日期',
-    WorkOrder.createDate => '收录时间',
-    WorkOrder.dlCount => '销量',
-    WorkOrder.rate => '评分',
-    WorkOrder.reviewCount => '评价数',
-    WorkOrder.price => '价格',
-    WorkOrder.random => '随机',
-    WorkOrder.betterRandom => '更好随机',
-  };
+  Widget _buildChoiceSection<T>(
+    BuildContext context, {
+    required String title,
+    required List<T> options,
+    required T? selected,
+    required String Function(T value) label,
+    required ValueChanged<T?> onChanged,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('不限'),
+                selected: selected == null,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => onChanged(null),
+              ),
+              for (final option in options)
+                ChoiceChip(
+                  key: ValueKey<String>('advanced-filter-$title-$option'),
+                  label: Text(label(option)),
+                  selected: selected == option,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (chosen) => onChanged(chosen ? option : null),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStringSection(
+    BuildContext context, {
+    required String title,
+    required List<({String code, String label})> options,
+    required String? selected,
+    required ValueChanged<String?> onChanged,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: theme.textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('不限'),
+                selected: selected == null,
+                visualDensity: VisualDensity.compact,
+                onSelected: (_) => onChanged(null),
+              ),
+              for (final option in options)
+                ChoiceChip(
+                  key: ValueKey<String>(
+                    'advanced-filter-$title-${option.code}',
+                  ),
+                  label: Text(option.label),
+                  selected: selected == option.code,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (chosen) =>
+                      onChanged(chosen ? option.code : null),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 标签 / 社团 / 声优选择器（带搜索）。
