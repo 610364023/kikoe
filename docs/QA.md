@@ -169,6 +169,14 @@
 | 字体变宽 / 大字号 | 字号先按系统缩放（上限 1.2×）取目标值，再按两侧最大测宽整体等比缩小；实际文本也纳入测宽，极宽字体/异常长编号也不会碰撞或越界 | `work_card_test`（3.0× + 120dp、100dp 用例；`RenderParagraph.didExceedMaxLines == false`、两侧 rect 不重叠、不超出卡片） |
 | 真机验证 | 模拟器（411dp）安装 release 包，系统字号 1.5× 与 1.0× 分别截图：同一卡片内编号/日期目视字号一致、无碰撞 | 设备截图 `round25_13_card_meta_font150.png` / `round25_14_card_meta_default.png` |
 
+### 1.15 首页随机刷新 + 底部浮动胶囊（2026-11-19，build 10）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 随机排序刷新 | 下拉刷新时重新生成随机 seed 并重载第 1 页（`random` / `betterRandom` 均生效），普通排序直接刷新；翻页仍固定 seed 不重复/跳变 | `home_page_test` 新增「随机排序下拉刷新」用例：`RefreshIndicator.show()` 后断言新请求 `page=1` 且 seed 与刷新前不同 |
+| 底部浮动胶囊 | 「数据源 / 排序」从左下浮动胶囊打开，「随心听」固定在右下；半透明玻璃 + 细描边、不随信息流滚动；搜索预选框 / 搜索结果打开时隐藏；窄屏文案省略不溢出；列表底部留安全区 | `home_page_test`（新增位置断言：排序胶囊贴左、随心听贴右、均在页面底部且不在 `CustomScrollView` 内）；设备截图 `round25_15_home_floating_pills.png` |
+| 真机验证 | 选择「随机排序」后首屏为 RJ01065109 / RJ01259013；下拉刷新后首屏变为 RJ121288 / RJ119047（重新随机且回到第 1 页）；底部胶囊位置/点击正常（坐标由 debug 测量确认） | 截图 `round25_24_random_1.png` / `round25_25_random_2.png` |
+
 ## 2. 测试矩阵
 
 ### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 621 用例）
@@ -211,12 +219,12 @@
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（第十七轮淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（24 个文件 / 206 用例）
+### 2.2 Widget 测试（24 个文件 / 207 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
 | `app_shell_test.dart` | 4 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根、**首页全屏搜索隐藏底栏/迷你播放器并可由返回键恢复** |
-| `home_page_test.dart` | 8 | 首页默认「最新收录」信息流、热门 / 推荐区块与去重、关闭个性化推荐后不请求、仅字幕重建信息流、搜索卡片、masonry 卡片、`WorkMetaPills` 标签、隐藏 NSFW、进详情、错误态 |
+| `home_page_test.dart` | 9 | 首页默认「最新收录」信息流、热门 / 推荐区块与去重、关闭个性化推荐后不请求、仅字幕重建信息流、搜索卡片、masonry 卡片、`WorkMetaPills` 标签、隐藏 NSFW、进详情、错误态；**底部左右浮动胶囊（数据源/排序、随心听）位置与不随滚动、随机排序下拉刷新换 seed 重载第 1 页** |
 | `home_search_test.dart` | 19 | **重写**：搜索卡片、全屏预选框、失焦不收起、历史左滑删除、联想 token、DSL 提交、排序预设选择（信息流 / 筛选 / 高级搜索）、筛选/高级搜索、**评分 / 年龄 / 语言 DSL 拼接提交**；**联想态同时展示搜索历史（历史区在联想下方、可点击/删除、无历史不显示）** |
 | `player_page_test.dart` | 50 | 封面模式单屏（真实比例、封面页顶部无标题、有/无歌词封面同宽）、**歌词页标题区无封面 + 作品名可换行不跑马灯 + 文件名 16-17sp 完整换行**、4 秒自动跟随、更多菜单无模糊、队列同作品不重复作品名、长按拖动排序（无提示文案）、无「清空」、播放/字幕/A-B/标记/歌词/错误、无 overflow |
 | `marquee_text_test.dart` | 9 | 短文本静态不滚动、超宽文本创建循环动画（手动 pump，不 settle）、边缘渐隐 ShaderMask、**停靠时隐藏左过渡（仅右侧渐隐）+ 默认停靠时间 ≥3s**、横向位移、文本变化重测、**长文本始终被裁切在控件内（不越界）、父级宽度从 0 变为有界后仍能启动滚动** |
@@ -256,13 +264,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (827 / 827)
+All tests passed!   (828 / 828)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 66（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **827**（`flutter test` 统计 +827；其中 widget 206） |
+| 用例总数 | **828**（`flutter test` 统计 +828；其中 widget 207） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -313,6 +321,8 @@ All tests passed!   (827 / 827)
 | Android 真机运行（第二十五轮 ASR 歌词 / 字幕打磨） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实账号 / ASMR One 网络 + 系统文件选择器 | ✅ **第二十五轮验收通过**：① **资料库右上角**新增「字幕文件」图标，进入后显示已生成字幕（旧版 ASR 数据自动从 hash 命名迁移，列表可见「ASR 生成 / 日语 / 99 句 / 生效范围：全部同名音频」）；② 条目菜单 = 导出歌词 / 编辑字幕 / 生效音频范围 / 导入替换 / 打开作品 / 删除字幕；③ **导出**：LRC/SRT 弹层 + 系统「另存为」→ 保存为 `1.srt`（13,851 bytes，**扩展名不再被追加 `.txt`**；旧包曾保存为 `1.srt.txt`）；原始数据选项在无 raw 的旧字幕上正确置灰；④ **导入替换**：本地文件 → SAF 选择 `sample.lrc` / 导出的 SRT → 「覆盖现有歌词」二次确认 → 列表来源变为「导入 · 文件 1.srt.txt」、语言/句数/更新时间同步；⑤ **编辑页**：99 行逐条显示起止时间与文本框，顶部保存、菜单含重新拆分 / 恢复原始（无 raw 时禁用）/ 原始数据；⑥ **设置 → ASR**：新增「长句自动拆分」（开）、「单行最大长度 24 个单位」、「WAV 上传前压缩为 MP3」（开）；⑦ 旧任务恢复后播放器仍能读到 ASR 歌词（主文件名 key 生效）；⑧ 冒烟：首页 / 搜索 / 详情 / 播放 / 资料库 / 档案 / 设置正常。真实 ASR 生成与 WAV 压缩链路由单测覆盖（设备端未重新跑真实百炼任务），写操作仅替换本地测试字幕，未修改服务器数据。截图见 §5 |
 | Android Release APK（作品卡片编号 / 日期字号一致性修复） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,130,010 bytes / 65.91 MB**，debug 签名；**2026-11-19 11:08:00** 构建，Gradle **141.5s**，SHA256 `E340111B172C65FF6674332FB5C474ADAFBF599CF5C8E32581A628DBB821E6D9`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
 | Android 真机运行（作品卡片编号 / 日期字号一致性修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 系统字号 **1.5×** 与 **1.0×** 分别启动首页截图：同一卡片内「RJ01714306 / 2026-10-02」等编号与日期**目视字号一致**、基线齐平、左右贴边且无碰撞；另有 `work_card_test` 在 100–177dp 宽 × 1.0–3.0× 系统字号下断言两侧最终字号/行高/颜色完全一致、不换行、不超 1.2×。截图 `round25_13_card_meta_font150.png` / `round25_14_card_meta_default.png` |
+| Android Release APK（首页随机刷新 + 底部浮动胶囊） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,130,010 bytes / 65.91 MB**，debug 签名；**2026-11-19 12:03:01** 构建，Gradle **13.4s**（增量），SHA256 `2EB1F95B89630BA88FE6E49D583B1859F30976DCC5857E45625DF44C968E880E`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
+| Android 真机运行（首页随机刷新 + 底部浮动胶囊） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release/debug 包 | ✅ 底部左右浮动胶囊显示、点击打开信息流面板；选择随机排序后下拉刷新，首屏由 RJ01065109 / RJ01259013 变为 RJ121288 / RJ119047（重新随机、回到第 1 页）；坐标经 debug 打印 `pill rect` / `hitTestInView` 确认（非 UI 缺陷）。截图见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -354,6 +364,8 @@ All tests passed!   (827 / 827)
 第二十五轮 ASR 歌词 / 字幕打磨验收截图（本地、gitignored，不提交）：`round25_01_library.png`（资料库右上角新增「字幕文件」图标）、`round25_02_subtitles_empty.png`（字幕文件页：旧 ASR 数据迁移后显示在已完成列表，来源/语言/句数/生效范围/时间）、`round25_03_subtitle_menu.png`（条目菜单：导出 / 编辑 / 生效音频范围 / 导入替换 / 打开作品 / 删除）、`round25_04_export_sheet.png`（导出弹层：LRC / SRT / ASR 原始数据，旧数据无 raw 时置灰）、`round25_05_saf_save.png`（系统另存为，文件名 `1.srt` 不再被追加 `.txt`）、`round25_06_export_done.png`（保存后回到字幕页）、`round25_07_import_sheet.png`（导入面板：本地文件 / 剪贴板 / 同作品已有字幕 + 覆盖提示）、`round25_08_saf_pick.png`（SAF 文件选择）、`round25_09_import_confirm.png`（覆盖现有歌词二次确认）、`round25_10_import_done.png`（导入后来源变为「导入 · 文件 …」）、`round25_11_editor.png`（字幕编辑页：逐行时间 + 文本编辑、添加一行、保存/菜单）、`round25_12_settings_asr.png`（设置 → ASR：长句自动拆分 / 单行最大长度 / WAV 上传前压缩为 MP3）。
 
 作品卡片编号 / 日期字号一致性修复验收截图（本地、gitignored，不提交）：`round25_13_card_meta_font150.png`（系统字号 1.5×：卡片「RJ… / 日期」两段字号一致、左右贴边、无碰撞）、`round25_14_card_meta_default.png`（系统字号 1.0×：同样式同字号，与标题/社团层级保持原视觉）。
+
+首页随机刷新 + 底部浮动胶囊验收截图（本地、gitignored，不提交）：`round25_15_home_floating_pills.png`（首页底部左侧「发售日期 · 降序」、右侧「随心听」两个浮动玻璃胶囊）、`round25_24_random_1.png`（选择「随机排序」后的首屏）、`round25_25_random_2.png`（下拉刷新后的首屏，随机作品已变化）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -399,6 +411,8 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 中 | iOS 未真机验证 | 已配置后台音频与 ATS，但未在 iOS 真机测试；下载磁盘空间预检在 iOS 跳过 |
 | 中 | 自建服务器兼容性 | 不同 Kikoeru 分叉接口/鉴权存在差异，客户端已做搜索/字幕/媒体回退，不能覆盖所有部署 |
 | 低 | 卡片编号 / 日期为固定窄卡设计 | 两段按最大长度 `RJ00000000` / `0000-00-00` 与运行字体测宽，极宽系统字体或超窄卡片（<100dp）下会整体等比缩小；正常手机网格宽度下保持 11sp |
+| 低 | 随机排序刷新会回到第 1 页 | 为得到一批新的随机作品，下拉刷新会重新生成 seed 并重载第 1 页（滚动位置回到顶部）；继续上拉分页仍沿用刷新后的 seed，不会重复/跳变。普通排序刷新保持当前查询条件不变 |
+| 低 | 浮动胶囊覆盖列表底部 | 首页数据源/排序与随心听为常驻浮层，滚动到底时最后一行可能短暂位于胶囊之后；列表底部已预留 56dp 安全区，继续滚动即可完整查看 |
 | 低 | 移动网络/服务器限流 | 部分作品需登录、限速或禁止下载，UI 给出对应错误提示 |
 | 低 | ASR 生效范围按曲目 hash 记录 | 生效范围保存的是曲目 hash；需要重新拉取作品文件树才能勾选（本地无缓存且离线时范围面板给出重试）。默认空列表 = 全部同主文件名音频，不影响正常播放 |
 | 低 | 字幕文件列表刷新时机 | 列表在进入页面、刷新按钮、导入/编辑/删除/改范围后刷新；后台任务完成时列表不会实时推送，重新进入或点刷新即可（进行中任务有进度区实时更新） |
@@ -411,7 +425,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 827 / 827 全绿
+flutter test             # 828 / 828 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

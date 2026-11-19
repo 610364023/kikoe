@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -138,9 +139,7 @@ class _HomePageState extends State<HomePage> {
         sort: option.sort,
         hideNsfw: _hideNsfw,
         pageSize: _pageSize,
-        seed: option.order == WorkOrder.random
-            ? DateTime.now().microsecondsSinceEpoch % 100
-            : null,
+        seed: option.order == WorkOrder.random ? _newRandomSeed() : null,
       ),
       fetcher: switch (source) {
         HomeFeedSource.latest => null,
@@ -157,6 +156,13 @@ class _HomePageState extends State<HomePage> {
           ),
       },
     );
+  }
+
+  /// 新的随机 seed（0–99）；与 [avoid] 相同则顺延，保证一次刷新一定换 seed。
+  int _newRandomSeed({int? avoid}) {
+    final now = DateTime.now().microsecondsSinceEpoch % 100;
+    if (avoid == null || now != avoid) return now;
+    return (now + 1) % 100;
   }
 
   /// 首页隐藏 NSFW / 页面大小 / 排序 / 数据源变化后重建信息流。
@@ -184,7 +190,20 @@ class _HomePageState extends State<HomePage> {
     _controller.loadInitial();
   }
 
-  Future<void> _refreshFeed() => _controller.refresh();
+  /// 下拉刷新信息流。
+  ///
+  /// 随机排序（`random` / `betterRandom`）下必须**换一个 seed 重新加载**：
+  /// 控制器生命周期内 seed 固定（用于翻页不跳变），直接 refresh 会拿到同一页，
+  /// 表现为「刷新没反应」。其它排序保持原 controller 直接刷新即可。
+  Future<void> _refreshFeed() async {
+    if (_feedSource == HomeFeedSource.latest && _feedOrder.isRandom) {
+      final query = _controller.query;
+      final nextSeed = _newRandomSeed(avoid: query.seed);
+      await _controller.updateQuery(query.copyWith(seed: nextSeed));
+      return;
+    }
+    await _controller.refresh();
+  }
 
   /// 随心听（asmr.one 侧栏）：随机取一条作品并打开详情。
   Future<void> _shuffleRandom() async {
@@ -246,6 +265,39 @@ class _HomePageState extends State<HomePage> {
       source: selection.source,
       order: selection.option.order,
       sort: selection.option.sort,
+    );
+  }
+
+  /// 首页底部浮动胶囊：左下角「数据源 / 排序」，右下角「随心听」。
+  ///
+  /// 不随信息流滚动；半透明玻璃底 + 细描边，与资料库底部浮动切换胶囊一致。
+  Widget _buildFeedFloatingActions(BuildContext context) {
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: 12,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: _FeedFloatingPill(
+              key: const ValueKey<String>('feed-sort-button'),
+              icon: _feedToolbarIcon,
+              label: _feedToolbarLabel,
+              trailingIcon: Icons.expand_more_rounded,
+              onTap: _openFeedPicker,
+            ),
+          ),
+          const SizedBox(width: 10),
+          _FeedFloatingPill(
+            key: const ValueKey<String>('feed-shuffle'),
+            icon: Icons.shuffle_rounded,
+            label: '随心听',
+            loading: _shuffling,
+            onTap: _shuffling ? null : _shuffleRandom,
+          ),
+        ],
+      ),
     );
   }
 
@@ -568,11 +620,6 @@ class _HomePageState extends State<HomePage> {
                             _HomeFeed(
                               controller: _controller,
                               scrollController: _scrollController,
-                              sortLabel: _feedToolbarLabel,
-                              sortIcon: _feedToolbarIcon,
-                              shuffling: _shuffling,
-                              onSortTap: _openFeedPicker,
-                              onShuffle: _shuffleRandom,
                               onRefresh: _refreshFeed,
                               onTapWork: (work) {
                                 // 打开作品页时显式收起面板。
@@ -599,6 +646,10 @@ class _HomePageState extends State<HomePage> {
                         onDeleteHistory: _deleteHistory,
                       ),
                     ),
+                  // 数据源 / 排序 + 随心听：常驻页面底部左右的浮动胶囊，
+                  // 不随信息流滚动；搜索面板 / 搜索结果打开时隐藏。
+                  if (!showPanel && !search.hasResults)
+                    _buildFeedFloatingActions(context),
                 ],
               ),
             ),
@@ -1040,22 +1091,12 @@ class _HomeFeed extends StatefulWidget {
   const _HomeFeed({
     required this.controller,
     required this.scrollController,
-    required this.sortLabel,
-    required this.sortIcon,
-    required this.shuffling,
-    required this.onSortTap,
-    required this.onShuffle,
     required this.onRefresh,
     required this.onTapWork,
   });
 
   final WorkListController controller;
   final ScrollController scrollController;
-  final String sortLabel;
-  final IconData sortIcon;
-  final bool shuffling;
-  final VoidCallback onSortTap;
-  final VoidCallback onShuffle;
   final Future<void> Function() onRefresh;
   final ValueChanged<Work> onTapWork;
 
@@ -1087,18 +1128,7 @@ class _HomeFeedState extends State<_HomeFeed>
   }
 
   List<Widget> _buildSlivers(BuildContext context) {
-    return [
-      SliverToBoxAdapter(
-        child: _FeedToolbar(
-          sortLabel: widget.sortLabel,
-          sortIcon: widget.sortIcon,
-          shuffling: widget.shuffling,
-          onSortTap: widget.onSortTap,
-          onShuffle: widget.onShuffle,
-        ),
-      ),
-      ..._buildBodySlivers(context),
-    ];
+    return _buildBodySlivers(context);
   }
 
   List<Widget> _buildBodySlivers(BuildContext context) {
@@ -1145,7 +1175,8 @@ class _HomeFeedState extends State<_HomeFeed>
           child: Padding(
             padding: const EdgeInsets.only(
               top: AppSpacing.md,
-              bottom: AppSpacing.xl,
+              // 底部为浮动胶囊留出安全区，避免「已经到底啦」被压住。
+              bottom: AppSpacing.xl + 56,
             ),
             child: Center(
               child: Text(
@@ -1158,75 +1189,100 @@ class _HomeFeedState extends State<_HomeFeed>
           ),
         )
       else
-        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl)),
+        const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xl + 56)),
     ];
   }
 }
 
-/// 首页信息流工具条：数据源 / 排序入口 + 随心听（无「仅字幕」筛选）。
-class _FeedToolbar extends StatelessWidget {
-  const _FeedToolbar({
-    required this.sortLabel,
-    required this.sortIcon,
-    required this.shuffling,
-    required this.onSortTap,
-    required this.onShuffle,
+/// 首页底部浮动胶囊（数据源 / 排序、随心听）。
+///
+/// 半透明玻璃底 + 细描边，浮在信息流之上、不随滚动移动；搜索面板 / 搜索结果
+/// 打开时由首页整体隐藏。窄屏下左侧文案可省略，绝不溢出。
+class _FeedFloatingPill extends StatelessWidget {
+  const _FeedFloatingPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.trailingIcon,
+    this.loading = false,
   });
 
-  final String sortLabel;
-  final IconData sortIcon;
-  final bool shuffling;
-  final VoidCallback onSortTap;
-  final VoidCallback onShuffle;
+  final IconData icon;
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? trailingIcon;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
-      child: Row(
-        children: [
-          InkWell(
-            key: const ValueKey<String>('feed-sort-button'),
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            onTap: onSortTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(sortIcon, size: 18, color: theme.colorScheme.primary),
-                  const SizedBox(width: 6),
-                  Text(
-                    sortLabel,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w600,
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final tint = isDark
+        ? Colors.black.withValues(alpha: 0.30)
+        : Colors.white.withValues(alpha: 0.58);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.92);
+    final foreground = onTap == null
+        ? scheme.primary.withValues(alpha: 0.55)
+        : scheme.primary;
+    return ClipRRect(
+      borderRadius: AppRadius.radiusPill,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: AppRadius.radiusPill,
+            border: Border.all(color: borderColor, width: 0.8),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: AppRadius.radiusPill,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (loading)
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: foreground,
+                        ),
+                      )
+                    else
+                      Icon(icon, size: 18, color: foreground),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                  ),
-                  Icon(
-                    Icons.expand_more_rounded,
-                    size: 18,
-                    color: theme.colorScheme.primary,
-                  ),
-                ],
+                    if (trailingIcon != null)
+                      Icon(trailingIcon, size: 18, color: foreground),
+                  ],
+                ),
               ),
             ),
           ),
-          const Spacer(),
-          IconButton(
-            key: const ValueKey<String>('feed-shuffle'),
-            tooltip: '随心听',
-            onPressed: shuffling ? null : onShuffle,
-            icon: shuffling
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.shuffle_rounded),
-          ),
-        ],
+        ),
       ),
     );
   }

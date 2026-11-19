@@ -4,6 +4,20 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-19（首页随机刷新 + 底部浮动胶囊）
+
+### Fixed
+- **随机排序下拉刷新不重新随机**：控制器生命周期内 seed 固定（用于翻页稳定），
+  直接 refresh 会拿到同一页，表现为「刷新没反应」。现下拉刷新时**重新生成 seed
+  并重载第 1 页**（`random` / `betterRandom`），普通排序仍直接刷新。
+
+### Changed
+- 首页信息流「数据源 / 排序」与「随心听」从信息流内部工具条改为**页面底部左右的
+  浮动胶囊**：左下选择数据源 / 排序，右下随心听；半透明玻璃底 + 细描边，不随
+  信息流滚动；搜索预选框 / 搜索结果打开时自动隐藏；窄屏下文案省略不溢出，列表
+  底部留出安全区避免被胶囊压住。点击区域与原来的 `feed-sort-button` /
+  `feed-shuffle` key 保持一致。
+
 ## [Unreleased] - 2026-11-19（作品卡片编号 / 日期字号一致性修复）
 
 ### Fixed

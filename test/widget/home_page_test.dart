@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart'
-    show BorderRadius, BoxDecoration, Container, Theme, ValueKey;
+    show
+        BorderRadius,
+        BoxDecoration,
+        Container,
+        CustomScrollView,
+        RefreshIndicator,
+        RefreshIndicatorState,
+        Theme,
+        ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
@@ -62,6 +70,27 @@ void main() {
     expect(find.text('仅字幕'), findsNothing);
     expect(find.text('最新收录 · 降序'), findsOneWidget);
     expect(find.byKey(const ValueKey('feed-shuffle')), findsOneWidget);
+    // 两个按钮为页面底部左右的浮动胶囊，不随信息流滚动。
+    final viewSize = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final sortRect = tester.getRect(
+      find.byKey(const ValueKey('feed-sort-button')),
+    );
+    final shuffleRect = tester.getRect(
+      find.byKey(const ValueKey('feed-shuffle')),
+    );
+    expect(sortRect.left, lessThan(32), reason: '数据源/排序胶囊贴左下角');
+    expect(sortRect.bottom, greaterThan(viewSize.height - 80));
+    expect(shuffleRect.right, greaterThan(viewSize.width - 32));
+    expect(shuffleRect.bottom, greaterThan(viewSize.height - 80));
+    expect(shuffleRect.left, greaterThan(sortRect.right));
+    expect(
+      find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byKey(const ValueKey('feed-sort-button')),
+      ),
+      findsNothing,
+      reason: '浮动胶囊不应放进信息流滚动内容',
+    );
     // 首页不再有布局切换/列表分支。
     expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(find.byKey(ValueKey('work-row-${work.id}')), findsNothing);
@@ -122,6 +151,43 @@ void main() {
       findsNothing,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('随机排序下拉刷新会重新随机（换 seed 并重新请求第 1 页）', (tester) async {
+    harness.settings.updateHomeFeed(
+      source: HomeFeedSource.latest,
+      order: WorkOrder.random,
+      sort: SortDirection.desc,
+    );
+    await pumpHome(tester);
+
+    final initialCalls = harness.api.workCalls
+        .where((call) => call.order == WorkOrder.random)
+        .toList();
+    expect(initialCalls, isNotEmpty);
+    final beforeSeed = initialCalls.last.seed;
+    final beforeCount = initialCalls.length;
+    expect(beforeSeed, isNotNull);
+
+    final indicator = tester.state<RefreshIndicatorState>(
+      find.byType(RefreshIndicator),
+    );
+    indicator.show();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await pumpFrames(tester, count: 8);
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final calls = harness.api.workCalls
+        .where((call) => call.order == WorkOrder.random)
+        .toList();
+    expect(calls.length, greaterThan(beforeCount), reason: '刷新应重新请求');
+    expect(calls.last.page, 1);
+    expect(calls.last.seed, isNotNull);
+    expect(calls.last.seed, isNot(beforeSeed), reason: '随机排序刷新必须换 seed');
+    expect(tester.takeException(), isNull);
+    await drainImageCacheTimers(tester);
+    await flushTimers(tester);
   });
 
   testWidgets('首页信息流默认「最新收录」，不拉取热门 / 推荐区块', (tester) async {
