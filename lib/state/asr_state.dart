@@ -114,7 +114,11 @@ class AsrState extends ChangeNotifier {
   bool get isInitialized => _initialized;
 
   AsrFiletransApi get _filetransRunner =>
-      _filetrans ??= AsrFiletransService(services, audioService: _legacy);
+      _filetrans ??= AsrFiletransService(
+        services,
+        audioService: _legacy,
+        trackCache: _trackCache,
+      );
 
   // ---------------------------------------------------------------------------
   // 主文件名 key
@@ -570,6 +574,45 @@ class AsrState extends ChangeNotifier {
 
   /// 按可播放曲目查找任务。
   AsrJob? jobForTrack(PlayableTrack track) => _jobs[keyForTrack(track)];
+
+  /// 该曲目当前是否已有可用的 ASR 字幕（同步、不读磁盘）。
+  ///
+  /// 供详情页原始文件树的音频副行在行尾显示「已有 ASR 字幕」小图标：
+  /// - ASR 字幕按**主文件名**归属（[LyricKey.normalize]），同主文件名、不同后缀
+  ///   （mp3 / wav / flac…）的音频共享同一份字幕，因此默认都视为已有字幕；
+  /// - [subtitleEntries] 已加载时以字幕条目为准：同作品 + 同主文件名，且未被
+  ///   「生效音频范围」限制（[AsrSubtitleEntry.scopeLimited] 为 false），或限制
+  ///   列表包含当前 [PlayableTrack.key]。若同 key 条目存在但当前音频被排除，
+  ///   直接返回 false（条目的生效范围是最终结果，不再回退任务记录）；
+  /// - 字幕列表未加载、或已加载但没有同 key 条目时，回退到已完成的 [jobs]。
+  ///   这覆盖「刚生成完、字幕列表尚未重新扫描」以及字幕文件被删除 / 编辑等
+  ///   边界情况；同时兼容旧版任务以曲目 hash（[PlayableTrack.key]）为 key 的
+  ///   持久化数据（启动时通常已由 [_migrateJobKey] 迁移）。
+  bool hasGeneratedSubtitleFor(PlayableTrack track) {
+    final workId = track.work.id;
+    final lyricKey = LyricKey.normalize(track.title);
+    // 1) 字幕列表已加载：同 key 条目决定生效范围（含被排除的变种）。
+    if (subtitleEntriesLoaded) {
+      var matchedEntry = false;
+      for (final entry in subtitleEntries) {
+        if (entry.workId != workId) continue;
+        if (lyricKey.isEmpty || entry.lyricKey != lyricKey) continue;
+        matchedEntry = true;
+        if (!entry.scopeLimited || entry.scopeTrackKeys.contains(track.key)) {
+          return true;
+        }
+      }
+      if (matchedEntry) return false;
+    }
+    // 2) 回退：已完成任务记录（列表可能尚未刷新，或字幕文件已被删除/编辑）。
+    for (final job in jobs) {
+      if (job.status != AsrJobStatus.done) continue;
+      if (job.workId != workId) continue;
+      if (lyricKey.isNotEmpty && job.trackKey == lyricKey) return true;
+      if (job.trackKey == track.key) return true;
+    }
+    return false;
+  }
 
   bool isRunning(String lyricKey) => _jobs[lyricKey]?.isRunning ?? false;
 

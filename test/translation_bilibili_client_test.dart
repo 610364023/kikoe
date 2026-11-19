@@ -100,6 +100,15 @@ TranslationImage _image() => TranslationImage(
   mimeType: 'image/png',
 );
 
+/// 日文台词（含假名 → Nailong ja-zh 方向受支持）。
+List<String> _japaneseLines(int count) => <String>[
+  for (var i = 0; i < count; i++) 'これは${i + 1}行目のセリフです。',
+];
+
+/// 取提示词末尾 JSON 字符串数组（整段提示词把 jsonEncode(lines) 放最后）。
+List<String> _jsonArrayInPrompt(String prompt) =>
+    (jsonDecode(prompt.substring(prompt.indexOf('['))) as List).cast<String>();
+
 /// 固定译文假 API（不联网），用于 controller 缓存 key 测试。
 class _FixedApi implements TranslationApi {
   _FixedApi(this.result);
@@ -443,6 +452,117 @@ void main() {
       final client = _client(adapter);
       final result = await client.translateLines(<String>['耳かき', '添い寝']);
       expect(result, <String>['耳かき', '添い寝']);
+    });
+  });
+
+  group('translateWholeLines（整段字幕）', () {
+    test('25 行日文字幕：一次 Index-Nailong-2B 请求携带全部行并解析映射', () async {
+      final lines = _japaneseLines(25);
+      List<String>? requested;
+      final adapter = _FakeAdapter((options) async {
+        final body = _requestBody(options);
+        if (body['model'] != BilibiliTranslationClient.nailongModelId) {
+          fail('整段翻译不应走通用批量请求：${body['model']}');
+        }
+        expect(body.containsKey('max_tokens'), isFalse);
+        expect(
+          options.receiveTimeout,
+          BilibiliTranslationClient.defaultDocumentTimeout,
+        );
+        final prompt = _lastUserContent(options);
+        expect(prompt, contains('同一段音频 / 字幕'));
+        expect(prompt, contains('人名、称谓和术语一致'));
+        requested = _jsonArrayInPrompt(prompt);
+        return _json(
+          _completion(
+            jsonEncode(<String>[for (final line in requested!) '译:$line']),
+          ),
+        );
+      });
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(lines);
+
+      expect(adapter.callCount, 1);
+      expect(requested, lines);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+      final request = adapter.requests.single;
+      expect(
+        request.uri.toString(),
+        'https://index-translate.bilibili.com/v1/chat/completions',
+      );
+      expect(request.method, 'POST');
+      expect(
+        request.headers['User-Agent'],
+        BilibiliTranslationClient.userAgent,
+      );
+      expect(request.headers.containsKey('Authorization'), isFalse);
+      expect(_requestBody(request)['temperature'], 0.0);
+    });
+
+    test('不支持的方向（韩文→中文）：回退通用模型整段请求，仅一次', () async {
+      final lines = <String>[
+        for (var i = 0; i < 25; i++) '안녕하세요 ${i + 1}번째 자막입니다.',
+      ];
+      List<String>? requested;
+      final adapter = _FakeAdapter((options) async {
+        final body = _requestBody(options);
+        expect(body['model'], BilibiliModelSize.medium.id);
+        expect(body['max_tokens'], isA<int>());
+        requested = _jsonArrayInPrompt(_lastUserContent(options));
+        return _json(
+          _completion(
+            jsonEncode(<String>[for (final line in requested!) '译:$line']),
+          ),
+        );
+      });
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(lines);
+
+      expect(adapter.callCount, 1);
+      expect(requested, lines);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+    });
+
+    test('Nailong 返回非法 JSON 时回退通用整段请求', () async {
+      final lines = _japaneseLines(25);
+      final adapter = _FakeAdapter((options) async {
+        final body = _requestBody(options);
+        if (body['model'] == BilibiliTranslationClient.nailongModelId) {
+          return _json(_completion('这不是 JSON 数组'));
+        }
+        expect(body['model'], BilibiliModelSize.medium.id);
+        final requested = _jsonArrayInPrompt(_lastUserContent(options));
+        return _json(
+          _completion(
+            jsonEncode(<String>[for (final line in requested) '译:$line']),
+          ),
+        );
+      });
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(lines);
+
+      // 1 次 Nailong 失败 + 1 次通用整段成功。
+      expect(adapter.callCount, 2);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+    });
+
+    test('空行保留原样且不进入请求', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('["译文"]')),
+      );
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(<String>[
+        'これはセリフです。',
+        '',
+        '   ',
+      ]);
+
+      expect(result, <String>['译文', '', '   ']);
+      expect(adapter.callCount, 1);
+      expect(
+        _jsonArrayInPrompt(_lastUserContent(adapter.requests.single)),
+        <String>['これはセリフです。'],
+      );
     });
   });
 

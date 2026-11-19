@@ -68,6 +68,19 @@ abstract class ImageTranslationApi {
   Future<String?> translateImage(TranslationImage image);
 }
 
+/// 整段字幕/歌词翻译能力（可选接口）。
+///
+/// 与 [TranslationApi] 分开定义，现有 fake 实现无需被迫新增方法：调用方用
+/// `client is WholeSegmentTranslationApi` 判断渠道是否支持整段翻译。
+///
+/// 语义：把**所有行一次性**交给模型（不按 20 行分批、不做逐行缓存过滤），
+/// 让模型在整段上下文内保持人名 / 称谓 / 术语一致；返回值与入参等长，
+/// 失败项回退原文。ASR 字幕翻译优先走该接口。
+abstract class WholeSegmentTranslationApi {
+  /// 整段翻译多行字幕；返回与 [lines] 等长的列表，失败项回退原文。
+  Future<List<String>> translateWholeLines(List<String> lines);
+}
+
 /// LLM（OpenAI Chat Completions 兼容）翻译客户端。
 ///
 /// 默认对接 DeepSeek 官方端点，也可配置为任意兼容 API：
@@ -81,7 +94,7 @@ abstract class ImageTranslationApi {
 ///
 /// 失败策略：超时 / 5xx 自动重试 1 次；其余失败与拒答一律返回 null，
 /// 由上层（Controller / Widget）回退原文，绝不向 UI 抛错。
-class TranslationClient implements TranslationApi {
+class TranslationClient implements TranslationApi, WholeSegmentTranslationApi {
   TranslationClient({
     required String baseUrl,
     required String apiKey,
@@ -436,12 +449,40 @@ class TranslationClient implements TranslationApi {
     return result;
   }
 
+  /// 整段字幕翻译：所有非空行放进**一次** `_translateBatch` 请求（不分批），
+  /// 保留空行与原始顺序；模型整段解析失败时沿用 [_translateBatch] 的逐行兜底。
+  ///
+  /// 供 ASR 字幕翻译使用：整段上下文可显著提升人名 / 称谓 / 术语一致性。
+  @override
+  Future<List<String>> translateWholeLines(List<String> lines) async {
+    final result = List<String>.from(lines);
+    if (_disposed || apiKey.isEmpty) return result;
+    final indices = <int>[];
+    final texts = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isNotEmpty) {
+        indices.add(i);
+        texts.add(trimmed);
+      }
+    }
+    if (texts.isEmpty) return result;
+    final translated = await _translateBatch(texts, systemPrompt: _wholeSegmentSystemPrompt());
+    for (var i = 0; i < texts.length; i++) {
+      result[indices[i]] = i < translated.length ? translated[i] : texts[i];
+    }
+    return result;
+  }
+
   /// 批量翻译一组歌词行；任何失败都回退为原文。
-  Future<List<String>> _translateBatch(List<String> batch) async {
+  Future<List<String>> _translateBatch(
+    List<String> batch, {
+    String? systemPrompt,
+  }) async {
     final fallback = <String>[];
     if (batch.isEmpty) return fallback;
     final messages = <Map<String, String>>[
-      {'role': 'system', 'content': _batchSystemPrompt()},
+      {'role': 'system', 'content': systemPrompt ?? _batchSystemPrompt()},
       {'role': 'user', 'content': jsonEncode(batch)},
     ];
     // 批量解析失败（非网络问题）允许重试一次。
@@ -647,6 +688,16 @@ class TranslationClient implements TranslationApi {
         '4. 不要添加原文中不存在的内容。';
   }
 
+  String _wholeSegmentSystemPrompt() {
+    return '你是专业的翻译引擎。用户会给出同一段音频 / 字幕的完整 JSON 字符串数组，'
+        '请结合整段上下文逐条翻译成${targetLanguage.promptName}，并在全段范围内保持'
+        '人名、称谓与术语一致。\n'
+        '严格要求：\n'
+        '1. 只输出一个 JSON 字符串数组，元素数量与顺序必须与输入完全一致；\n'
+        '2. 每个元素只放对应那一行的译文，不要解释、不要使用 Markdown 代码块；\n'
+        '3. 不要合并、拆分或省略任何一行；空字符串返回空字符串，原文已是目标语言时原样返回；\n'
+        '4. 完整翻译所有内容，不要遗漏、概括或添加内容。';
+  }
   String _batchSystemPrompt() {
     return '你是专业的翻译引擎。用户会给出一个 JSON 字符串数组，请逐条翻译成'
         '${targetLanguage.promptName}。\n'

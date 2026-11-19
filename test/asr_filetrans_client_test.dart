@@ -6,13 +6,30 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/app_services.dart';
+import 'package:kikoe/core/utils/lyric_key.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
+import 'package:kikoe/data/models/track.dart';
+import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/asr/asr_client.dart';
 import 'package:kikoe/services/asr/asr_line_splitter.dart';
 import 'package:kikoe/services/asr/asr_filetrans_models.dart';
 import 'package:kikoe/services/asr/asr_filetrans_service.dart';
 import 'package:kikoe/services/asr/asr_job.dart';
+import 'package:kikoe/services/asr/asr_service.dart';
+import 'package:kikoe/services/asr/asr_upload_source.dart';
 import 'package:kikoe/services/asr/dashscope_filetrans_client.dart';
+import 'package:kikoe/services/markers/marker_store.dart';
+import 'package:kikoe/services/playback/persistent_playlist_store.dart';
+import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
+import 'package:kikoe/services/subtitle/lyric_cache.dart';
+import 'package:kikoe/services/subtitle/subtitle_repository.dart';
+import 'package:kikoe/services/tags/tag_catalog.dart';
+import 'package:kikoe/state/app_settings.dart';
+import 'package:kikoe/state/auth_state.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'helpers/fake_api.dart';
 
 /// 假 HttpClientAdapter：按请求路由返回预设响应并记录请求。
 class _FakeAdapter implements HttpClientAdapter {
@@ -182,6 +199,221 @@ Map<String, dynamic> _transcriptionJson() => <String, dynamic>{
   ],
   'usage': <String, dynamic>{'input_tokens': 5380, 'output_tokens': 848},
 };
+
+// ---------------------------------------------------------------------------
+// 上传来源选择（公开直链 / 同主文件名 MP3）测试辅助
+// ---------------------------------------------------------------------------
+
+const String _testOrigin = 'https://api.asmr.one';
+const String _testPublicCdn = 'https://raw.kiko-play-niptan.one';
+
+Work _testWork() => Work(id: 1707990, title: '测试作品');
+
+PlayableTrack _testTrack({
+  String title = '01.トラック.wav',
+  String? hash,
+  String? streamUrl,
+  String? downloadUrl,
+  String? lowQualityUrl,
+  List<String> groupPath = const <String>[],
+}) {
+  final work = _testWork();
+  return PlayableTrack(
+    work: work,
+    audio: TrackNode(
+      type: 'audio',
+      hash: hash ?? '1707990/1965671',
+      title: title,
+      workId: work.id,
+      workTitle: work.title,
+      durationSeconds: 60,
+      mediaStreamUrl: streamUrl,
+      mediaDownloadUrl: downloadUrl,
+      streamLowQualityUrl: lowQualityUrl,
+    ),
+    groupPath: groupPath,
+    index: 0,
+  );
+}
+
+/// 记录调用的假音频服务：不联网、不真正编码。
+class _TestAsrAudioService extends AsrService {
+  _TestAsrAudioService(super.services, this.dir);
+
+  final Directory dir;
+  final List<PlayableTrack> resolvedTracks = <PlayableTrack>[];
+  int compressCalls = 0;
+
+  @override
+  Future<File> resolveAudioFile(
+    PlayableTrack track, {
+    AsrCancelToken? cancelToken,
+    void Function(int received, int total)? onDownloadProgress,
+  }) async {
+    resolvedTracks.add(track);
+    final extension = LyricKey.extensionOf(track.rawTitle);
+    final file = File(
+      '${dir.path}/source_${resolvedTracks.length}.'
+      '${extension.isEmpty ? 'mp3' : extension}',
+    );
+    file.writeAsBytesSync(List<int>.filled(4096, 1));
+    onDownloadProgress?.call(4096, 4096);
+    return file;
+  }
+
+  @override
+  Future<File> compressWavToMp3(
+    File source, {
+    required String lyricKey,
+    AsrCancelToken? cancelToken,
+    void Function(double progress)? onProgress,
+  }) async {
+    compressCalls += 1;
+    final output = File('${dir.path}/compressed_$compressCalls.mp3');
+    output.writeAsBytesSync(List<int>.filled(1024, 2));
+    onProgress?.call(1);
+    return output;
+  }
+}
+
+/// 记录上传/提交请求的假客户端：查询直接返回成功，结果 JSON 固定。
+class _RecordingFiletransClient extends DashScopeFileTranscriptionClient {
+  _RecordingFiletransClient()
+    : super(
+        baseUrl: 'https://dashscope.aliyuncs.com',
+        apiKey: 'sk-test-dummy',
+        modelId: AsrFiletransModel.defaultId,
+      );
+
+  final List<String> submittedUrls = <String>[];
+  final List<File> uploadedFiles = <File>[];
+
+  /// 非空时下一次 submitTask 抛出该错误（用于直链回退测试）。
+  AsrException? nextSubmitError;
+
+  @override
+  Future<String> uploadAudio(
+    File file, {
+    required String workId,
+    required String trackKey,
+    void Function(int sent, int total)? onSendProgress,
+    CancelToken? cancelToken,
+  }) async {
+    uploadedFiles.add(file);
+    onSendProgress?.call(100, 100);
+    return 'oss://fake-upload/${file.uri.pathSegments.last}';
+  }
+
+  @override
+  Future<AsrSubmitResult> submitTask(
+    String ossUrl, {
+    required List<String> languageHints,
+    required bool systemReservedFilter,
+    CancelToken? cancelToken,
+  }) async {
+    submittedUrls.add(ossUrl);
+    final error = nextSubmitError;
+    if (error != null) {
+      nextSubmitError = null;
+      throw error;
+    }
+    return const AsrSubmitResult(taskId: 'task-test', taskStatus: 'PENDING');
+  }
+
+  @override
+  Future<AsrTaskSnapshot> queryTask(
+    String taskId, {
+    CancelToken? cancelToken,
+  }) async {
+    return const AsrTaskSnapshot(
+      taskId: 'task-test',
+      status: 'SUCCEEDED',
+      transcriptionUrl: 'https://result.example.com/result.json',
+    );
+  }
+
+  @override
+  Future<Map<String, dynamic>> downloadTranscription(
+    String url, {
+    CancelToken? cancelToken,
+  }) async {
+    return _transcriptionJson();
+  }
+}
+
+Future<AppServices> _buildTestServices() async {
+  SharedPreferences.setMockInitialValues(<String, Object>{});
+  final settings = await AppSettings.load();
+  final api = FakeKikoeruApi();
+  final cache = LyricCache();
+  return AppServices(
+    settings: settings,
+    auth: AuthState(api: api, settings: settings),
+    api: api,
+    lyricCache: cache,
+    subtitles: SubtitleRepository(api: api, cache: cache),
+    tagCatalog: TagCatalog(api: api),
+    markerStore: MarkerStore(),
+    persistentPlaylist: PersistentPlaylistStore(),
+    dedicatedPlaylists: DedicatedPlaylistStore(),
+  );
+}
+
+AsrFiletransConfig _testConfig({bool compressWavToMp3 = true}) {
+  return AsrFiletransConfig(
+    baseUrl: 'https://dashscope.aliyuncs.com',
+    apiKey: 'sk-test-dummy',
+    modelId: AsrFiletransModel.defaultId,
+    pollInterval: Duration.zero,
+    maxPollDuration: const Duration(seconds: 5),
+    autoSave: false,
+    compressWavToMp3: compressWavToMp3,
+  );
+}
+
+/// 一次文件转写测试所需的假服务/假音频。
+class _FiletransHarness {
+  _FiletransHarness({
+    required this.services,
+    required this.audio,
+    required this.client,
+    required this.service,
+  });
+
+  final AppServices services;
+  final _TestAsrAudioService audio;
+  final _RecordingFiletransClient client;
+  final AsrFiletransService service;
+}
+
+Future<_FiletransHarness> _buildFiletransHarness({
+  required Directory dir,
+  List<TrackNode> tree = const <TrackNode>[],
+  bool failTree = false,
+  AsrException? submitError,
+}) async {
+  final services = await _buildTestServices();
+  final audio = _TestAsrAudioService(services, dir);
+  final client = _RecordingFiletransClient()..nextSubmitError = submitError;
+  final service = AsrFiletransService(
+    services,
+    audioService: audio,
+    uploadSourceResolver: AsrUploadSourceResolver(
+      apiOrigin: () => services.api.origin,
+      fetchTracks: (workId) async {
+        if (failTree) throw StateError('tree unavailable');
+        return tree;
+      },
+    ),
+    clientFactory: (baseUrl, apiKey, modelId) => client,
+  );
+  return _FiletransHarness(
+    services: services,
+    audio: audio,
+    client: client,
+    service: service,
+  );
+}
 
 void main() {
   group('AsrFiletransModel / AsrLanguageOptions', () {
@@ -976,6 +1208,454 @@ void main() {
       expect(restored.srtPath, 'a.asr.srt');
       expect(restored.elapsed, const Duration(seconds: 3));
       expect(restored.workJson?['title'], '作品');
+    });
+  });
+
+  group('公开直链 / 同主文件名 MP3 规则（纯函数）', () {
+    test('公开直链判定：跨域 CDN 可直传，同源/内网/相对地址拒绝', () {
+      expect(
+        AsrDirectUrlRules.isPublicDirect(
+          '$_testPublicCdn/media/download/daily/1707990/1965671/file.wav',
+          apiOrigin: _testOrigin,
+        ),
+        isTrue,
+      );
+      // 自定义服务器的第三方公开 CDN。
+      expect(
+        AsrDirectUrlRules.isPublicDirect(
+          'http://cdn.example.com/audio/a.mp3',
+          apiOrigin: 'https://kikoeru.example.com',
+        ),
+        isTrue,
+      );
+      // 同源媒体需要 Bearer 鉴权，百炼拉取只会得到 401。
+      for (final url in <String>[
+        '$_testOrigin/api/media/download/1707990/1965671',
+        '$_testOrigin/api/media/stream/1707990/1965671',
+      ]) {
+        expect(
+          AsrDirectUrlRules.isPublicDirect(url, apiOrigin: _testOrigin),
+          isFalse,
+          reason: url,
+        );
+      }
+      // 内网 / localhost / 非法地址。
+      for (final url in <String>[
+        'http://localhost:8888/api/media/stream/1/2',
+        'http://127.0.0.1/a.mp3',
+        'http://192.168.1.20:8888/a.mp3',
+        'http://10.0.0.2/a.mp3',
+        'http://172.20.0.5/a.mp3',
+        'http://169.254.1.1/a.mp3',
+        'http://[::1]:8888/a.mp3',
+        '/api/media/stream/1/2',
+        'oss://bucket/a.mp3',
+        '',
+      ]) {
+        expect(
+          AsrDirectUrlRules.isPublicDirect(url, apiOrigin: _testOrigin),
+          isFalse,
+          reason: url,
+        );
+      }
+    });
+
+    test('resolveFor 优先 mediaDownloadUrl，其次跨域公开 stream', () {
+      final preferDownload = TrackNode(
+        type: 'audio',
+        title: 'a.wav',
+        mediaStreamUrl: 'https://stream.example.com/a.wav',
+        mediaDownloadUrl: '$_testPublicCdn/a.wav',
+      );
+      expect(
+        AsrDirectUrlRules.resolveFor(preferDownload, apiOrigin: _testOrigin),
+        '$_testPublicCdn/a.wav',
+      );
+      final streamOnly = TrackNode(
+        type: 'audio',
+        title: 'a.wav',
+        mediaStreamUrl: 'https://stream.example.com/a.wav',
+        mediaDownloadUrl: '$_testOrigin/api/media/download/a.wav',
+      );
+      expect(
+        AsrDirectUrlRules.resolveFor(streamOnly, apiOrigin: _testOrigin),
+        'https://stream.example.com/a.wav',
+      );
+      // 全部同源 → 无直链，只能走下载上传。
+      expect(
+        AsrDirectUrlRules.resolveFor(
+          TrackNode(
+            type: 'audio',
+            title: 'a.wav',
+            mediaStreamUrl: '$_testOrigin/api/media/stream/a',
+            mediaDownloadUrl: '$_testOrigin/api/media/download/a',
+          ),
+          apiOrigin: _testOrigin,
+        ),
+        '',
+      );
+      // origin 无法解析 → 保守拒绝（无法确认是否同源需要鉴权）。
+      expect(AsrDirectUrlRules.resolveFor(preferDownload, apiOrigin: ''), '');
+    });
+
+    test('buildSubmitBody 把公开直链原样写入 file_urls（无需 oss://）', () {
+      const directUrl =
+          '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav';
+      final body = DashScopeFileTranscriptionClient.buildSubmitBody(
+        modelId: AsrFiletransModel.defaultId,
+        ossUrl: directUrl,
+        languageHints: <String>['ja'],
+        systemReservedFilter: false,
+      );
+      final input = body['input'] as Map<String, dynamic>;
+      expect(input['file_urls'], <String>[directUrl]);
+    });
+
+    test('同主文件名 MP3：扩展名大小写/排除当前节点/不同词干不误选/同目录优先', () {
+      final wav = TrackNode(
+        type: 'audio',
+        hash: 'w/1',
+        title: '01.トラック.WAV',
+        mediaStreamUrl: '$_testOrigin/api/media/stream/w/1',
+      );
+      final mp3OtherFolder = TrackNode(
+        type: 'audio',
+        hash: 'w/2',
+        title: '01.トラック.MP3',
+        mediaStreamUrl: '$_testOrigin/api/media/stream/w/2',
+      );
+      final mp3SameFolder = TrackNode(
+        type: 'audio',
+        hash: 'w/3',
+        title: '01.トラック.mp3',
+        mediaStreamUrl: '$_testOrigin/api/media/stream/w/3',
+      );
+      final differentStem = TrackNode(
+        type: 'audio',
+        hash: 'w/4',
+        title: '02.別の曲.mp3',
+        mediaStreamUrl: '$_testOrigin/api/media/stream/w/4',
+      );
+      final nodes = <TrackNode>[
+        TrackNode(type: 'folder', title: 'mp3', children: [mp3OtherFolder]),
+        TrackNode(
+          type: 'folder',
+          title: 'wav',
+          children: [wav, mp3SameFolder],
+        ),
+        TrackNode(
+          type: 'folder',
+          title: 'other',
+          children: [differentStem],
+        ),
+      ];
+      final match = AsrSiblingMp3.find(
+        nodes,
+        normalizedTitle: LyricKey.normalize(wav.displayTitle),
+        excludeKey: wav.key,
+        preferGroupPath: const <String>['wav'],
+      );
+      expect(match, isNotNull);
+      // 同目录候选优先于遍历顺序更早的其他目录候选。
+      expect(match!.node.hash, 'w/3');
+      // 没有同目录候选时取遍历顺序第一个。
+      final crossFolder = AsrSiblingMp3.find(
+        nodes,
+        normalizedTitle: LyricKey.normalize(wav.displayTitle),
+        excludeKey: wav.key,
+      );
+      expect(crossFolder!.node.hash, 'w/2');
+      // 不同词干不误选。
+      expect(
+        AsrSiblingMp3.find(
+          nodes,
+          normalizedTitle: '02.別の曲',
+          excludeKey: 'x',
+        )!.node.hash,
+        'w/4',
+      );
+      // 只有当前节点同主文件名 → 不选自己。
+      expect(
+        AsrSiblingMp3.find(
+          <TrackNode>[wav],
+          normalizedTitle: LyricKey.normalize(wav.displayTitle),
+          excludeKey: wav.key,
+        ),
+        isNull,
+      );
+    });
+  });
+
+  group('AsrUploadSourceResolver（同主文件名 MP3 + 公开直链）', () {
+    PlayableTrack wavTrack() => _testTrack(
+      title: '01.トラック.wav',
+      hash: 'w/1',
+      streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+      downloadUrl: '$_testOrigin/api/media/download/1707990/1965671',
+      groupPath: const <String>['wav'],
+    );
+
+    test('wav 原曲目 + 同主文件名 mp3：选 mp3，并用 mp3 的公开直链', () async {
+      final original = wavTrack();
+      final mp3 = TrackNode(
+        type: 'audio',
+        hash: 'w/2',
+        title: '01.トラック.mp3',
+        workId: 1707990,
+        durationSeconds: 60,
+        mediaStreamUrl: '$_testOrigin/api/media/stream/1707990/1965672',
+        mediaDownloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965672/a.mp3',
+      );
+      final resolver = AsrUploadSourceResolver(
+        apiOrigin: () => _testOrigin,
+        fetchTracks: (_) async => <TrackNode>[
+          TrackNode(type: 'folder', title: 'mp3', children: [mp3]),
+          TrackNode(type: 'folder', title: 'wav', children: [original.audio]),
+        ],
+      );
+      final source = await resolver.resolve(original);
+      expect(source.usedSiblingMp3, isTrue);
+      expect(source.track.rawTitle, '01.トラック.mp3');
+      expect(
+        source.directUrl,
+        '$_testPublicCdn/media/download/daily/1707990/1965672/a.mp3',
+      );
+    });
+
+    test('mp3 无公开直链、原 wav 有公开直链：仍优先上传 MP3，不用 wav 直链', () async {
+      final original = _testTrack(
+        title: '01.トラック.wav',
+        hash: 'w/1',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+        groupPath: const <String>['wav'],
+      );
+      final mp3 = TrackNode(
+        type: 'audio',
+        hash: 'w/2',
+        title: '01.トラック.mp3',
+        mediaStreamUrl: '$_testOrigin/api/media/stream/1707990/1965672',
+      );
+      final resolver = AsrUploadSourceResolver(
+        apiOrigin: () => _testOrigin,
+        fetchTracks: (_) async => <TrackNode>[
+          TrackNode(type: 'folder', title: 'mp3', children: [mp3]),
+        ],
+      );
+      final source = await resolver.resolve(original);
+      expect(source.usedSiblingMp3, isTrue);
+      expect(source.track.rawTitle, '01.トラック.mp3');
+      expect(source.directUrl, isEmpty);
+    });
+
+    test('文件树读取失败：退回原曲目，不抛错并保留原曲目公开直链', () async {
+      final original = _testTrack(
+        title: '01.トラック.wav',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+      );
+      final resolver = AsrUploadSourceResolver(
+        apiOrigin: () => _testOrigin,
+        fetchTracks: (_) async => throw StateError('tree unavailable'),
+      );
+      final source = await resolver.resolve(original);
+      expect(source.usedSiblingMp3, isFalse);
+      expect(identical(source.track, original), isTrue);
+      expect(
+        source.directUrl,
+        '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+      );
+    });
+  });
+
+  group('文件转写上传来源（假客户端 / 假音频，不联网）', () {
+    late Directory root;
+
+    setUpAll(() {
+      root = Directory.systemTemp.createTempSync('kikoe_asr_upload_');
+    });
+
+    tearDownAll(() {
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    test('公开直链：不下载、不压缩、不上传，直接把直链交给 file_urls', () async {
+      final track = _testTrack(
+        title: '01.トラック.wav',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+      );
+      final harness = await _buildFiletransHarness(dir: root);
+      final messages = <String>[];
+      final statuses = <AsrJobStatus>[];
+      var submittedTaskId = '';
+      final result = await harness.service.transcribeFiletrans(
+        work: track.work,
+        track: track,
+        config: _testConfig(),
+        onProgress: (update) {
+          messages.add(update.message);
+          statuses.add(update.status);
+        },
+        onTaskSubmitted: (taskId) => submittedTaskId = taskId,
+      );
+      expect(harness.audio.resolvedTracks, isEmpty, reason: '不应下载音频');
+      expect(harness.audio.compressCalls, 0, reason: '不应压缩音频');
+      expect(harness.client.uploadedFiles, isEmpty, reason: '不应上传音频');
+      expect(harness.client.submittedUrls, <String>[
+        track.audio.mediaDownloadUrl!,
+      ]);
+      expect(submittedTaskId, 'task-test');
+      expect(result.taskId, 'task-test');
+      expect(result.sentenceCount, greaterThan(0));
+      expect(
+        messages.any((message) => message.contains('使用服务端直链，跳过下载与上传')),
+        isTrue,
+      );
+      expect(statuses, isNot(contains(AsrJobStatus.uploading)));
+    });
+
+    test('同源媒体（需要鉴权）不是直链：回退下载 → WAV 压缩 → 上传', () async {
+      final track = _testTrack(
+        title: '01.トラック.wav',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl: '$_testOrigin/api/media/download/1707990/1965671',
+      );
+      final harness = await _buildFiletransHarness(dir: root);
+      final messages = <String>[];
+      await harness.service.transcribeFiletrans(
+        work: track.work,
+        track: track,
+        config: _testConfig(),
+        onProgress: (update) => messages.add(update.message),
+      );
+      expect(harness.audio.resolvedTracks.single.rawTitle, '01.トラック.wav');
+      expect(harness.audio.compressCalls, 1);
+      expect(harness.client.uploadedFiles.single.path, endsWith('.mp3'));
+      expect(
+        harness.client.submittedUrls.single,
+        startsWith('oss://fake-upload/'),
+      );
+      expect(
+        messages.any((message) => message.contains('正在上传音频')),
+        isTrue,
+      );
+    });
+
+    test('同主文件名 MP3：上传源为 mp3，跳过 WAV 压缩', () async {
+      final wavNode = TrackNode(
+        type: 'audio',
+        hash: 'w/1',
+        title: '01.トラック.wav',
+        workId: 1707990,
+        durationSeconds: 60,
+        mediaStreamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+      );
+      final mp3Node = TrackNode(
+        type: 'audio',
+        hash: 'w/2',
+        title: '01.トラック.mp3',
+        workId: 1707990,
+        durationSeconds: 60,
+        mediaStreamUrl: '$_testOrigin/api/media/stream/1707990/1965672',
+      );
+      final original = PlayableTrack(
+        work: _testWork(),
+        audio: wavNode,
+        groupPath: const <String>['wav'],
+        index: 0,
+      );
+      final harness = await _buildFiletransHarness(
+        dir: root,
+        tree: <TrackNode>[
+          TrackNode(type: 'folder', title: 'mp3', children: [mp3Node]),
+          TrackNode(type: 'folder', title: 'wav', children: [wavNode]),
+        ],
+      );
+      final messages = <String>[];
+      await harness.service.transcribeFiletrans(
+        work: original.work,
+        track: original,
+        config: _testConfig(),
+        onProgress: (update) => messages.add(update.message),
+      );
+      expect(harness.audio.resolvedTracks.single.rawTitle, '01.トラック.mp3');
+      expect(harness.audio.compressCalls, 0, reason: 'MP3 无需再压缩');
+      expect(harness.client.uploadedFiles.single.path, endsWith('.mp3'));
+      expect(
+        harness.client.submittedUrls.single,
+        startsWith('oss://fake-upload/'),
+      );
+      expect(
+        messages.any((message) => message.contains('同主文件名 MP3')),
+        isTrue,
+      );
+    });
+
+    test('直链提交被立即拒绝：回退下载上传后用临时存储 URL 再次提交', () async {
+      final track = _testTrack(
+        title: '01.トラック.wav',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+      );
+      final harness = await _buildFiletransHarness(
+        dir: root,
+        submitError: const AsrException(
+          '文件地址不可访问',
+          kind: AsrErrorKind.badResponse,
+        ),
+      );
+      final messages = <String>[];
+      final result = await harness.service.transcribeFiletrans(
+        work: track.work,
+        track: track,
+        config: _testConfig(),
+        onProgress: (update) => messages.add(update.message),
+      );
+      expect(harness.client.submittedUrls.length, 2);
+      expect(
+        harness.client.submittedUrls.first,
+        track.audio.mediaDownloadUrl,
+      );
+      expect(
+        harness.client.submittedUrls.last,
+        startsWith('oss://fake-upload/'),
+      );
+      expect(harness.client.uploadedFiles, isNotEmpty);
+      expect(
+        messages.any((message) => message.contains('直链提交失败')),
+        isTrue,
+      );
+      expect(result.taskId, 'task-test');
+    });
+
+    test('取消令牌已取消：直链模式在提交前中止', () async {
+      final track = _testTrack(
+        title: '01.トラック.wav',
+        streamUrl: '$_testOrigin/api/media/stream/1707990/1965671',
+        downloadUrl:
+            '$_testPublicCdn/media/download/daily/1707990/1965671/a.wav',
+      );
+      final harness = await _buildFiletransHarness(dir: root);
+      final token = AsrCancelToken()..cancel();
+      await expectLater(
+        harness.service.transcribeFiletrans(
+          work: track.work,
+          track: track,
+          config: _testConfig(),
+          cancelToken: token,
+        ),
+        throwsA(isA<AsrCanceledException>()),
+      );
+      expect(harness.client.submittedUrls, isEmpty);
+      expect(harness.audio.resolvedTracks, isEmpty);
     });
   });
 }

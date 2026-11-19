@@ -124,9 +124,7 @@ void main() {
       );
       // 用户若直接粘贴完整 chat 端点，测试连接仍探测 Base 下的 /models。
       expect(
-        TranslationClient.modelsEndpoint(
-          'https://host/v1/chat/completions',
-        ),
+        TranslationClient.modelsEndpoint('https://host/v1/chat/completions'),
         'https://host/v1/models',
       );
     });
@@ -305,9 +303,7 @@ void main() {
     });
 
     test('自定义 Endpoint 使用 /v1 基址拼接', () async {
-      final adapter = _FakeAdapter(
-        (options) async => _json(_completion('译文')),
-      );
+      final adapter = _FakeAdapter((options) async => _json(_completion('译文')));
       final client = TranslationClient(
         baseUrl: 'https://llm.example.com/v1',
         apiKey: 'sk-test-key',
@@ -495,6 +491,59 @@ void main() {
       final client = _client(adapter);
       final result = await client.translateLines(['耳かき', '添い寝']);
       expect(result, ['耳かき', '添い寝']);
+    });
+  });
+
+  group('translateWholeLines（整段字幕）', () {
+    test('25 行一次性整段请求（不按 20 行分批），返回等长映射', () async {
+      final lines = <String>[for (var i = 1; i <= 25; i++) 'テスト$i'];
+      final adapter = _FakeAdapter((options) async {
+        final sent = (jsonDecode(_lastUserContent(options)) as List)
+            .cast<String>();
+        return _json(
+          _completion(jsonEncode(<String>[for (final line in sent) '译:$line'])),
+        );
+      });
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(lines);
+
+      // 25 > maxBatchSize(20)，但整段语义只发一次请求。
+      expect(TranslationClient.maxBatchSize, 20);
+      expect(adapter.callCount, 1);
+      expect(jsonDecode(_lastUserContent(adapter.requests.single)), lines);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+    });
+
+    test('空行保留原样且不进入请求', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('["掏耳朵"]')),
+      );
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(<String>[
+        '耳かき',
+        '',
+        '   ',
+      ]);
+
+      expect(result, <String>['掏耳朵', '', '   ']);
+      expect(adapter.callCount, 1);
+      expect(jsonDecode(_lastUserContent(adapter.requests.single)), <String>[
+        '耳かき',
+      ]);
+    });
+
+    test('整段 JSON 解析失败时沿用逐行兜底', () async {
+      final adapter = _FakeAdapter((options) async {
+        final user = _lastUserContent(options);
+        if (user.startsWith('[')) {
+          return _json(_completion('这不是 JSON'));
+        }
+        if (user == '耳かき') return _json(_completion('掏耳朵'));
+        return _json(_completion('陪睡'));
+      });
+      final client = _client(adapter);
+      final result = await client.translateWholeLines(['耳かき', '添い寝']);
+      expect(result, ['掏耳朵', '陪睡']);
     });
   });
 }

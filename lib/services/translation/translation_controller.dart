@@ -275,6 +275,9 @@ class TranslationController extends ChangeNotifier {
   }
 
   /// 批量翻译歌词/字幕行，返回与 [lines] 等长的列表；失败项回退原文。
+  ///
+  /// 注意：这是**分批（20 行一批）+ 先查缓存**的通用行为；ASR 字幕翻译请走
+  /// [translateLyricLines]，它会整段一次性发送以保证人名 / 称谓一致。
   Future<List<String>> translateLines(List<String> lines) async {
     final result = List<String>.from(lines);
     if (lines.isEmpty) return result;
@@ -403,12 +406,72 @@ class TranslationController extends ChangeNotifier {
     );
   }
 
-  /// 供 ASR 生成歌词后预热译文缓存。
+  /// 整段翻译 ASR 歌词 / 字幕行（手动翻译与生成后预热共用）。
   ///
-  /// 与 [translateLines] 等价（lyrics 场景渠道），调用方无需 await 即可后台
-  /// 预热：`unawaited(controller.translateLyricLines(lines));`
-  Future<List<String>> translateLyricLines(List<String> lines) =>
-      translateLines(lines);
+  /// 与 [translateLines] 的区别：**不按 20 行一批、也不先查缓存过滤**，
+  /// 所有需要翻译的行一次性交给渠道的 [WholeSegmentTranslationApi]，让模型在
+  /// 整段上下文内保持人名 / 称谓 / 术语一致。
+  ///
+  /// - 已是目标语言 / 空行保持原文，不进入请求；
+  /// - 渠道未实现整段接口（或整段调用异常）时回退现有 [translateLines] 行为；
+  /// - 结果按原始下标回填，真正发生变化的译文写入逐行缓存，供其它路径复用；
+  /// - 返回与入参等长的列表，失败项回退原文。
+  Future<List<String>> translateLyricLines(List<String> lines) async {
+    final result = List<String>.from(lines);
+    if (lines.isEmpty) return result;
+    await initialize();
+    if (_disposed || !isSceneAvailable(TranslationScene.lyrics)) {
+      return result;
+    }
+    final indices = <int>[];
+    final texts = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isEmpty) continue;
+      // 已经是目标语言的行直接保留原文，不进入整段请求。
+      if (TranslationLanguageDetector.isTargetLanguage(
+        trimmed,
+        targetLanguage,
+      )) {
+        continue;
+      }
+      indices.add(i);
+      texts.add(trimmed);
+    }
+    if (texts.isEmpty) return result;
+
+    final client = _clientForScene(TranslationScene.lyrics);
+    // 渠道不支持整段翻译：保持原有批量（20 行一批）行为。
+    if (client is! WholeSegmentTranslationApi) {
+      return translateLines(lines);
+    }
+    try {
+      // 整段一次性请求（含所有待译行，保证上下文与译名一致）。
+      final translated = await (client as WholeSegmentTranslationApi)
+          .translateWholeLines(texts);
+      if (_disposed) return result;
+      if (translated.length != texts.length) {
+        // 结果长度异常：回退原有批量行为，避免错位。
+        return translateLines(lines);
+      }
+      for (var i = 0; i < texts.length; i++) {
+        final raw = translated[i].trim();
+        final original = lines[indices[i]];
+        // 失败 / 未变化（含逐行回退的原文）保留原始行；否则采用译文。
+        final value = raw.isEmpty || raw == texts[i] ? original : raw;
+        result[indices[i]] = value;
+        // 只缓存真正发生变化的译文，避免把“失败回退的原文”永久缓存。
+        if (value != original) {
+          _cache?.put(_cacheKey(TranslationScene.lyrics, texts[i]), value);
+        }
+      }
+      _notify();
+      return result;
+    } catch (_) {
+      // 整段调用异常：回退原有批量行为。
+      return translateLines(lines);
+    }
+  }
 
   /// 翻译专辑模式播放列表中的曲目名（只保留主名称，独立缓存）。
   ///

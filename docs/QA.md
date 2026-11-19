@@ -201,9 +201,20 @@
 | 短行合并 | 拆分后短于 `minLineUnits` 且间隔 ≤600ms 的相邻行合并；跨大段静音保留分行；默认上限内长句尽量保持单行 | `asr_line_splitter_test` 默认长句单行、窄上限分行、短句跨句合并用例 |
 | ASR 译文行 | 手动翻译写入的译文 LRC/SRT 同样清理行末 `。，、`，不改变内部标点与行数 | `asr_translation_test`（8）、`asr_subtitle_management_test`（7，按窄上限重新拆分后文本保留） |
 
+### 1.18 字幕整段翻译 / ASR 直链与 MP3 优先 / 详情副行状态图标（2026-11-19）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 字幕整段翻译（LLM） | ASR 字幕手动翻译不再按 20 行一批：所有待译行放进**一次**请求（JSON 数组）；`WholeSegmentTranslationApi` 可选接口，整段上下文保持人名 / 称谓一致；整段解析失败才逐行兜底 | `translation_client_test`（30：25 行 1 次请求、空行保留、整段失败逐行兜底）、`translation_controller_test`（36：25 行 1 次整段调用、映射/缓存/回退） |
+| 字幕整段翻译（B 站 Nailong） | 方向可判定时整段用 **Index-Nailong-2B**（262144 ctx、10 分钟超时、不传 max_tokens）发送 `buildWholeSegmentPrompt`，要求等长同序 JSON 数组、全段人名/术语一致、不合并/拆分；方向不支持或解析失败回退一次通用 Index-Translate 整段请求；再失败逐行兜底 | `translation_bilibili_client_test`（38：Nailong 请求体、提示词 JSON、25 行一次请求、方向回退、非法 JSON 回退）、`translation_bing_client_test`（18：整段一次 POST） |
+| ASR 公开直链 | `mediaDownloadUrl` 等候选仅接受绝对 http(s)、非 localhost/私网、host 与当前 API origin 不同的公开 CDN；命中时直接提交给 DashScope `input.file_urls`，跳过下载 / WAV 压缩 / OSS 上传；同源媒体因需要 Bearer 鉴权永不直传；直链提交被服务端立即拒绝时本次任务回退常规上传 | `asr_filetrans_client_test`（37：公开/同源/私网规则、`buildSubmitBody` 直链、直链路径 0 下载/0 压缩/0 上传、取消、直链拒绝回退） |
+| 同主文件名 MP3 优先 | 文件树中查找同作品、同归一化主文件名、`.mp3` 的音频节点（同目录优先）；存在即作为上传源，避免下载/压缩整段 WAV；**即使原 WAV 有公开直链，也优先上传现成 MP3**；只有找不到 MP3 时才使用原曲目直链 | `asr_filetrans_client_test`（37：同词干 MP3 选择、同目录优先、mp3 无直链时不上传原 WAV 直链、服务级上传源为 mp3 且压缩 0 次、文件树失败回退原曲目） |
+| 详情树 ASR 字幕图标 | 音频文件有已生成 ASR 字幕时，副信息行在合并字幕后显示 `graphic_eq` 小图标（Tooltip「已有 ASR 字幕」）；按主文件名共享；生效范围限制时只对包含的 trackKey 显示；字幕条目已加载时范围优先于 jobs 回退 | `detail_file_tree_test`（24：done job 显示、同作品其它曲目/其它作品不显示、scope 限制排除、条目删除后 job 回退） |
+| 详情树已下载图标 | 「已下载」`download_done` 小图标从行尾移入副信息行内联（字幕/ASR 图标之后，跟随文字换行，不贴右边缘）；下载中转圈、失败红叹号仍保留 | `detail_file_tree_test`（24：已下载图标 key、位于 meta Wrap 内、`vtt` 之后、不再贴行尾；未下载不显示） |
+
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 628 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 653 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -227,23 +238,23 @@
 | `collection_sync_test.dart` | 14 | 云端收藏同步：只拉取 `filter=marked`（收听进度不导入）、云端→本地合并、本地→云端推送、删除移除、分页、并发保护、失败降级、`favoritesSyncUnavailable`、自动同步冷却与强制刷新、收藏联动、FavoriteEntry JSON 兼容 |
 | `downloads_engine_test.dart` | 7 | 下载自动重试（5xx 2s/4s、4xx 不重试）、恢复续传、去重、错误文案、取消 |
 | `work_cover_test.dart` | 12 | 4:3 兜底、真实比例注入与缓存、徽章开关、`coverUrl`/`CoverSize`、NSFW 模糊 |
-| `translation_client_test.dart` | 25 | DeepSeek 客户端：端点拼接、请求体（模型/思考等级/目标语言）、错误与拒答启发式回退原文 |
-| `translation_bing_client_test.dart` | 16 | **新增**：Bing 免费通道端点/语言映射/响应解析/错误回退 |
+| `translation_client_test.dart` | 30 | DeepSeek 客户端：端点拼接、请求体（模型/思考等级/目标语言）、错误与拒答启发式回退原文；**整段 `translateWholeLines` 一次请求（25 行不按 20 行分批）、整段解析失败逐行兜底** |
+| `translation_bing_client_test.dart` | 18 | **新增**：Bing 免费通道端点/语言映射/响应解析/错误回退 |
 | `translation_detector_test.dart` | 15 | **新增**：目标语言检测（中/日/英、含大量 ASCII 的台本识别中文、已是目标语言跳过） |
-| `translation_controller_test.dart` | 32 | **新增**：多场景渠道选择（DeepSeek / Bing / 哔哩哔哩）、缓存、无分块、批量行翻译、测试连接三渠道；**哔哩哔哩模型尺寸缓存 key、图片翻译首次/缓存/forceRefresh、图片场景关闭与渠道不支持、setBilibiliModel 持久化** |
-| `translation_bilibili_client_test.dart` | 34 | **新增**：哔哩哔哩 Index-Translate 端点/三档模型标识、官方提示词（文本 / 文件名约束 / JSON 数组批量 / 图片严格只译文字 + `NO_TEXT`）、无鉴权 + 官方 UA + `enable_thinking=false`、重试、图片 `image_url` base64 data URL、思维链清理与无文字标记 |
+| `translation_controller_test.dart` | 36 | 多场景渠道选择（DeepSeek / Bing / 哔哩哔哩）、缓存、批量行翻译、测试连接三渠道；**ASR 字幕整段 `translateLyricLines`（25 行一次整段、缓存/空行/目标语言跳过、渠道不支持与异常回退）、哔哩哔哩模型尺寸缓存 key、图片翻译缓存/forceRefresh** |
+| `translation_bilibili_client_test.dart` | 38 | **新增**：哔哩哔哩 Index-Translate 端点/三档模型标识、官方提示词（文本 / 文件名约束 / JSON 数组批量 / 图片严格只译文字 + `NO_TEXT`）、无鉴权 + 官方 UA + `enable_thinking=false`、重试、图片 `image_url` base64 data URL、思维链清理与无文字标记；**整段字幕 `translateWholeLines` 用 `Index-Nailong-2B` + `buildWholeSegmentPrompt`（同段人名一致、等长 JSON 数组），方向不支持/解析失败回退通用整段** |
 | `translation_image_test.dart` | 5 | **新增**：图片 MIME 文件头识别、空/未知字节报错、小图原样返回、超大图按最长边 1600 缩小并重编码 PNG、自定义 maxEdge |
 | `translation_image_panel_test.dart` | 5 | **新增**：图片翻译并列面板（加载→译文、模型尺寸切换重译、无文字提示且不可复制、场景关闭提示、读取失败可重试、复制状态） |
 | `translation_cache_test.dart` | 9 | 翻译缓存写入/命中/过期/清理与 key 归一化 |
 | `translation_widgets_test.dart` | 21 | 翻译设置区块（逐场景开关+渠道）、`AutoTranslatedText`、文档翻译面板；**哔哩哔哩模型尺寸 chips 切换、图片翻译场景渠道固定 B站** |
-| `asr_filetrans_client_test.dart` | 22 | **新增**：百炼非实时文件转写客户端（getPolicy / OSS 上传 / 提交 / 轮询 / 结果 JSON / 句级时间戳 / 错误映射 / LRC+SRT 生成）；**字/词级 `words[]` 解析、`buildSplitDocument` 自动拆行与关闭拆分** |
+| `asr_filetrans_client_test.dart` | 37 | **新增**：百炼非实时文件转写客户端（getPolicy / OSS 上传 / 提交 / 轮询 / 结果 JSON / 句级时间戳 / 错误映射 / LRC+SRT 生成）；**字/词级 `words[]` 解析、`buildSplitDocument` 自动拆行与关闭拆分**；**公开直链规则（跨域 CDN 直传 / 同源私网拒绝）、`buildSubmitBody` 直链原样写入、直链路径跳过下载/压缩/上传、同主文件名 MP3 优先、直链提交失败回退 OSS 上传** |
 | `asr_provider_state_test.dart` | 8 | **新增**：AsrProvider 默认/fromId/存储键、AsrAudioFormat、AsrConfig、AsrState 默认百炼 + 双 Key 独立 + baseUrl/model 分离 + 翻译预热 |
 | `asr_state_test.dart` | 10 | **新增**：AsrJob/任务状态、语言标注、手动翻译 pipeline、`translateLyrics` 成功/失败/目标=源、restore 不自动翻译 |
 | `asr_task_store_test.dart` | 5 | **新增**：ASR 任务持久化 round-trip、恢复、清理 |
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（27 个文件 / 229 用例）
+### 2.2 Widget 测试（27 个文件 / 233 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -254,7 +265,7 @@
 | `marquee_text_test.dart` | 9 | 短文本静态不滚动、超宽文本创建循环动画（手动 pump，不 settle）、边缘渐隐 ShaderMask、**停靠时隐藏左过渡（仅右侧渐隐）+ 默认停靠时间 ≥3s**、横向位移、文本变化重测、**长文本始终被裁切在控件内（不越界）、父级宽度从 0 变为有界后仍能启动滚动** |
 | `mini_player_test.dart` | 7 | 无播放隐藏、曲目 + 作品标题跑马灯（**停靠时隐藏左过渡**）、播放键、播放列表键、左右滑切歌、点击进播放页、播放来源列表名优先 + 长标题不截断 |
 | `work_detail_page_test.dart` | 15 | **只有返回/更多行常驻浮层（随滚动背景淡入过渡，无分割线）**，封面/标题/评分/标签/操作行/文件列表在同一滚动视图；标题 16sp；**点击标签：回到首页并以该标签展示标准搜索结果页（搜索卡片出现可删除标签 token，无单独标签列表页）**；目录音频点击队列=所在目录全部直接音频；专辑/原始双模式、播放全部、收藏、长标题不 overflow、失败重试 |
-| `detail_file_tree_test.dart` | 20 | **缩进式文件树**：图片行 40dp 前置预览图、文件夹开合 folder/folder_open 图标、子文件夹概览空心图标排最后、主副行字号字重颜色分级、**文件夹行复用文件行行距/对齐（图标垂直居中、目录标题字重更重 w600 > 文件 w500）、图标与名称间距 10dp / 缩进步长 30dp、子项标题与父文件夹名左对齐、目录展开/收起 180ms 高度动画**、目录播放键无外圈、**分隔线缩进取相邻两行较浅层（能盖住两行）**、**副行中点分隔统一（字幕前也有 `·`）**、**字幕扩展名不带点 `vtt`**、时长在大小前、字幕合并、图片行点击开图集；**深树相对缩进：最深可见层 ≤3 时每级 30dp，>3 时每级 = 90dp / 最深可见层（最深处绝对缩进恒 90dp），展开/收起缩进 180ms 平滑动画，含公式单测与动画中途断言** |
+| `detail_file_tree_test.dart` | 24 | **缩进式文件树**：图片行 40dp 前置预览图、文件夹开合 folder/folder_open 图标、子文件夹概览空心图标排最后、主副行字号字重颜色分级、**文件夹行复用文件行行距/对齐（图标垂直居中、目录标题字重更重 w600 > 文件 w500）、图标与名称间距 10dp / 缩进步长 30dp、子项标题与父文件夹名左对齐、目录展开/收起 180ms 高度动画**、目录播放键无外圈、**分隔线缩进取相邻两行较浅层（能盖住两行）**、**副行中点分隔统一（字幕前也有 `·`）**、**字幕扩展名不带点 `vtt`**、时长在大小前、字幕合并、图片行点击开图集；**深树相对缩进：最深可见层 ≤3 时每级 30dp，>3 时每级 = 90dp / 最深可见层（最深处绝对缩进恒 90dp），展开/收起缩进 180ms 平滑动画，含公式单测与动画中途断言**；**音频副行内联 ASR 字幕小图标（生效范围判定）与已下载状态图标（跟随文字换行、不再贴行尾）** |
 | `detail_meta_search_test.dart` | 2 | **新增**：详情页社团 / 声优 pill 点击后回首页，分别以 `$circle:` / `$va:` DSL 搜索结果，搜索卡片显示可删除 token，不出现独立列表页 |
 | `icon_policy_test.dart` | 2 | **新增（第十一轮设计规范守卫）**：扫描 `lib/` 禁止 `flutter_svg`/`SvgPicture`/`AppSvg`/`AppSvgIcon`/`CupertinoIcons`/自定义 `fontFamily`/`Image.asset`/`AssetImage`；`pubspec.yaml` 不得依赖 `flutter_svg`/`cupertino_icons`/`font_awesome_flutter`/`flutter_icons`，且 `uses-material-design: true` |
 | `detail_album_test.dart` | 4 | **新增**：无命名列表时默认列表（编号条目、无标题/播放全部/菜单、点击播放默认列表）、有命名列表时默认列表置顶+卡片在下、默认/命名编号字号 15 灰色基线对齐、双空态保留 |
@@ -291,13 +302,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (857 / 857)
+All tests passed!   (886 / 886)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 69（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **857**（`flutter test` 统计 +857；其中 widget 229） |
+| 用例总数 | **886**（`flutter test` 统计 +886；其中 widget 233） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -353,6 +364,8 @@ All tests passed!   (857 / 857)
 | Android Release APK（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标 + ASR 歌词行处理） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,195,538 bytes / 66.0 MB**，debug 签名；**2026-11-19 16:10:11** 构建，Gradle **63.5s**（增量），SHA256 `8E30702288638F319F154545A53CBF9F324F4845A8D8FC0D757AE649D7C94A85`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
 | Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标 + ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）。截图 `round25_30`~`round25_39`，见 §5 |
 | Android 真机运行（ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包（覆盖安装保留旧设置） | ✅ 升级后「设置 → ASR 歌词 → 单行最大长度」由旧默认 24 自动迁移为 **48 个单位**；弱标点断行/行末标点/短行合并/译文行清理由 `asr_line_splitter_test`（21）、`asr_translation_test`（8）、`asr_subtitle_management_test`（7）、`widget/asr_settings_section_test`（7）覆盖；旧字幕需在字幕管理页重新拆分后才应用新规则。截图 `round25_41_asr_line_settings.png` |
+| Android Release APK（字幕整段翻译 + ASR 直链上传 / 同主文件名 MP3 + 详情状态图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,244,690 bytes / 66.0 MB**，debug 签名；**2026-11-19 18:05:34** 构建，Gradle **97.9s**，SHA256 `62B960976E3507681CA8EEDCC8A40163AED77E05664BDD244B0264BCE047C4A0`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
+| Android 真机运行（字幕整段翻译 / ASR 直链 / 详情状态图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 升级安装后应用正常；ASR 设置/详情页无回归；公开直链实测 ASMR One `mediaDownloadUrl`（`raw.kiko-play-niptan.one`）无鉴权 HEAD 200，已作为百炼 `file_urls` 直传候选；Nailong 公开接口实测 200 返回等长 JSON 译文数组；详情树副行状态图标与下载图标由 `detail_file_tree_test`（24）覆盖（图标位置/生效范围/已下载内联） |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -462,7 +475,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 857 / 857 全绿
+flutter test             # 886 / 886 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

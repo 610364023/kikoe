@@ -63,6 +63,24 @@ class _FakeBilibiliApi extends _FakeApi implements ImageTranslationApi {
   }
 }
 
+/// 假「整段字幕翻译」API：记录整段调用参数，可注入映射函数 / 异常。
+class _FakeWholeApi extends _FakeApi implements WholeSegmentTranslationApi {
+  int wholeCalls = 0;
+  bool throwOnWhole = false;
+  final List<List<String>> seenWholeBatches = <List<String>>[];
+  List<String> Function(List<String> lines)? wholeMapper;
+
+  @override
+  Future<List<String>> translateWholeLines(List<String> lines) async {
+    wholeCalls++;
+    seenWholeBatches.add(List<String>.from(lines));
+    if (throwOnWhole) throw StateError('whole segment failed');
+    final mapper = wholeMapper;
+    if (mapper != null) return mapper(List<String>.from(lines));
+    return List<String>.from(lines);
+  }
+}
+
 TranslationImage _image([List<int> bytes = const [1, 2, 3]]) =>
     TranslationImage(bytes: Uint8List.fromList(bytes), mimeType: 'image/png');
 
@@ -399,12 +417,97 @@ void main() {
       controller.dispose();
     });
 
-    test('translateLyricLines 与 translateLines 等价（ASR 预热用）', () async {
+    test('translateLyricLines 在渠道不支持整段时与 translateLines 等价（预热用）', () async {
       final api = _FakeApi()..linesResult = ['掏耳朵', '陪睡'];
       final controller = await _build(deepseekApi: api);
       final result = await controller.translateLyricLines(['耳かき', '添い寝']);
       expect(result, ['掏耳朵', '陪睡']);
       expect(controller.cached('耳かき', TranslationScene.lyrics), '掏耳朵');
+      controller.dispose();
+    });
+  });
+
+  group('translateLyricLines 整段（ASR 字幕）', () {
+    test('>20 行一次性整段请求：跳过空行/目标语言行，按原下标回填并写缓存', () async {
+      final api = _FakeWholeApi()
+        ..textResult = '旧译文'
+        ..wholeMapper = (texts) => [for (final text in texts) '译:$text'];
+      final controller = await _build(deepseekApi: api);
+      // 预置一条逐行缓存：整段调用不能因命中缓存就跳过该行，否则上下文不完整。
+      await controller.translate('テスト1', TranslationScene.lyrics);
+      expect(controller.cached('テスト1', TranslationScene.lyrics), '旧译文');
+
+      final lines = <String>['', '这是中文行'];
+      for (var i = 1; i <= 25; i++) {
+        lines.add('テスト$i');
+      }
+      final result = await controller.translateLyricLines(lines);
+
+      // 25 行待译文本只发一次整段请求（含已缓存行），不走逐行/分批接口。
+      expect(api.wholeCalls, 1);
+      expect(api.lineCalls, 0);
+      expect(api.seenWholeBatches.single.length, 25);
+      expect(api.seenWholeBatches.single.first, 'テスト1');
+      expect(api.seenWholeBatches.single.last, 'テスト25');
+
+      // 空行 / 已是目标语言行保留原文，其余按原始下标回填。
+      expect(result.length, lines.length);
+      expect(result[0], '');
+      expect(result[1], '这是中文行');
+      expect(result[2], '译:テスト1');
+      expect(result[26], '译:テスト25');
+      expect(result, <String>[
+        '',
+        '这是中文行',
+        for (var i = 1; i <= 25; i++) '译:テスト$i',
+      ]);
+
+      // 发生变化的译文写入逐行缓存（旧缓存被整段新结果覆盖）。
+      expect(controller.cached('テスト1', TranslationScene.lyrics), '译:テスト1');
+      expect(controller.cached('テスト25', TranslationScene.lyrics), '译:テスト25');
+      expect(controller.cached('这是中文行', TranslationScene.lyrics), isNull);
+      controller.dispose();
+    });
+
+    test('整段结果仍是原文（逐行兜底失败）时返回原始行且不写缓存', () async {
+      final api = _FakeWholeApi();
+      final controller = await _build(deepseekApi: api);
+      final lines = <String>['テスト1', ' テスト2 ', '', '这是中文行'];
+      final result = await controller.translateLyricLines(lines);
+
+      expect(api.wholeCalls, 1);
+      // 空行不作为空串发给模型；文本使用 trim 后内容。
+      expect(api.seenWholeBatches.single, <String>['テスト1', 'テスト2']);
+      expect(result, lines);
+      expect(controller.cacheCount, 0);
+      controller.dispose();
+    });
+
+    test('渠道未实现整段接口时回退原有 translateLines 行为', () async {
+      final api = _FakeApi()
+        ..linesResult = [for (var i = 1; i <= 25; i++) '译$i'];
+      final controller = await _build(deepseekApi: api);
+      final lines = <String>[for (var i = 1; i <= 25; i++) 'テスト$i'];
+      final result = await controller.translateLyricLines(lines);
+
+      // 回退路径仍由 translateLines 统一收集待译行（真实客户端内部再分批）。
+      expect(api.lineCalls, 1);
+      expect(api.seenLineBatches.single.length, 25);
+      expect(result, <String>[for (var i = 1; i <= 25; i++) '译$i']);
+      expect(controller.cached('テスト1', TranslationScene.lyrics), '译1');
+      controller.dispose();
+    });
+
+    test('整段调用异常时回退 translateLines，不向 UI 抛错', () async {
+      final api = _FakeWholeApi()
+        ..throwOnWhole = true
+        ..linesResult = ['译1', '译2'];
+      final controller = await _build(deepseekApi: api);
+      final result = await controller.translateLyricLines(['テスト1', 'テスト2']);
+
+      expect(api.wholeCalls, 1);
+      expect(api.lineCalls, 1);
+      expect(result, ['译1', '译2']);
       controller.dispose();
     });
   });

@@ -179,6 +179,16 @@
 - **深目录缩进**：根目录项为 0 层；可见最深 ≤3 层用固定步长（文件夹图标宽 + 间距 30dp）；
   >3 层用相对步长 `3 × 固定步长 / 最深可见层`，最深处绝对缩进恒为 3 级固定缩进，且缩进变化需
   180ms 动画。分隔线缩进与行缩进同源，不得单独硬编码。
+- **ASR 字幕翻译**：手动翻译必须整段一次发送（`TranslationController.translateLyricLines`
+  → `WholeSegmentTranslationApi`），不要退回 20 行批；哔哩哔哩方向可判定时用
+  `Index-Nailong-2B` + 整段 JSON 提示词，失败才回退通用整段/逐行。结果按原 cue 下标
+  回填，时间轴不变。
+- **ASR 音频上传**：优先使用服务端公开跨域直链（`mediaDownloadUrl`，host 非 API origin、
+  非私网/内网），直接写入百炼 `file_urls`；有同主文件名 MP3 时优先上传 MP3，即使原
+  WAV 有直链；同源媒体因需 Authorization 不得直传，仍走下载/压缩/上传。
+- **详情文件树副行**：音频行状态小图标（合并字幕、已有 ASR 字幕、已下载/下载中/失败）
+  一律内联在副信息 `Wrap` 末尾，跟随文字换行，不单独贴右边缘；ASR 图标按
+  `AsrState.hasGeneratedSubtitleFor(track)` 的生效范围显示。
 - **ASR 歌词行**：拆分时只用 API 返回的强标点 / 静音间隔 / 长度；逗号、顿号等弱标点
   不能作为断点；每行末尾的 `。，、`（含 ASCII `,` `.`）必须去掉；默认单行最大长度 48
   加权单位，过短行应尽量合并；改动拆分规则时同步更新 `asr_line_splitter_test` 与

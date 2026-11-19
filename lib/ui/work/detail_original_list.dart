@@ -10,6 +10,7 @@ import '../../data/models/download.dart';
 import '../../data/models/track.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/work/work_file_plan.dart';
+import '../../state/asr_state.dart';
 import '../../state/downloads_state.dart';
 import '../translation/translated_text.dart';
 
@@ -33,7 +34,9 @@ import '../translation/translated_text.dart';
 /// - 相邻两行之间的分隔线缩进取「较浅一层」（= 相邻两行应有线长中更长的一条），
 ///   保证某行上下的分隔线都能覆盖该行、较深行也不会被横穿；
 /// - 同目录内「同名前缀」的字幕合并进音频行灰字，不再单独成行；合并显示的
-///   字幕扩展名不带前导点（如 `vtt`）。
+///   字幕扩展名不带前导点（如 `vtt`）；
+/// - 音频副行把「已有 ASR 字幕」与下载状态小图标内联在灰字元信息末尾
+///   （跟随文字换行，不再单独贴在行尾右侧）。
 class OriginalFileList extends StatefulWidget {
   const OriginalFileList({
     super.key,
@@ -1045,12 +1048,17 @@ class _ImagePreview extends StatelessWidget {
 }
 
 /// 文件灰字元信息行：小类型图标 + 大小/时长（音频：时长在前）+ 合并字幕后缀 +
-/// 下载状态。
+/// 「已有 ASR 字幕」小图标 + 下载状态。
 ///
-/// 小图标只出现在副行（约 12px、onSurfaceVariant），文件名前不再放大类型图标；
-/// 音频行顺序为「时长 · 大小 · 字幕图标 vtt」，其它类型保持「大小」在前；
+/// 小图标只出现在副行（约 12px、onSurfaceVariant；ASR / 已下载用 primary），
+/// 文件名前不再放大类型图标；音频行顺序为
+/// 「时长 · 大小 · 字幕图标 vtt · ASR 图标 · 下载状态」，其它类型保持「大小」在前；
 /// 信息项之间统一用中点 `·` 分隔（合并字幕前也补中点）；合并显示的字幕扩展名
 /// 不带前导点（`vtt` 而不是 `.vtt`）。图片/文本/音频均由副行图标区分类型。
+///
+/// ASR 图标只在「有效音频」上出现：同作品同主文件名、且未被「生效音频范围」
+/// 排除（见 [AsrState.hasGeneratedSubtitleFor]）。下载状态与 ASR 图标都放在
+/// 同一个 [Wrap] 内（跟随文字换行），不再单独贴在行尾右侧。
 class _FileMetaLine extends StatelessWidget {
   const _FileMetaLine({
     super.key,
@@ -1067,6 +1075,7 @@ class _FileMetaLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurfaceVariant;
+    final track = this.track;
     final sizeBytes = node.sizeBytes;
     final sizeLabel = sizeBytes != null && sizeBytes > 0
         ? FormatUtils.bytes(sizeBytes)
@@ -1076,6 +1085,13 @@ class _FileMetaLine extends StatelessWidget {
         ? FormatUtils.duration(duration)
         : null;
     final ext = subtitleExt;
+    // 只有音频且能定位到曲目时才订阅 ASR 状态；Selector 粒度 = 该曲目是否有字幕，
+    // 避免 AsrState 其它通知（其它任务进度）导致整行重建。
+    final showAsrIcon = node.isAudio && track != null
+        ? context.select<AsrState, bool>(
+            (state) => state.hasGeneratedSubtitleFor(track),
+          )
+        : false;
     // 音频：时长在文件大小之前；其它类型仍以大小在前。
     final parts = <String>[
       if (node.isAudio && durationLabel != null) durationLabel,
@@ -1118,13 +1134,29 @@ class _FileMetaLine extends StatelessWidget {
                 ),
                 Text(ext, softWrap: false, style: metaStyle),
               ],
+              // 「已有 ASR 字幕」状态小图标：接在合并字幕之后，只对有效音频显示。
+              if (showAsrIcon)
+                Tooltip(
+                  message: '已有 ASR 字幕',
+                  child: Icon(
+                    Icons.graphic_eq_rounded,
+                    key: ValueKey<String>('detail-file-meta-asr-${node.key}'),
+                    size: 12,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+              // 下载状态与元信息同一行、跟随换行；未下载时渲染为 0 尺寸，
+              // 保持 key 稳定（测试 / 无障碍定位），不额外占用可见宽度。
+              if (track != null)
+                _MetaDownloadStatus(
+                  key: ValueKey<String>(
+                    'detail-file-meta-download-${node.key}',
+                  ),
+                  track: track,
+                ),
             ],
           ),
         ),
-        if (track != null) ...[
-          const SizedBox(width: 6),
-          _MetaDownloadStatus(track: track!),
-        ],
       ],
     );
   }
@@ -1163,8 +1195,11 @@ IconData _fileTypeIcon(TrackNode node) {
 // ---------------------------------------------------------------------------
 
 /// 灰字行里的下载状态小图标（已下载 / 下载中 / 失败；未下载不显示）。
+///
+/// 内联在 [_FileMetaLine] 的元信息 [Wrap] 末尾（不再贴右边缘），由调用方传入
+/// `detail-file-meta-download-<nodeKey>` 作为 key 以便测试定位。
 class _MetaDownloadStatus extends StatelessWidget {
-  const _MetaDownloadStatus({required this.track});
+  const _MetaDownloadStatus({super.key, required this.track});
 
   final PlayableTrack track;
 

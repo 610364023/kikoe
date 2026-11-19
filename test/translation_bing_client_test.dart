@@ -208,6 +208,37 @@ void main() {
     });
   });
 
+  group('translateWholeLines', () {
+    test('超过 20 行仍一次 POST，返回等长映射', () async {
+      final adapter = _FakeAdapter((options) async {
+        final texts = _requestTexts(options);
+        return _json(_bingResponse([for (final text in texts) '译:$text']));
+      });
+      final client = _client(adapter);
+      final lines = <String>[for (var i = 0; i < 25; i++) '行$i'];
+      final result = await client.translateWholeLines(lines);
+
+      expect(adapter.callCount, 1);
+      expect(_requestTexts(adapter.requests.single).length, 25);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+    });
+
+    test('整段失败时回退 translateLines 分批行为', () async {
+      final adapter = _FakeAdapter((options) async {
+        final texts = _requestTexts(options);
+        if (texts.length > 20) return _json('', status: 400);
+        return _json(_bingResponse([for (final text in texts) '译:$text']));
+      });
+      final client = _client(adapter);
+      final lines = <String>[for (var i = 0; i < 25; i++) '行$i'];
+      final result = await client.translateWholeLines(lines);
+
+      // 1 次整段失败 + 2 次分批（20 + 5）。
+      expect(adapter.callCount, 3);
+      expect(result, <String>[for (final line in lines) '译:$line']);
+    });
+  });
+
   group('translateText', () {
     test('返回译文', () async {
       final adapter = _FakeAdapter(

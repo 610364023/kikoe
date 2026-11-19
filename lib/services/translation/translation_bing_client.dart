@@ -4,7 +4,8 @@ import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 
-import 'translation_client.dart' show TranslationApi;
+import 'translation_client.dart'
+    show TranslationApi, WholeSegmentTranslationApi;
 import 'translation_models.dart';
 
 /// Bing（微软 Edge）免费翻译渠道客户端。
@@ -19,7 +20,8 @@ import 'translation_models.dart';
 /// - 空数组会返回 400，非法语言码返回 400，因此空行在客户端过滤、语言码固定枚举。
 ///
 /// 失败策略：任何异常 / 非 2xx / 解析失败都回退原文（不抛错、不重试）。
-class BingTranslationClient implements TranslationApi {
+class BingTranslationClient
+    implements TranslationApi, WholeSegmentTranslationApi {
   BingTranslationClient({
     String baseUrl = defaultBaseUrl,
     this.targetLanguage = TranslationLanguage.zhCN,
@@ -153,6 +155,40 @@ class BingTranslationClient implements TranslationApi {
       }
     }
     return result;
+  }
+
+  /// 整段字幕翻译：所有非空行一次 POST（不分批）；失败 / 解析异常时回退到
+  /// 现有 [translateLines]（20 行一批）并返回其原文兜底结果。
+  @override
+  Future<List<String>> translateWholeLines(List<String> lines) async {
+    final result = List<String>.from(lines);
+    if (_disposed) return result;
+    final indices = <int>[];
+    final texts = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isEmpty) continue;
+      indices.add(i);
+      texts.add(trimmed);
+    }
+    if (texts.isEmpty) return result;
+    try {
+      final response = await _post(texts);
+      final status = response.statusCode ?? 0;
+      if (status >= 200 && status < 300) {
+        final parsed = parseTranslations(response.data, texts.length);
+        if (parsed != null) {
+          for (var i = 0; i < texts.length; i++) {
+            final value = parsed[i].trim();
+            if (value.isNotEmpty) result[indices[i]] = value;
+          }
+          return result;
+        }
+      }
+    } catch (_) {
+      // 整段失败：回退现有分批行为。
+    }
+    return translateLines(lines);
   }
 
   @override

@@ -10,7 +10,8 @@ import 'translation_client.dart'
         TranslationApi,
         TranslationClient,
         TranslationErrorKind,
-        TranslationException;
+        TranslationException,
+        WholeSegmentTranslationApi;
 import 'translation_image.dart';
 import 'translation_language_detector.dart';
 import 'translation_models.dart';
@@ -53,7 +54,8 @@ enum NailongDirection {
 /// - 长文档：`inference/llm/prompts/nailong_*.txt` 的四个固定方向模板。
 ///
 /// 失败策略与其他渠道一致：任何异常 / 非 2xx / 解析失败都回退原文，不向 UI 抛错。
-class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
+class BilibiliTranslationClient
+    implements TranslationApi, ImageTranslationApi, WholeSegmentTranslationApi {
   BilibiliTranslationClient({
     String baseUrl = defaultBaseUrl,
     this.modelSize = BilibiliModelSize.defaultSize,
@@ -166,6 +168,27 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
         '1. 只输出一个 JSON 字符串数组，元素数量与顺序必须与输入完全一致；\n'
         '2. 每个元素只放译文，不要解释、不要使用 Markdown 代码块；\n'
         '3. 空字符串返回空字符串，原文已是目标语言时原样返回。\n\n'
+        '${jsonEncode(lines)}';
+  }
+
+  /// 构造「整段字幕」提示词：所有行属于同一段音频 / 字幕，要求整段上下文
+  /// 保持人名 / 称谓 / 术语一致，并原样返回等长 JSON 数组。
+  ///
+  /// 与 [buildBatchPrompt] 的区别：明确告知模型这些行不是互不相关的独立句子，
+  /// 而是一段连续对话，不得合并 / 拆分 / 省略行，以保证译名统一。
+  /// 提示词末尾直接附 `jsonEncode(lines)`，便于模型逐项对齐。
+  static String buildWholeSegmentPrompt(
+    List<String> lines, {
+    required TranslationLanguage target,
+  }) {
+    return '以下 JSON 字符串数组中的每一行都属于同一段音频 / 字幕，来自一段连续的对话。\n'
+        '请把每一项翻译为${target.chineseName}，并在整段范围内保持人名、称谓和术语一致。\n'
+        '严格要求：\n'
+        '1. 所有行属于同一段连续字幕，人名、称谓、术语必须前后一致，不要各行自行改译；\n'
+        '2. 只输出一个 JSON 字符串数组，元素数量与顺序必须与输入完全一致；\n'
+        '3. 每个元素只放对应那一行的译文，不要解释、不要使用 Markdown 代码块；\n'
+        '4. 不要合并、拆分或省略任何一行；空字符串返回空字符串，原文已是目标语言时原样返回；\n'
+        '5. 完整翻译所有内容，不要遗漏、概括或添加内容。\n'
         '${jsonEncode(lines)}';
   }
 
@@ -432,6 +455,127 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
     return result;
   }
 
+  /// 整段字幕翻译（ASR 字幕使用）：所有行**一次性**交给模型，不分批。
+  ///
+  /// 策略（优先保证人名 / 称谓一致）：
+  /// 1. 空行保留原位、不参与请求；全部为空时直接返回副本；
+  /// 2. 用整段文本本地判断 Nailong 固定方向：支持则用 `Index-Nailong-2B`
+  ///    长文档模型 + 长超时（不传 `max_tokens`）请求一次，要求返回等长 JSON 数组；
+  /// 3. Nailong 方向不支持 / 请求失败 / JSON 解析失败时，回退为**一次**
+  ///    通用 `Index-Translate-*` 整段批量请求（同样不分 20 行批）；
+  /// 4. 通用整段请求仍失败时沿用现有逐行兜底，失败项回退原文。
+  @override
+  Future<List<String>> translateWholeLines(List<String> lines) async {
+    final result = List<String>.from(lines);
+    if (_disposed) return result;
+    final indices = <int>[];
+    final texts = <String>[];
+    for (var i = 0; i < lines.length; i++) {
+      final trimmed = lines[i].trim();
+      if (trimmed.isEmpty) continue;
+      indices.add(i);
+      texts.add(trimmed);
+    }
+    if (texts.isEmpty) return result;
+
+    List<String> translated;
+    final direction = detectDocumentDirection(
+      texts.join('\n'),
+      target: targetLanguage,
+    );
+    final nailong = direction == null
+        ? null
+        : await _translateNailongLines(texts);
+    translated = nailong ?? await _translateWholeGeneric(texts);
+    for (var i = 0; i < texts.length; i++) {
+      result[indices[i]] = i < translated.length ? translated[i] : texts[i];
+    }
+    return result;
+  }
+
+  /// 用 `Index-Nailong-2B` 整段翻译字幕行；任何失败 / 解析失败返回 null，
+  /// 由调用方回退通用整段请求。
+  Future<List<String>?> _translateNailongLines(List<String> texts) async {
+    try {
+      final content = await _requestContent(
+        <Map<String, dynamic>>[
+          <String, dynamic>{
+            'role': 'user',
+            'content': buildWholeSegmentPrompt(texts, target: targetLanguage),
+          },
+        ],
+        model: nailongModelId,
+        // 长文档模型按剩余上下文整段生成，不限制 max_tokens 避免截断译文。
+        maxTokens: null,
+        timeout: documentTimeout,
+      );
+      if (content == null) return null;
+      final parsed = TranslationClient.parseJsonStringArray(
+        stripThinking(content),
+      );
+      if (parsed == null || parsed.length != texts.length) return null;
+      final cleaned = <String>[];
+      for (var i = 0; i < texts.length; i++) {
+        final value = TranslationClient.cleanTranslation(parsed[i]);
+        cleaned.add(value.isEmpty ? texts[i] : value);
+      }
+      return cleaned;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 通用 `Index-Translate-*` 整段翻译：所有行一次请求（不分批），
+  /// JSON 解析失败重试一次后逐行兜底。
+  Future<List<String>> _translateWholeGeneric(List<String> batch) async {
+    if (batch.isEmpty) return const <String>[];
+    final totalLength = batch.fold<int>(0, (sum, line) => sum + line.length);
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final content = await _requestContent(
+          <Map<String, dynamic>>[
+            <String, dynamic>{
+              'role': 'user',
+              'content': buildWholeSegmentPrompt(batch, target: targetLanguage),
+            },
+          ],
+          maxTokens: estimateBatchMaxTokens(totalLength),
+          timeout: requestTimeout,
+        );
+        if (content == null) continue;
+        final parsed = TranslationClient.parseJsonStringArray(
+          stripThinking(content),
+        );
+        if (parsed == null || parsed.length != batch.length) continue;
+        final cleaned = <String>[];
+        for (var i = 0; i < batch.length; i++) {
+          final value = TranslationClient.cleanTranslation(parsed[i]);
+          cleaned.add(value.isEmpty ? batch[i] : value);
+        }
+        return cleaned;
+      } catch (_) {
+        // 解析失败 / 网络失败：重试一次后逐行兜底。
+      }
+    }
+    return _translatePerLine(batch);
+  }
+
+  /// 逐行翻译兜底：仍失败的保留原文。
+  Future<List<String>> _translatePerLine(List<String> batch) async {
+    final perLine = <String>[];
+    for (final line in batch) {
+      String? single;
+      try {
+        single = await translateText(line, scene: TranslationScene.lyrics);
+      } catch (_) {
+        single = null;
+      }
+      final value = (single ?? '').trim();
+      perLine.add(value.isEmpty ? line : value);
+    }
+    return perLine;
+  }
+
   /// 批量翻译一组歌词行；JSON 解析失败逐行兜底，仍失败保留原文。
   Future<List<String>> _translateBatch(List<String> batch) async {
     if (batch.isEmpty) return const <String>[];
@@ -463,13 +607,7 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
         // 解析失败 / 网络失败：重试一次后逐行兜底。
       }
     }
-    final perLine = <String>[];
-    for (final line in batch) {
-      final single = await translateText(line, scene: TranslationScene.lyrics);
-      final value = (single ?? '').trim();
-      perLine.add(value.isEmpty ? line : value);
-    }
-    return perLine;
+    return _translatePerLine(batch);
   }
 
   // ---------------------------------------------------------------------------

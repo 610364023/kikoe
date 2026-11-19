@@ -8,11 +8,13 @@ import '../../core/utils/lyric_key.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../work/work_track_cache.dart';
 import 'asr_client.dart';
 import 'asr_filetrans_models.dart';
 import 'asr_job.dart';
 import 'asr_line_splitter.dart';
 import 'asr_service.dart';
+import 'asr_upload_source.dart';
 import 'dashscope_filetrans_client.dart';
 import 'wav_mp3_encoder.dart';
 
@@ -185,21 +187,75 @@ abstract class AsrFiletransApi {
   });
 }
 
+/// 百炼文件转写客户端工厂（便于单测注入假客户端，不联网）。
+typedef AsrFiletransClientFactory =
+    DashScopeFileTranscriptionClient Function(
+      String baseUrl,
+      String apiKey,
+      String modelId,
+    );
+
 /// 百炼非实时文件转写执行器。
+///
+/// 音频获取策略（优先省流量、省时间）：
+/// 1. 服务端返回公开直链（绝对 http(s)、非 localhost/私有 IP、且 host 与
+///    当前服务器 origin 不同）时，直接把直链交给百炼 `file_urls`，跳过
+///    下载、WAV 压缩与 OSS 上传；
+/// 2. 否则优先用同作品、同主文件名的 MP3 作为上传来源（避免下载/压缩
+///    WAV），没有时退回用户点选的原始曲目；
+/// 3. 都没有公开直链时按原流程下载 →（WAV 压缩）→ 上传。
+///
+/// 直链假设：CDN 允许阿里云服务端无鉴权拉取（同源媒体需要 Bearer，绝不
+/// 直传）。若 CDN 屏蔽阿里云，任务会在提交成功后的轮询阶段失败——此时不做
+/// 自动回退（重新上传会额外产生一次远端任务），用户重试即可；提交接口立即
+/// 报错时会在本次任务内回退到常规下载上传路径。
 ///
 /// 进度约定（契约 3.4）：
 /// - 0.00–0.04 准备音频；
-/// - 0.04–0.45 上传（真实字节进度）；
+/// - 0.04–0.45 上传（真实字节进度；直链模式跳过该阶段）；
 /// - 0.45–0.47 提交任务；
 /// - 0.47–0.92（封顶 0.90）识别轮询；
 /// - 0.92–0.96 下载结果 JSON；
 /// - 0.96–1.00 生成/保存字幕。
 class AsrFiletransService implements AsrFiletransApi {
-  AsrFiletransService(this.services, {AsrService? audioService})
-    : _audio = audioService ?? AsrService(services);
+  AsrFiletransService(
+    this.services, {
+    AsrService? audioService,
+    WorkTrackCache? trackCache,
+    AsrUploadSourceResolver? uploadSourceResolver,
+    AsrFiletransClientFactory? clientFactory,
+  }) : _audio = audioService ?? AsrService(services),
+       _trackCache = trackCache,
+       _uploadSourceResolver = uploadSourceResolver,
+       _clientFactory = clientFactory;
 
   final AppServices services;
   final AsrService _audio;
+  final WorkTrackCache? _trackCache;
+  AsrUploadSourceResolver? _uploadSourceResolver;
+  final AsrFiletransClientFactory? _clientFactory;
+
+  /// 上传来源解析器（懒加载：默认读缓存 + 网络文件树 + 公开直链规则）。
+  AsrUploadSourceResolver get _resolver =>
+      _uploadSourceResolver ??= AsrUploadSourceResolver(
+        apiOrigin: () => services.api.origin,
+        fetchTracks: (workId) => services.api.fetchTracks(workId),
+        trackCache: _trackCache ?? WorkTrackCache(),
+      );
+
+  DashScopeFileTranscriptionClient _createClient({
+    required String baseUrl,
+    required String apiKey,
+    required String modelId,
+  }) {
+    final factory = _clientFactory;
+    if (factory != null) return factory(baseUrl, apiKey, modelId);
+    return DashScopeFileTranscriptionClient(
+      baseUrl: baseUrl,
+      apiKey: apiKey,
+      modelId: modelId,
+    );
+  }
 
   // 阶段进度边界。
   static const double prepareProgress = 0.02;
@@ -234,7 +290,7 @@ class AsrFiletransService implements AsrFiletransApi {
     final model = AsrFiletransModel.byId(config.modelId);
     // 歌词归属 key：主文件名（同主文件名不同后缀共享歌词元数据）。
     final lyricKey = LyricKey.normalize(track.title);
-    final client = DashScopeFileTranscriptionClient(
+    final client = _createClient(
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
       modelId: model.id,
@@ -257,69 +313,12 @@ class AsrFiletransService implements AsrFiletransApi {
     }
 
     report(AsrJobStatus.preparing, prepareProgress, '正在准备音频…');
-    var audio = await _audio.resolveAudioFile(
-      track,
-      cancelToken: token,
-      onDownloadProgress: (received, total) {
-        final ratio = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
-        report(
-          AsrJobStatus.preparing,
-          prepareProgress + 0.02 * ratio,
-          total > 0 ? '正在下载音频 ${(ratio * 100).round()}%' : '正在下载音频…',
-        );
-      },
-    );
+
+    // 上传来源：同主文件名 MP3 优先（避免下载/压缩整段 WAV）；若服务端
+    // 提供了公开直链，则百炼服务端可直接抓取，完全跳过下载与上传。
+    final source = await _resolveUploadSource(track);
     token.throwIfCanceled();
 
-    // WAV 体积大：上传前在本地压缩成 MP3，减少上传时间与流量。
-    if (config.compressWavToMp3 &&
-        LyricKey.extensionOf(audio.path) == 'wav') {
-      report(AsrJobStatus.preparing, prepareProgress + 0.01, '正在本地压缩 WAV 为 MP3…');
-      try {
-        final compressed = await _audio.compressWavToMp3(
-          audio,
-          lyricKey: lyricKey,
-          cancelToken: token,
-          onProgress: (value) {
-            final ratio = value.clamp(0.0, 1.0);
-            report(
-              AsrJobStatus.preparing,
-              prepareProgress + 0.01 + 0.01 * ratio,
-              '正在压缩音频 ${(ratio * 100).round()}%',
-            );
-          },
-        );
-        audio = compressed;
-        report(AsrJobStatus.preparing, prepareProgress + 0.02, '音频压缩完成，准备上传…');
-      } on AsrCanceledException {
-        rethrow;
-      } on WavMp3Exception catch (error) {
-        report(
-          AsrJobStatus.preparing,
-          prepareProgress + 0.02,
-          '压缩失败，改为直接上传原音频（${error.message}）',
-        );
-      } catch (error) {
-        debugPrint('[asr] WAV 压缩失败，回退原文件: $error');
-        report(
-          AsrJobStatus.preparing,
-          prepareProgress + 0.02,
-          '压缩失败，改为直接上传原音频',
-        );
-      }
-      token.throwIfCanceled();
-    }
-
-    final audioLength = await _safeLength(audio);
-    if (audioLength <= 0) {
-      throw const AsrException('音频文件为空，无法生成歌词', kind: AsrErrorKind.badResponse);
-    }
-    if (audioLength > maxAudioBytes) {
-      throw const AsrException(
-        '音频文件超过 2GB，百炼非实时转写不支持该文件',
-        kind: AsrErrorKind.payloadTooLarge,
-      );
-    }
     final durationMs = track.duration.inMilliseconds;
     if (durationMs > model.maxAudioHours * 3600 * 1000) {
       throw AsrException(
@@ -328,32 +327,149 @@ class AsrFiletransService implements AsrFiletransApi {
       );
     }
 
-    report(AsrJobStatus.uploading, uploadStart, '正在上传音频到百炼临时存储…');
-    final ossUrl = await client.uploadAudio(
-      audio,
-      workId: '${work.id}',
-      trackKey: lyricKey,
-      cancelToken: _register(token),
-      onSendProgress: (sent, total) {
-        final ratio = total > 0 ? (sent / total).clamp(0.0, 1.0) : 0.0;
-        report(
-          AsrJobStatus.uploading,
-          uploadStart + (uploadEnd - uploadStart) * ratio,
-          '正在上传音频 ${(ratio * 100).round()}%',
-        );
-      },
-    );
-    token.throwIfCanceled();
+    AsrSubmitResult? submitResult;
+    var audioLength = 0;
 
-    report(AsrJobStatus.submitting, submitProgress, '正在提交识别任务…');
-    final submit = await client.submitTask(
-      ossUrl,
-      languageHints: <String>[config.languageHint],
-      // 百炼内置敏感词表固定关闭：设置页已移除该开关，保留原始识别歌词。
-      systemReservedFilter: false,
-      cancelToken: _register(token),
-    );
-    token.throwIfCanceled();
+    // 1) 公开直链：由百炼服务端拉取音频，跳过下载、WAV 压缩与 OSS 上传。
+    final directUrl = source.directUrl;
+    if (directUrl.isNotEmpty) {
+      report(AsrJobStatus.preparing, uploadStart, '使用服务端直链，跳过下载与上传');
+      token.throwIfCanceled();
+      report(AsrJobStatus.submitting, submitProgress, '正在提交识别任务…');
+      try {
+        submitResult = await client.submitTask(
+          directUrl,
+          languageHints: <String>[config.languageHint],
+          // 百炼内置敏感词表固定关闭：设置页已移除该开关，保留原始识别歌词。
+          systemReservedFilter: false,
+          cancelToken: _register(token),
+        );
+      } on AsrException catch (error) {
+        // 直链被服务端立即拒绝（如不可访问/格式不支持）时回退常规上传路径。
+        // 注意：任务提交成功后才发现的抓取失败无法自动回退，见类文档。
+        if (token.isCanceled || !_canFallbackFromDirectUrl(error)) rethrow;
+        debugPrint('[asr] 直链提交失败，回退下载上传: $error');
+        report(
+          AsrJobStatus.preparing,
+          uploadStart,
+          '直链提交失败，改为下载并上传音频（${error.message}）',
+        );
+      }
+      token.throwIfCanceled();
+    }
+
+    // 2) 常规路径：下载（可取消）→ 必要时本地压缩 → 上传百炼临时存储。
+    if (submitResult == null) {
+      if (source.usedSiblingMp3) {
+        report(
+          AsrJobStatus.preparing,
+          prepareProgress,
+          '已找到同主文件名 MP3，优先使用该音频上传',
+        );
+      }
+      var audio = await _audio.resolveAudioFile(
+        source.track,
+        cancelToken: token,
+        onDownloadProgress: (received, total) {
+          final ratio = total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+          report(
+            AsrJobStatus.preparing,
+            prepareProgress + 0.02 * ratio,
+            total > 0 ? '正在下载音频 ${(ratio * 100).round()}%' : '正在下载音频…',
+          );
+        },
+      );
+      token.throwIfCanceled();
+
+      // WAV 体积大：上传前在本地压缩成 MP3，减少上传时间与流量。
+      if (config.compressWavToMp3 &&
+          LyricKey.extensionOf(audio.path) == 'wav') {
+        report(
+          AsrJobStatus.preparing,
+          prepareProgress + 0.01,
+          '正在本地压缩 WAV 为 MP3…',
+        );
+        try {
+          final compressed = await _audio.compressWavToMp3(
+            audio,
+            lyricKey: lyricKey,
+            cancelToken: token,
+            onProgress: (value) {
+              final ratio = value.clamp(0.0, 1.0);
+              report(
+                AsrJobStatus.preparing,
+                prepareProgress + 0.01 + 0.01 * ratio,
+                '正在压缩音频 ${(ratio * 100).round()}%',
+              );
+            },
+          );
+          audio = compressed;
+          report(
+            AsrJobStatus.preparing,
+            prepareProgress + 0.02,
+            '音频压缩完成，准备上传…',
+          );
+        } on AsrCanceledException {
+          rethrow;
+        } on WavMp3Exception catch (error) {
+          report(
+            AsrJobStatus.preparing,
+            prepareProgress + 0.02,
+            '压缩失败，改为直接上传原音频（${error.message}）',
+          );
+        } catch (error) {
+          debugPrint('[asr] WAV 压缩失败，回退原文件: $error');
+          report(
+            AsrJobStatus.preparing,
+            prepareProgress + 0.02,
+            '压缩失败，改为直接上传原音频',
+          );
+        }
+        token.throwIfCanceled();
+      }
+
+      audioLength = await _safeLength(audio);
+      if (audioLength <= 0) {
+        throw const AsrException(
+          '音频文件为空，无法生成歌词',
+          kind: AsrErrorKind.badResponse,
+        );
+      }
+      if (audioLength > maxAudioBytes) {
+        throw const AsrException(
+          '音频文件超过 2GB，百炼非实时转写不支持该文件',
+          kind: AsrErrorKind.payloadTooLarge,
+        );
+      }
+
+      report(AsrJobStatus.uploading, uploadStart, '正在上传音频到百炼临时存储…');
+      final ossUrl = await client.uploadAudio(
+        audio,
+        workId: '${work.id}',
+        trackKey: lyricKey,
+        cancelToken: _register(token),
+        onSendProgress: (sent, total) {
+          final ratio = total > 0 ? (sent / total).clamp(0.0, 1.0) : 0.0;
+          report(
+            AsrJobStatus.uploading,
+            uploadStart + (uploadEnd - uploadStart) * ratio,
+            '正在上传音频 ${(ratio * 100).round()}%',
+          );
+        },
+      );
+      token.throwIfCanceled();
+
+      report(AsrJobStatus.submitting, submitProgress, '正在提交识别任务…');
+      submitResult = await client.submitTask(
+        ossUrl,
+        languageHints: <String>[config.languageHint],
+        systemReservedFilter: false,
+        cancelToken: _register(token),
+      );
+      token.throwIfCanceled();
+    }
+
+    final submit = submitResult;
     onTaskSubmitted?.call(submit.taskId);
 
     final transcriptionUrl = await _pollForResult(
@@ -415,7 +531,7 @@ class AsrFiletransService implements AsrFiletransApi {
     final token = cancelToken ?? AsrCancelToken();
     final stopwatch = Stopwatch()..start();
     final lyricKey = LyricKey.normalize(trackTitle);
-    final client = DashScopeFileTranscriptionClient(
+    final client = _createClient(
       baseUrl: config.baseUrl,
       apiKey: config.apiKey,
       modelId: AsrFiletransModel.byId(modelId).id,
@@ -473,7 +589,7 @@ class AsrFiletransService implements AsrFiletransApi {
     required String taskId,
   }) async {
     if (baseUrl.trim().isEmpty || apiKey.trim().isEmpty) return false;
-    final client = DashScopeFileTranscriptionClient(
+    final client = _createClient(
       baseUrl: baseUrl,
       apiKey: apiKey,
       modelId: AsrFiletransModel.byId(modelId).id,
@@ -798,6 +914,45 @@ class AsrFiletransService implements AsrFiletransApi {
   // ---------------------------------------------------------------------------
   // 工具
   // ---------------------------------------------------------------------------
+
+  /// 解析上传来源；任何异常都回退到「原始曲目 + 原始节点的公开直链」，
+  /// 保证「找 MP3 / 找直链」的失败不会让 ASR 直接失败。
+  Future<AsrUploadSource> _resolveUploadSource(PlayableTrack track) async {
+    try {
+      return await _resolver.resolve(track);
+    } catch (error) {
+      if (error is AsrCanceledException) rethrow;
+      debugPrint('[asr] 上传来源选择失败，回退原曲目: $error');
+      return AsrUploadSource(
+        track: track,
+        directUrl: AsrDirectUrlRules.resolveFor(
+          track.audio,
+          apiOrigin: services.api.origin,
+        ),
+      );
+    }
+  }
+
+  /// 直链提交失败时是否值得回退到「下载 + 上传」。
+  ///
+  /// 鉴权/配置/取消等错误回退也不会成功；网络超时、5xx、参数错误则可能是
+  /// 直链不可用，回退常规上传路径有机会成功。
+  static bool _canFallbackFromDirectUrl(AsrException error) {
+    switch (error.kind) {
+      case AsrErrorKind.server:
+      case AsrErrorKind.badResponse:
+      case AsrErrorKind.timeout:
+      case AsrErrorKind.network:
+        return true;
+      case AsrErrorKind.notConfigured:
+      case AsrErrorKind.unauthorized:
+      case AsrErrorKind.notFound:
+      case AsrErrorKind.payloadTooLarge:
+      case AsrErrorKind.rateLimited:
+      case AsrErrorKind.canceled:
+        return false;
+    }
+  }
 
   /// 注册到 [AsrCancelToken] 的 dio CancelToken。
   static CancelToken _register(AsrCancelToken token) {

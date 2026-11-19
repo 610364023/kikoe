@@ -24,17 +24,41 @@ import 'package:flutter/material.dart'
         Text,
         Theme,
         ValueChanged,
-        ValueKey;
+        ValueKey,
+        Widget,
+        Wrap;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/services/work/work_file_plan.dart';
+import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/work/detail_original_list.dart'
     show treeIndentStepForDepth;
 import 'package:kikoe/ui/work/track_list.dart';
+import 'package:provider/provider.dart';
 
+import '../helpers/fake_downloads_state.dart';
 import '../helpers/test_app.dart';
 import '../helpers/test_data.dart';
+
+/// 一段可写入本地 ASR 缓存的字幕（用于构造「已有 ASR 字幕」状态）。
+SubtitleDocument asrDocument() => SubtitleDocument(
+  cues: <SubtitleCue>[
+    SubtitleCue(
+      start: Duration.zero,
+      end: const Duration(seconds: 2),
+      text: '第一句 ASR 字幕',
+    ),
+    SubtitleCue(
+      start: const Duration(seconds: 3),
+      end: const Duration(seconds: 5),
+      text: '第二句 ASR 字幕',
+    ),
+  ],
+  format: SubtitleFormat.lrc,
+  sourceLabel: 'ASR 生成',
+);
 
 void main() {
   late TestHarness harness;
@@ -59,6 +83,7 @@ void main() {
     WidgetTester tester,
     List<TrackNode> nodes, {
     ValueChanged<TrackNode>? onOpenImage,
+    DownloadsState? downloads,
   }) async {
     await setPhoneSurface(tester);
     final work = TestData.work(0);
@@ -68,32 +93,37 @@ void main() {
       tracks: tracks,
       preferLossless: false,
     );
-    await tester.pumpWidget(
-      harness.app(
-        Scaffold(
-          body: CustomScrollView(
-            slivers: [
-              TrackListSection(
-                work: work,
-                plan: plan,
-                playlists: const <DedicatedPlaylist>[],
-                albumMode: false,
-                hasPlaylists: false,
-                showOriginalNames: true,
-                onModeChanged: (_) {},
-                onNamesChanged: (_) {},
-                selectionMode: false,
-                selectedKeys: const <String>{},
-                onToggleSelection: (_) {},
-                onPlayTrack: (_) {},
-                onOpenDocument: (_) {},
-                onOpenImage: onOpenImage ?? (_) {},
-              ),
-            ],
+    Widget home = Scaffold(
+      body: CustomScrollView(
+        slivers: [
+          TrackListSection(
+            work: work,
+            plan: plan,
+            playlists: const <DedicatedPlaylist>[],
+            albumMode: false,
+            hasPlaylists: false,
+            showOriginalNames: true,
+            onModeChanged: (_) {},
+            onNamesChanged: (_) {},
+            selectionMode: false,
+            selectedKeys: const <String>{},
+            onToggleSelection: (_) {},
+            onPlayTrack: (_) {},
+            onOpenDocument: (_) {},
+            onOpenImage: onOpenImage ?? (_) {},
           ),
-        ),
+        ],
       ),
     );
+    if (downloads != null) {
+      // 就近覆盖 DownloadsState：只有这副行图标相关用例需要注入假下载状态，
+      // 不改变 TestHarness 默认依赖（其 DownloadsState 未初始化、无已下载作品）。
+      home = ChangeNotifierProvider<DownloadsState>.value(
+        value: downloads,
+        child: home,
+      );
+    }
+    await tester.pumpWidget(harness.app(home));
     await pumpFrames(tester, count: 8);
   }
 
@@ -105,6 +135,12 @@ void main() {
 
   Finder folderIcon(List<String> path) =>
       find.byKey(ValueKey<String>('detail-folder-icon-${folderKey(path)}'));
+
+  Finder metaAsrIcon(String key) =>
+      find.byKey(ValueKey<String>('detail-file-meta-asr-$key'));
+
+  Finder metaDownloadStatus(String key) =>
+      find.byKey(ValueKey<String>('detail-file-meta-download-$key'));
 
   group('treeIndentStepForDepth：按可见最深层级计算整表缩进步长', () {
     test('可见最深层级 <= 3 时保持固定 30dp', () {
@@ -1092,5 +1128,188 @@ void main() {
     expect(folderNameLeft('L2'), closeTo(newL2Left, 0.01));
     expect(dividerOf(l2DividerKey).indent, closeTo(16 + 2 * 18, 0.01));
     expect(tester.takeException(), isNull);
+  });
+
+  // ---------------------------------------------------------------------------
+  // 副行状态小图标：「已有 ASR 字幕」/ 下载状态内联
+  // ---------------------------------------------------------------------------
+
+  testWidgets('音频副行：已完成 ASR 任务显示「已有 ASR 字幕」小图标（其它曲目/其它作品不显示）', (tester) async {
+    await tester.runAsync(() async {
+      // 当前作品 + 该主文件名音频已有 ASR 任务（status = done）。
+      await harness.asr.importLyrics(
+        workId: 1707990,
+        workTitle: TestData.work(0).title,
+        trackTitle: 'Track1 第1轨',
+        document: asrDocument(),
+      );
+      // 其它作品里与当前作品 Track2 同主文件名的曲目生成过 ASR：
+      // 作品 id 不匹配，不能串到当前详情页。
+      await harness.asr.importLyrics(
+        workId: 1707992,
+        workTitle: TestData.work(2).title,
+        trackTitle: 'Track2 第2轨',
+        document: asrDocument(),
+      );
+    });
+    await pumpTree(tester, TestData.trackNodes());
+
+    final asrIcon = metaAsrIcon('1707990/1001');
+    expect(asrIcon, findsOneWidget);
+    final icon = tester.widget<Icon>(asrIcon);
+    expect(icon.icon, Icons.graphic_eq_rounded);
+    expect(icon.size, 12);
+    // 与「已下载」同属状态图标，使用 primary 强调色。
+    expect(icon.color, Theme.of(tester.element(asrIcon)).colorScheme.primary);
+    // Tooltip 文案 + 位于副信息 Wrap 内、合并字幕 `vtt` 之后。
+    expect(find.byTooltip('已有 ASR 字幕'), findsOneWidget);
+    expect(
+      find.ancestor(of: asrIcon, matching: find.byType(Wrap)),
+      findsOneWidget,
+    );
+    final meta = find.byKey(
+      const ValueKey<String>('detail-file-meta-1707990/1001'),
+    );
+    expect(find.descendant(of: meta, matching: asrIcon), findsOneWidget);
+    final vttRight = tester
+        .getTopRight(find.descendant(of: meta, matching: find.text('vtt')))
+        .dx;
+    expect(tester.getCenter(asrIcon).dx, greaterThan(vttRight));
+
+    // 没有 ASR 的音频（同作品其它主文件名 / 其它作品同名任务）都不显示图标。
+    expect(metaAsrIcon('1707990/1002'), findsNothing);
+    expect(metaAsrIcon('1707990/1003'), findsNothing);
+  });
+
+  testWidgets('音频副行：ASR 生效范围排除的同主文件名变种不显示小图标', (tester) async {
+    final nodes = <TrackNode>[
+      TrackNode(
+        type: 'audio',
+        hash: '1/mp3',
+        title: 'Track1 第1轨.mp3',
+        workId: 1707990,
+        workTitle: '作品',
+        mediaStreamUrl: 'https://example.com/a.mp3',
+        durationSeconds: 60,
+        sizeBytes: 1024,
+      ),
+      TrackNode(
+        type: 'audio',
+        hash: '1/wav',
+        title: 'Track1 第1轨.wav',
+        workId: 1707990,
+        workTitle: '作品',
+        mediaStreamUrl: 'https://example.com/a.wav',
+        durationSeconds: 60,
+        sizeBytes: 2048,
+      ),
+    ];
+    await tester.runAsync(() async {
+      await harness.asr.importLyrics(
+        workId: 1707990,
+        workTitle: TestData.work(0).title,
+        trackTitle: 'Track1 第1轨',
+        document: asrDocument(),
+      );
+      // 生效音频范围只保留 mp3 变种：wav 变种虽然是同主文件名也不应显示。
+      final updated = await harness.asr.updateScope(
+        workId: 1707990,
+        lyricKey: 'track1 第1轨',
+        includedTrackKeys: const <String>['1/mp3'],
+      );
+      expect(updated, isTrue);
+      await harness.asr.refreshSubtitleEntries();
+    });
+    expect(harness.asr.subtitleEntriesLoaded, isTrue);
+
+    await pumpTree(tester, nodes);
+    expect(metaAsrIcon('1/mp3'), findsOneWidget);
+    expect(metaAsrIcon('1/wav'), findsNothing);
+    expect(find.byTooltip('已有 ASR 字幕'), findsOneWidget);
+  });
+
+  testWidgets('音频副行：字幕列表已加载但没有同 key 条目时回退到已完成任务', (tester) async {
+    final nodes = <TrackNode>[
+      TrackNode(
+        type: 'audio',
+        hash: '1/job-only',
+        title: 'Track9 第9轨.mp3',
+        workId: 1707990,
+        workTitle: '作品',
+        mediaStreamUrl: 'https://example.com/job-only.mp3',
+        durationSeconds: 60,
+        sizeBytes: 1024,
+      ),
+    ];
+    await tester.runAsync(() async {
+      await harness.asr.importLyrics(
+        workId: 1707990,
+        workTitle: TestData.work(0).title,
+        trackTitle: 'Track9 第9轨',
+        document: asrDocument(),
+      );
+      // 模拟字幕文件被编辑/删除：扫描列表里没有该条目，但任务记录仍为已完成。
+      await harness.services.lyricCache.deleteAsr(1707990, 'track9 第9轨');
+      await harness.asr.refreshSubtitleEntries();
+      expect(harness.asr.subtitleEntriesLoaded, isTrue);
+      expect(
+        harness.asr.subtitleEntries.where(
+          (entry) => entry.workId == 1707990 && entry.lyricKey == 'track9 第9轨',
+        ),
+        isEmpty,
+      );
+    });
+
+    await pumpTree(tester, nodes);
+    expect(metaAsrIcon('1/job-only'), findsOneWidget);
+  });
+
+  testWidgets('音频副行：已下载图标内联在灰字 Wrap 内（不再贴行尾右侧）', (tester) async {
+    final downloads = FakeDownloadsState(
+      harness.services,
+      fakeDownloadedWorks: [TestData.downloadedWork()],
+    );
+    addTearDown(downloads.dispose);
+    await pumpTree(tester, TestData.trackNodes(), downloads: downloads);
+
+    // 状态图标整体位于副信息 Wrap 内（与类型/字幕图标同一行内联内容）。
+    final meta = find.byKey(
+      const ValueKey<String>('detail-file-meta-1707990/1001'),
+    );
+    final download = metaDownloadStatus('1707990/1001');
+    expect(download, findsOneWidget);
+    expect(find.descendant(of: meta, matching: download), findsOneWidget);
+    expect(
+      find.ancestor(of: download, matching: find.byType(Wrap)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: download,
+        matching: find.byIcon(Icons.download_done_rounded),
+      ),
+      findsOneWidget,
+    );
+    // 位置：仍在合并字幕 vtt 之后，但离行尾有明显留白（不再贴右边缘）。
+    final vttRight = tester
+        .getTopRight(find.descendant(of: meta, matching: find.text('vtt')))
+        .dx;
+    final iconRect = tester.getRect(download);
+    final metaRect = tester.getRect(meta);
+    expect(iconRect.left, greaterThan(vttRight));
+    expect(iconRect.right, lessThan(metaRect.right - 80));
+
+    // row 1002 同样已下载 → 两枚「已下载」图标；row 1003 未下载不显示。
+    expect(metaDownloadStatus('1707990/1002'), findsOneWidget);
+    expect(find.byIcon(Icons.download_done_rounded), findsNWidgets(2));
+    final notDownloaded = metaDownloadStatus('1707990/1003');
+    expect(notDownloaded, findsOneWidget);
+    expect(
+      find.descendant(
+        of: notDownloaded,
+        matching: find.byIcon(Icons.download_done_rounded),
+      ),
+      findsNothing,
+    );
   });
 }
