@@ -838,8 +838,28 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
     DedicatedPlaylist playlist,
   ) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => PlaylistDetailPage(playlistId: playlist.id),
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 240),
+        reverseTransitionDuration: const Duration(milliseconds: 200),
+        pageBuilder: (_, _, _) =>
+            PlaylistDetailPage(playlistId: playlist.id),
+        transitionsBuilder: (context, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0.06, 0),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }

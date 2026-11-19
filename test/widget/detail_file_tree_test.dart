@@ -2,7 +2,8 @@
 // 子项概览（实心文件夹图标排最后）、目录内排序（普通文件含图片 → 子目录）、
 // 字幕合并（扩展名不带点）、目录播放按钮、图片行预览缩略图、主/副行文字层级、
 // 文件夹行与文件行行距/对齐一致且目录标题字重更重、文件夹图标垂直居中、
-// 副信息项中点分隔、分隔线取相邻两行较浅层（线长更长者）、深层目录缩进封顶。
+// 副信息项中点分隔、分隔线取相邻两行较浅层（线长更长者）、按可见最深层级
+// 自适应缩进步长（浅树固定 30dp / 深树相对缩进 90/最深层级，切换有动画）。
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart'
     show
@@ -28,6 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/services/work/work_file_plan.dart';
+import 'package:kikoe/ui/work/detail_original_list.dart'
+    show treeIndentStepForDepth;
 import 'package:kikoe/ui/work/track_list.dart';
 
 import '../helpers/test_app.dart';
@@ -102,6 +105,31 @@ void main() {
 
   Finder folderIcon(List<String> path) =>
       find.byKey(ValueKey<String>('detail-folder-icon-${folderKey(path)}'));
+
+  group('treeIndentStepForDepth：按可见最深层级计算整表缩进步长', () {
+    test('可见最深层级 <= 3 时保持固定 30dp', () {
+      for (var maxDepth = 0; maxDepth <= 3; maxDepth++) {
+        expect(treeIndentStepForDepth(maxDepth), 30.0);
+      }
+    });
+
+    test('可见最深层级 > 3 时步长 = 3×30 / 最深层级', () {
+      expect(treeIndentStepForDepth(4), closeTo(22.5, 1e-9));
+      expect(treeIndentStepForDepth(5), closeTo(18, 1e-9));
+      expect(treeIndentStepForDepth(6), closeTo(15, 1e-9));
+      expect(treeIndentStepForDepth(8), closeTo(11.25, 1e-9));
+    });
+
+    test('深树最深层绝对额外缩进恒为 90dp，且步长始终为正、有限', () {
+      for (var maxDepth = 4; maxDepth <= 80; maxDepth++) {
+        final step = treeIndentStepForDepth(maxDepth);
+        expect(step, greaterThan(0));
+        expect(step.isFinite, isTrue);
+        expect(step.isNaN, isFalse);
+        expect(maxDepth * step, closeTo(90, 1e-9));
+      }
+    });
+  });
 
   testWidgets('文件夹用文件夹图标提示展开/收起（不再使用 chevron 箭头）', (tester) async {
     await pumpTree(tester, TestData.trackNodes());
@@ -815,7 +843,9 @@ void main() {
     expect(dividerOf(folderKey(['空目录'])).indent, baseIndent);
   });
 
-  testWidgets('8 层深层目录：缩进封顶、无树形引导线且无 overflow', (tester) async {
+  testWidgets('8 层深层目录：相对缩进（每层 90/8=11.25dp）、无树形引导线且无 overflow', (
+    tester,
+  ) async {
     TrackNode? build(int level) {
       if (level == 0) {
         return TrackNode(
@@ -856,12 +886,18 @@ void main() {
       findsNothing,
     );
 
-    // 层级仅由缩进表达，且缩进在 6 层后封顶：L2（第 7 层）与 L1（第 8 层）左偏移相同。
+    // 可见最深层级 8 → 相对步长 90/8 = 11.25dp，各层等距递增、不再封顶：
+    // L8(第 0 层) → L2(第 6 层) → L1(第 7 层)，相邻层差恒为 11.25dp。
+    final deepestStep = treeIndentStepForDepth(8);
+    expect(deepestStep, closeTo(11.25, 1e-9));
     final l8Left = tester.getTopLeft(find.text('L8')).dx;
     final l2Left = tester.getTopLeft(find.text('L2')).dx;
     final l1Left = tester.getTopLeft(find.text('L1')).dx;
-    expect(l2Left, greaterThan(l8Left));
-    expect(l1Left, closeTo(l2Left, 0.01));
+    expect(l2Left - l8Left, closeTo(6 * deepestStep, 0.01));
+    expect(l1Left - l2Left, closeTo(deepestStep, 0.01));
+    expect(l1Left, greaterThan(l2Left));
+    // 最深行（第 8 层）内容左缩进 = 16 + 90 = 106。
+    expect(tester.getTopLeft(find.text('deep.mp3')).dx, closeTo(16 + 90, 0.01));
   });
 
   testWidgets('目录行展开 / 收起有高度动画（SliverAnimatedList + SizeTransition）', (
@@ -897,5 +933,164 @@ void main() {
     await settleExpand(tester);
     expect(imageRow, findsNothing);
     await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('深层目录（6 层）：整表相对缩进每层 15dp、最深层额外缩进 90dp', (tester) async {
+    TrackNode audio(String hash, String title) => TrackNode(
+      type: 'audio',
+      hash: hash,
+      title: title,
+      workId: 9,
+      workTitle: '深层',
+      mediaStreamUrl: 'https://example.com/$hash.mp3',
+      durationSeconds: 30,
+    );
+    TrackNode folder(String title, List<TrackNode> children) =>
+        TrackNode(type: 'folder', title: title, children: children);
+    final nodes = <TrackNode>[
+      folder('L0', [
+        folder('L1', [
+          folder('L2', [
+            folder('L3', [
+              folder('L4', [
+                folder('L5', [audio('9/deep', 'deep.mp3')]),
+              ]),
+            ]),
+          ]),
+        ]),
+      ]),
+    ];
+    await pumpTree(tester, nodes);
+
+    // 偏好目录 L5（直接含音频）默认展开整条链路：可见最深层级 6 → 步长 15。
+    expect(find.text('deep.mp3'), findsOneWidget);
+    final relativeStep = treeIndentStepForDepth(6);
+    expect(relativeStep, closeTo(15, 1e-9));
+
+    double folderNameLeft(String title) =>
+        tester.getTopLeft(find.text(title)).dx;
+    // 相邻两层文件夹名左偏移差 = 相对缩进步长 15dp（L0..L5 共 6 层文件夹）。
+    for (var depth = 0; depth < 5; depth++) {
+      final current = folderNameLeft('L$depth');
+      final next = folderNameLeft('L${depth + 1}');
+      expect(
+        next - current,
+        closeTo(relativeStep, 0.01),
+        reason: '第 ${depth + 1} 层与第 $depth 层应使用同一步长',
+      );
+    }
+    // 根层文件夹名左偏移 = 基础缩进 16 + 图标 20 + 间距 10。
+    expect(folderNameLeft('L0'), closeTo(16 + 30, 0.01));
+
+    // 最深文件行（第 6 层）内容左缩进 = 根层 16 + 3 个固定步长（90）= 106。
+    expect(tester.getTopLeft(find.text('deep.mp3')).dx, closeTo(16 + 90, 0.01));
+    final deepestPadding = find.descendant(
+      of: fileRow('9/deep'),
+      matching: find.byType(Padding),
+    );
+    expect(deepestPadding, findsOneWidget);
+    expect(
+      (tester.widget<Padding>(deepestPadding).padding as EdgeInsets).left,
+      closeTo(16 + 90, 0.01),
+    );
+
+    // 分隔线使用同一步长：L5 行下方取较浅层（5）→ 16 + 5×15；最后一行按
+    // 自身层级收尾 → 16 + 6×15 = 106。
+    Divider dividerOf(String key) => tester.widget<Divider>(
+      find.byKey(ValueKey<String>('detail-row-divider-$key')),
+    );
+    expect(
+      dividerOf(folderKey(['L0', 'L1', 'L2', 'L3', 'L4', 'L5'])).indent,
+      closeTo(16 + 5 * 15, 0.01),
+    );
+    expect(dividerOf('9/deep').indent, closeTo(16 + 90, 0.01));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('浅层目录（可见最深层级 <= 3）：仍使用固定 30dp 缩进', (tester) async {
+    await pumpTree(tester, TestData.trackNodes());
+
+    // 偏好目录 音频/mp3 默认展开：可见最深层级 2 → 固定步长 30dp。
+    final rootLeft = tester.getTopLeft(find.text('音频')).dx;
+    final mp3Left = tester.getTopLeft(find.text('mp3')).dx;
+    expect(rootLeft, closeTo(16 + 30, 0.01));
+    expect(mp3Left - rootLeft, closeTo(30, 0.01));
+
+    // 展开「插画」：最深仍为第 2 层，图片行预览图左缩进 = 16 + 2×30，
+    // 与第 1 层文件夹名（缩进 + 图标 + 间距）左对齐。
+    await tester.tap(find.text('插画'));
+    await settleExpand(tester);
+    final thumbLeft = tester
+        .getTopLeft(
+          find.byKey(const ValueKey<String>('detail-image-thumb-1707990/3001')),
+        )
+        .dx;
+    expect(thumbLeft, closeTo(16 + 2 * 30, 0.01));
+    expect(thumbLeft, closeTo(tester.getTopLeft(find.text('插画')).dx, 0.01));
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('可见最深层级变化时缩进步长在 180ms 内平滑过渡（不跳变）', (tester) async {
+    TrackNode audio(String hash, String title) => TrackNode(
+      type: 'audio',
+      hash: hash,
+      title: title,
+      workId: 9,
+      workTitle: '深层',
+      mediaStreamUrl: 'https://example.com/$hash.mp3',
+      durationSeconds: 30,
+    );
+    TrackNode folder(String title, List<TrackNode> children) =>
+        TrackNode(type: 'folder', title: title, children: children);
+    final nodes = <TrackNode>[
+      folder('L0', [
+        folder('L1', [
+          folder('L2', [
+            folder('L3', [
+              audio('9/a', 'a.mp3'),
+              folder('L4', [audio('9/b', 'b.mp3')]),
+            ]),
+          ]),
+        ]),
+      ]),
+    ];
+    await pumpTree(tester, nodes);
+
+    // 偏好目录 L3（直接含音频）：可见最深层级 4 → 步长 90/4 = 22.5。
+    expect(find.text('b.mp3'), findsNothing);
+    double folderNameLeft(String title) =>
+        tester.getTopLeft(find.text(title)).dx;
+    expect(folderNameLeft('L1'), closeTo(16 + 22.5 + 30, 0.01));
+    expect(folderNameLeft('L2') - folderNameLeft('L1'), closeTo(22.5, 0.01));
+
+    Divider dividerOf(String key) => tester.widget<Divider>(
+      find.byKey(ValueKey<String>('detail-row-divider-$key')),
+    );
+    final l2DividerKey = folderKey(['L0', 'L1', 'L2']);
+    expect(dividerOf(l2DividerKey).indent, closeTo(16 + 2 * 22.5, 0.01));
+
+    // 展开 L4：可见最深层级 5 → 新步长 90/5 = 18，整表缩进平滑收缩。
+    await tester.tap(find.text('L4'));
+    await tester.pump();
+    expect(find.text('b.mp3'), findsOneWidget);
+    final oldL2Left = 16 + 2 * 22.5 + 30;
+    final newL2Left = 16 + 2 * 18 + 30;
+    // 约 90ms（动画中点）时缩进介于旧 / 新步长之间，而不是直接跳到新位置。
+    await tester.pump(const Duration(milliseconds: 90));
+    final midL2Left = folderNameLeft('L2');
+    expect(midL2Left, lessThan(oldL2Left));
+    expect(midL2Left, greaterThan(newL2Left));
+    // 分隔线缩进同样在过渡中，动画结束后与新步长一致。
+    final midDividerIndent = dividerOf(l2DividerKey).indent;
+    expect(midDividerIndent, lessThan(16 + 2 * 22.5));
+    expect(midDividerIndent, greaterThan(16 + 2 * 18));
+
+    // 180ms 动画结束后整表使用新步长 18dp。
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(folderNameLeft('L0'), closeTo(16 + 30, 0.01));
+    expect(folderNameLeft('L1'), closeTo(16 + 18 + 30, 0.01));
+    expect(folderNameLeft('L2'), closeTo(newL2Left, 0.01));
+    expect(dividerOf(l2DividerKey).indent, closeTo(16 + 2 * 18, 0.01));
+    expect(tester.takeException(), isNull);
   });
 }

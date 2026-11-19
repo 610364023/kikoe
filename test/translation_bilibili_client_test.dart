@@ -4,8 +4,12 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/services/translation/translation_bilibili_client.dart';
+import 'package:kikoe/services/translation/translation_cache.dart';
+import 'package:kikoe/services/translation/translation_client.dart';
+import 'package:kikoe/services/translation/translation_controller.dart';
 import 'package:kikoe/services/translation/translation_image.dart';
 import 'package:kikoe/services/translation/translation_models.dart';
+import 'package:kikoe/services/translation/translation_settings.dart';
 
 /// 用假的 Dio adapter 模拟哔哩哔哩 Index-Translate 公开接口，测试过程不联网。
 class _FakeAdapter implements HttpClientAdapter {
@@ -95,6 +99,28 @@ TranslationImage _image() => TranslationImage(
   bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
   mimeType: 'image/png',
 );
+
+/// 固定译文假 API（不联网），用于 controller 缓存 key 测试。
+class _FixedApi implements TranslationApi {
+  _FixedApi(this.result);
+
+  final String? result;
+
+  @override
+  Future<String?> translateText(
+    String text, {
+    required TranslationScene scene,
+  }) async => result;
+
+  @override
+  Future<List<String>> translateLines(List<String> lines) async => lines;
+
+  @override
+  Future<bool> ping() async => true;
+
+  @override
+  void dispose() {}
+}
 
 void main() {
   group('端点与模型', () {
@@ -527,6 +553,221 @@ void main() {
         image.dataUrl,
         'data:image/png;base64,${base64Encode(<int>[1, 2, 3, 4])}',
       );
+    });
+  });
+
+  group('Nailong 长文档翻译', () {
+    test('日文→中文文档：Index-Nailong-2B + 官方模板 + 不传 max_tokens', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('这是译文。')),
+      );
+      final client = _client(adapter);
+      const text = 'これは日本語の台本です。\n彼は走った。';
+      expect(
+        await client.translateText(text, scene: TranslationScene.document),
+        '这是译文。',
+      );
+      final request = adapter.requests.single;
+      final body = _requestBody(request);
+      expect(body['model'], 'Index-Nailong-2B');
+      expect(body.containsKey('max_tokens'), isFalse);
+      expect(body['temperature'], 0.0);
+      expect(body['stream'], false);
+      expect(body['chat_template_kwargs'], {'enable_thinking': false});
+      expect(BilibiliTranslationClient.nailongModelId, 'Index-Nailong-2B');
+      expect(BilibiliTranslationClient.nailongContextTokens, 262144);
+
+      final prompt = _lastUserContent(request);
+      expect(
+        prompt,
+        BilibiliTranslationClient.buildNailongPrompt(
+          text,
+          direction: NailongDirection.jaZh,
+        ),
+      );
+      expect(prompt, startsWith('请将以下日文小说翻译成中文'));
+      expect(prompt, contains('【源文】'));
+      expect(prompt, contains('【约束要求】'));
+      expect(prompt, endsWith(text));
+      // 标记行被完整源文替换，不残留占位符。
+      expect(prompt, isNot(contains('（在这里放入需要翻译的完整日文原文）')));
+    });
+
+    test('英文→中文文档：使用 en-zh 模板', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('这是译文。')),
+      );
+      final client = _client(adapter);
+      const text = 'This is the first chapter of a long English novel.';
+      await client.translateText(text, scene: TranslationScene.document);
+      final body = _requestBody(adapter.requests.single);
+      expect(body['model'], 'Index-Nailong-2B');
+      expect(body.containsKey('max_tokens'), isFalse);
+      final prompt = _lastUserContent(adapter.requests.single);
+      expect(prompt, startsWith('请将以下英文小说翻译成中文'));
+      expect(prompt, endsWith(text));
+    });
+
+    test('中文→英文 / 中文→日文文档：使用 zh-en / zh-ja 模板', () async {
+      for (final entry in <TranslationLanguage, String>{
+        TranslationLanguage.en: '请将以下中文小说翻译成英语',
+        TranslationLanguage.ja: '请将以下中文小说翻译成日语',
+      }.entries) {
+        final adapter = _FakeAdapter(
+          (options) async => _json(_completion('Translated.')),
+        );
+        final client = _client(adapter, language: entry.key);
+        const text = '这是第一章，故事从这里开始。';
+        await client.translateText(text, scene: TranslationScene.document);
+        final body = _requestBody(adapter.requests.single);
+        expect(body['model'], 'Index-Nailong-2B');
+        expect(body.containsKey('max_tokens'), isFalse);
+        final prompt = _lastUserContent(adapter.requests.single);
+        expect(prompt, startsWith(entry.value));
+        expect(prompt, contains('【源文】'));
+        expect(prompt, endsWith(text));
+      }
+    });
+
+    test('方向检测：ja→zh / en→zh / zh→en / zh→ja', () {
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          'これは日本語の台本です。',
+          target: TranslationLanguage.zhCN,
+        ),
+        NailongDirection.jaZh,
+      );
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          'This is a long English novel chapter.',
+          target: TranslationLanguage.zhCN,
+        ),
+        NailongDirection.enZh,
+      );
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          '这是中文台本正文。',
+          target: TranslationLanguage.en,
+        ),
+        NailongDirection.zhEn,
+      );
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          '这是中文台本正文。',
+          target: TranslationLanguage.ja,
+        ),
+        NailongDirection.zhJa,
+      );
+      // 繁体中文目标同样支持 zh→en / zh→ja 与 en→zh / ja→zh。
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          'This is a long English novel chapter.',
+          target: TranslationLanguage.zhTW,
+        ),
+        NailongDirection.enZh,
+      );
+      // 原文已是目标语言、韩文、日文→英文均无固定方向。
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          '这是中文台本正文。',
+          target: TranslationLanguage.zhCN,
+        ),
+        isNull,
+      );
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          '안녕하세요. 반갑습니다.',
+          target: TranslationLanguage.zhCN,
+        ),
+        isNull,
+      );
+      expect(
+        BilibiliTranslationClient.detectDocumentDirection(
+          'これは日本語です。',
+          target: TranslationLanguage.en,
+        ),
+        isNull,
+      );
+    });
+
+    test('不支持的方向回退 Index-Translate 通用模型与通用提示词', () async {
+      final adapter = _FakeAdapter(
+        (options) async => _json(_completion('你好。')),
+      );
+      final client = _client(adapter);
+      const text = '안녕하세요. 반갑습니다.';
+      expect(
+        await client.translateText(text, scene: TranslationScene.document),
+        '你好。',
+      );
+      final body = _requestBody(adapter.requests.single);
+      expect(body['model'], BilibiliModelSize.medium.id);
+      expect(body['max_tokens'], isA<int>());
+      final prompt = _lastUserContent(adapter.requests.single);
+      expect(prompt, contains('请将以下文本翻译为简体中文'));
+      expect(prompt, isNot(contains('【约束要求】')));
+      expect(prompt, contains(text));
+    });
+
+    test('非 document 场景仍使用 Index-Translate 尺寸模型并带 max_tokens', () async {
+      final adapter = _FakeAdapter((options) async => _json(_completion('译文')));
+      final client = _client(adapter, size: BilibiliModelSize.large);
+      await client.translateText(
+        'これは日本語の歌詞です。',
+        scene: TranslationScene.lyrics,
+      );
+      final body = _requestBody(adapter.requests.single);
+      expect(body['model'], 'Index-Translate-35B-A3B');
+      expect(body['max_tokens'], isA<int>());
+    });
+
+    test('controller 缓存 key：B站台本正文使用 Nailong，其它场景保持模型尺寸', () async {
+      final cache = TranslationCache.memory();
+      final controller = TranslationController(
+        settings: TranslationSettings.memory(
+          apiKey: 'sk-test-key',
+          sceneProviders: {
+            TranslationScene.document: TranslationProvider.bilibili,
+            TranslationScene.title: TranslationProvider.bilibili,
+          },
+        ),
+        cache: cache,
+        bilibiliApi: _FixedApi('这是译文。'),
+      );
+      await controller.initialize();
+
+      const source = 'これは日本語の台本です。';
+      expect(
+        await controller.translate(source, TranslationScene.document),
+        '这是译文。',
+      );
+      final nailongKey = TranslationCache.buildKey(
+        scene: TranslationScene.document,
+        language: TranslationLanguage.zhCN.code,
+        model: BilibiliTranslationClient.nailongModelId,
+        text: source,
+      );
+      expect(cache.containsKey(nailongKey), isTrue);
+      // 旧 Index-Translate 模型尺寸的 key 不再命中台本正文。
+      final indexKey = TranslationCache.buildKey(
+        scene: TranslationScene.document,
+        language: TranslationLanguage.zhCN.code,
+        model: BilibiliModelSize.medium.id,
+        text: source,
+      );
+      expect(cache.containsKey(indexKey), isFalse);
+
+      // 其它场景仍以哔哩哔哩模型尺寸为缓存 key。
+      const title = 'こんにちは';
+      await controller.translate(title, TranslationScene.title);
+      final titleKey = TranslationCache.buildKey(
+        scene: TranslationScene.title,
+        language: TranslationLanguage.zhCN.code,
+        model: BilibiliModelSize.medium.id,
+        text: title,
+      );
+      expect(cache.containsKey(titleKey), isTrue);
+      controller.dispose();
     });
   });
 }

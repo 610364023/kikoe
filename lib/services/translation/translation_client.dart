@@ -109,8 +109,8 @@ class TranslationClient implements TranslationApi {
 
   /// 文档场景单次最大输出 token。
   ///
-  /// 文档不再分块（一次整段请求），实测服务端接受 max_tokens 到 65536；
-  /// 超长文本由 UI 侧截断到 30000 字符后再翻译。
+  /// 文档整篇一次请求（不分块、不截断）：普通 LLM 单次 max_tokens 上限 65536；
+  /// 哔哩哔哩渠道的文档场景改走 Index-Nailong-2B（256K 上下文，整篇生成）。
   static const int documentMaxTokens = 65536;
 
   final String baseUrl;
@@ -167,7 +167,7 @@ class TranslationClient implements TranslationApi {
 
   /// 清理模型输出：去代码围栏、前缀、成对引号。
   ///
-  /// [stripQuotes] 为 false 时保留首尾引号（台本长文分块可能恰好以「」包裹，
+  /// [stripQuotes] 为 false 时保留首尾引号（台本长文可能恰好以「」包裹，
   /// 不能当作模型加引号剥掉）。
   static String cleanTranslation(String raw, {bool stripQuotes = true}) {
     var text = raw.trim();
@@ -400,7 +400,7 @@ class TranslationClient implements TranslationApi {
       if (content == null) return null;
       final cleaned = cleanTranslation(
         content,
-        // 台本文本分块可能整体以「」/“” 包裹，不能当作模型附加引号剥掉。
+        // 台本整篇文本可能整体以「」/“” 包裹，不能当作模型附加引号剥掉。
         stripQuotes: scene != TranslationScene.document,
       );
       if (cleaned.isEmpty || looksLikeRefusal(cleaned)) return null;

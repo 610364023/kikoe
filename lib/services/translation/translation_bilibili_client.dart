@@ -12,7 +12,24 @@ import 'translation_client.dart'
         TranslationErrorKind,
         TranslationException;
 import 'translation_image.dart';
+import 'translation_language_detector.dart';
 import 'translation_models.dart';
+
+/// Index-Nailong 长文档模型支持的固定翻译方向。
+///
+/// 只有中文 / 英文 / 日文之间的四个方向有官方模板；其它语言（如韩文）或
+/// 已是目标语言的文本返回 null，调用方回退通用 `Index-Translate-*` 模型。
+enum NailongDirection {
+  jaZh('ja-zh'),
+  enZh('en-zh'),
+  zhEn('zh-en'),
+  zhJa('zh-ja');
+
+  const NailongDirection(this.id);
+
+  /// 官方方向标识（与 `inference/llm/prompts/nailong_<id>.txt` 对应）。
+  final String id;
+}
 
 /// 哔哩哔哩 Index-Translate 免费公开接口客户端。
 ///
@@ -20,15 +37,20 @@ import 'translation_models.dart';
 /// - Base URL：`https://index-translate.bilibili.com/v1`，OpenAI Chat Completions 兼容；
 /// - **免费、无需鉴权**，不需要 `Authorization` 头；
 /// - 请求必须带 `User-Agent: Index-Translate-Client/1.0`（网关 WAF 要求）；
-/// - 模型可选 `Index-Translate-2B / -9B / -35B-A3B`（三档尺寸）；
+/// - 短文本模型可选 `Index-Translate-2B / -9B / -35B-A3B`（三档尺寸）；
+/// - 台本正文（[TranslationScene.document]）在方向受支持时改用
+///   `Index-Nailong-2B` 长文档模型（262144 token 上下文，整篇一次译完），
+///   提示词为官方固定方向模板，且**不传 `max_tokens`**（由服务端按剩余上下文
+///   生成，不截断原文或译文）；
 /// - 必须带 `chat_template_kwargs: {"enable_thinking": false}`，否则模型可能输出
 ///   思维链而不是译文；`temperature` 固定 0.0；
 /// - 图片翻译使用 OpenAI 多模态 `image_url`（base64 data URL）格式，无外部 OCR。
 ///
-/// 提示词按官方 `call_api.py` 构造（单条 user 消息，无 system 角色）：
+/// 提示词按官方脚本构造（单条 user 消息，无 system 角色）：
 /// - 文本：`请将以下文本翻译为<目标语言>，直接输出翻译结果，不要进行任何解释。`
 /// - 批量：把 JSON 字符串数组整体交给模型，要求返回等长 JSON 数组；
 /// - 图片：`请将图片中的文本翻译为<目标语言>，直接输出翻译结果，不要进行任何解释。`
+/// - 长文档：`inference/llm/prompts/nailong_*.txt` 的四个固定方向模板。
 ///
 /// 失败策略与其他渠道一致：任何异常 / 非 2xx / 解析失败都回退原文，不向 UI 抛错。
 class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
@@ -39,6 +61,7 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
     Dio? dio,
     this.requestTimeout = defaultTimeout,
     this.imageTimeout = defaultImageTimeout,
+    this.documentTimeout = defaultDocumentTimeout,
     int maxBatchLines = defaultBatchSize,
   }) : baseUrl = _normalizeBase(baseUrl),
        _ownsDio = dio == null,
@@ -58,17 +81,30 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
   /// 图片请求超时（视觉编码 + 长文本输出更慢）。
   static const Duration defaultImageTimeout = Duration(seconds: 60);
 
+  /// 长文档（Index-Nailong）请求超时：整篇一次生成，远慢于短文本请求。
+  static const Duration defaultDocumentTimeout = Duration(minutes: 10);
+
   /// 每批最多翻译条数（与其它渠道一致）。
   static const int defaultBatchSize = 20;
 
   /// 模型输出 token 上限（公开接口翻译模型上限 4096）。
   static const int maxOutputTokens = 4096;
 
+  /// 长文档模型标识：`Index-Nailong-2B`。
+  ///
+  /// 官方长文档页固定使用该模型（2B、262144 token 上下文），一次性译完整篇
+  /// 小说 / 台本；不随设置里的短文本模型尺寸变化。
+  static const String nailongModelId = 'Index-Nailong-2B';
+
+  /// 长文档模型上下文窗口（262144 token）。
+  static const int nailongContextTokens = 262144;
+
   final String baseUrl;
   final BilibiliModelSize modelSize;
   final TranslationLanguage targetLanguage;
   final Duration requestTimeout;
   final Duration imageTimeout;
+  final Duration documentTimeout;
   final int maxBatchLines;
 
   final Dio _dio;
@@ -146,6 +182,108 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
       '3. 相同或相似的内容只输出一次，不要重复；\n'
       '4. 如果图片中没有可识别的文字，只输出：$noTextSentinel。';
 
+  // ---------------------------------------------------------------------------
+  // 长文档（Index-Nailong-2B）固定方向提示词
+  // ---------------------------------------------------------------------------
+
+  /// 官方长文档方向模板（`inference/llm/prompts/nailong_<direction>.txt`，逐字保留）。
+  ///
+  /// 模板末尾的「（在这里放入需要翻译的完整…原文）」标记行由
+  /// [buildNailongPrompt] 替换为完整源文，`【源文】` 标题保留。
+  static const Map<NailongDirection, String> nailongTemplates =
+      <NailongDirection, String>{
+        NailongDirection.jaZh:
+            '请将以下日文小说翻译成中文，并且严格遵循所有约束要求。\n\n'
+            '这是一段长篇连续文本，请完整处理全部内容，并在全文范围内保持译名和表达一致。\n\n'
+            '【约束要求】\n\n'
+            '1. 完整翻译所有内容，不要遗漏、概括、合并或添加内容。\n'
+            '2. 保持人名、地名、称谓和术语在全文中一致。\n'
+            '3. 保持原文的章节、段落和内容顺序。\n\n'
+            '只输出译文，不要有任何额外说明。\n\n'
+            '【源文】\n\n'
+            '（在这里放入需要翻译的完整日文原文）',
+        NailongDirection.enZh:
+            '请将以下英文小说翻译成中文，并且严格遵循所有约束要求。\n\n'
+            '这是一段长篇连续文本，请完整处理全部内容，并在全文范围内保持译名和表达一致。\n\n'
+            '【约束要求】\n\n'
+            '1. 完整翻译所有内容，不要遗漏、概括、合并或添加内容。\n'
+            '2. 保持人名、地名、称谓和术语在全文中一致。\n'
+            '3. 保持原文的章节、段落和内容顺序。\n\n'
+            '只输出译文，不要有任何额外说明。\n\n'
+            '【源文】\n\n'
+            '（在这里放入需要翻译的完整英文原文）',
+        NailongDirection.zhEn:
+            '请将以下中文小说翻译成英语，并且严格遵循所有约束要求。\n\n'
+            '这是一段长篇连续文本，请完整处理全部内容，并在全文范围内保持译名和表达一致。\n\n'
+            '【约束要求】\n\n'
+            '1. 完整翻译所有内容，不要遗漏、概括、合并或添加内容。\n'
+            '2. 保持人名、地名、称谓和术语在全文中一致。\n'
+            '3. 保持原文的章节、段落和内容顺序。\n\n'
+            '只输出译文，不要有任何额外说明。\n\n'
+            '【源文】\n\n'
+            '（在这里放入需要翻译的完整中文原文）',
+        NailongDirection.zhJa:
+            '请将以下中文小说翻译成日语，并且严格遵循所有约束要求。\n\n'
+            '这是一段长篇连续文本，请完整处理全部内容，并在全文范围内保持译名和表达一致。\n\n'
+            '【约束要求】\n\n'
+            '1. 完整翻译所有内容，不要遗漏、概括、合并或添加内容。\n'
+            '2. 保持人名、地名、称谓和术语在全文中一致。\n'
+            '3. 保持原文的章节、段落和内容顺序。\n\n'
+            '只输出译文，不要有任何额外说明。\n\n'
+            '【源文】\n\n'
+            '（在这里放入需要翻译的完整中文原文）',
+      };
+
+  /// 各方向模板末尾的标记行，构造请求时替换为完整源文。
+  static const Map<NailongDirection, String> _nailongMarkers =
+      <NailongDirection, String>{
+        NailongDirection.jaZh: '（在这里放入需要翻译的完整日文原文）',
+        NailongDirection.enZh: '（在这里放入需要翻译的完整英文原文）',
+        NailongDirection.zhEn: '（在这里放入需要翻译的完整中文原文）',
+        NailongDirection.zhJa: '（在这里放入需要翻译的完整中文原文）',
+      };
+
+  /// 构造长文档提示词：官方固定方向模板，标记行替换为完整源文。
+  static String buildNailongPrompt(
+    String text, {
+    required NailongDirection direction,
+  }) {
+    final template = nailongTemplates[direction]!;
+    final marker = _nailongMarkers[direction]!;
+    return template.replaceFirst(marker, text.trim());
+  }
+
+  /// 按文档正文与目标语言选择 Nailong 固定方向。
+  ///
+  /// 源语言完全本地判断（假名 → 日文，汉字 → 中文，ASCII 占比高 → 英文）：
+  /// - 目标中文：日文 → `ja-zh`，英文 → `en-zh`；
+  /// - 目标英文：中文 → `zh-en`；
+  /// - 目标日文：中文 → `zh-ja`。
+  ///
+  /// 不支持的方向（如韩文 → 中文、原文已是目标语言）返回 null，
+  /// 调用方回退通用模型与通用提示词。
+  static NailongDirection? detectDocumentDirection(
+    String text, {
+    required TranslationLanguage target,
+  }) {
+    final value = text.trim();
+    if (value.isEmpty) return null;
+    final japanese = TranslationLanguageDetector.looksJapanese(value);
+    final chinese = TranslationLanguageDetector.looksChinese(value);
+    final english = TranslationLanguageDetector.looksEnglish(value);
+    switch (target) {
+      case TranslationLanguage.zhCN:
+      case TranslationLanguage.zhTW:
+        if (japanese) return NailongDirection.jaZh;
+        if (english && !chinese) return NailongDirection.enZh;
+        return null;
+      case TranslationLanguage.en:
+        return chinese && !japanese ? NailongDirection.zhEn : null;
+      case TranslationLanguage.ja:
+        return chinese && !japanese ? NailongDirection.zhJa : null;
+    }
+  }
+
   /// 图片中没有可识别文字时，模型约定输出的标记。
   static const String noTextSentinel = 'NO_TEXT';
 
@@ -206,6 +344,11 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty || _disposed) return null;
+    // 台本正文：方向受支持时走 Index-Nailong-2B 长文档模型（整篇一次请求）。
+    final direction = scene == TranslationScene.document
+        ? detectDocumentDirection(trimmed, target: targetLanguage)
+        : null;
+    if (direction != null) return _translateNailong(trimmed, direction);
     try {
       final content = await _requestContent(
         <Map<String, dynamic>>[
@@ -225,6 +368,38 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
       final cleaned = TranslationClient.cleanTranslation(
         stripThinking(content),
         stripQuotes: scene != TranslationScene.document,
+      );
+      if (cleaned.isEmpty) return null;
+      return cleaned;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 长文档整篇翻译：官方固定方向模板 + 不传 `max_tokens`。
+  ///
+  /// Nailong 按剩余上下文生成整篇译文，因此既不截断输入也不限制输出；
+  /// 失败（网络 / 非 2xx / 拒答）返回 null，由调用方回退原文。
+  Future<String?> _translateNailong(
+    String text,
+    NailongDirection direction,
+  ) async {
+    try {
+      final content = await _requestContent(
+        <Map<String, dynamic>>[
+          <String, dynamic>{
+            'role': 'user',
+            'content': buildNailongPrompt(text, direction: direction),
+          },
+        ],
+        model: nailongModelId,
+        maxTokens: null,
+        timeout: documentTimeout,
+      );
+      if (content == null) return null;
+      final cleaned = TranslationClient.cleanTranslation(
+        stripThinking(content),
+        stripQuotes: false,
       );
       if (cleaned.isEmpty) return null;
       return cleaned;
@@ -342,17 +517,22 @@ class BilibiliTranslationClient implements TranslationApi, ImageTranslationApi {
   };
 
   /// 发起一次 chat completions 请求并提取文本；失败 / 拒答返回 null。
+  ///
+  /// [model] 为空时使用设置里的短文本模型 [modelSize]；[maxTokens] 为 null
+  /// 时请求体不包含 `max_tokens`（长文档 Nailong 场景，由服务端按剩余上下文
+  /// 生成整篇译文）。
   Future<String?> _requestContent(
     List<Map<String, dynamic>> messages, {
-    required int maxTokens,
+    String? model,
+    required int? maxTokens,
     required Duration timeout,
   }) async {
     final body = <String, dynamic>{
-      'model': modelSize.id,
+      'model': model ?? modelSize.id,
       'messages': messages,
       // 官方默认贪心解码；关闭思考，避免思维链替代译文。
       'temperature': 0.0,
-      'max_tokens': maxTokens,
+      if (maxTokens != null) 'max_tokens': maxTokens,
       'stream': false,
       'chat_template_kwargs': <String, dynamic>{'enable_thinking': false},
     };

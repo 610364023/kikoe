@@ -4,6 +4,6 @@
     <color name="brand_splash">#FFF8BBD0</color>
     <!-- 暗色启动画面：与深色主题 surface 一致，避免亮色闪烁 -->
     <color name="brand_splash_dark">#FF191114</color>
-    <!-- 自适应图标背景：Material Pink 100 浅粉纯色（#F8BBD0，无渐变/阴影），白色图形置于其上。 -->
-    <color name="ic_launcher_background">#FFF8BBD0</color>
+    <!-- 自适应图标背景：Material Pink 300（#F06292，无渐变/阴影），提高饱和度与白色图形对比度。 -->
+    <color name="ic_launcher_background">#FFF06292</color>
 </resources>

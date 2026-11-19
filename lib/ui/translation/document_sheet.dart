@@ -21,8 +21,9 @@ import 'translation_scope.dart';
 ///
 /// - [loadText] 在打开后异步读取原文（读取失败时展示错误，不抛错）；
 /// - [autoTranslate] 为 true 时自动翻译；
-/// - **整段一次请求**（不再分块）；超过 [DocumentTranslationSheet.maxSourceChars]
-///   （默认 30000 字符）时截断并提示；
+/// - **整篇一次请求**：正文不做任何截断，完整交给翻译渠道；哔哩哔哩渠道使用
+///   `Index-Nailong-2B` 长文档模型（262144 token 上下文），整本小说 / 台本
+///   一次译完；
 /// - 本地检测到文本已是目标语言时**不请求**，提示「已是简体中文，无需翻译」；
 /// - 未配置渠道、翻译失败或模型拒答时回退原文，并给出提示；
 /// - 支持「翻译 / 重新翻译」「显示原文 / 显示译文」「复制」。
@@ -47,14 +48,13 @@ Future<void> showDocumentTranslationSheet(
   );
 }
 
-/// 台本翻译全屏 Sheet 内容（整段翻译）。
+/// 台本翻译全屏 Sheet 内容（整篇翻译，不截断、不分块）。
 class DocumentTranslationSheet extends StatefulWidget {
   const DocumentTranslationSheet({
     super.key,
     required this.title,
     required this.loadText,
     this.autoTranslate = true,
-    this.maxSourceChars = defaultMaxSourceChars,
   });
 
   /// 标题（例如「台本译文」）。
@@ -66,21 +66,6 @@ class DocumentTranslationSheet extends StatefulWidget {
   /// 打开后是否自动开始翻译。
   final bool autoTranslate;
 
-  /// 单次翻译的原文长度上限（字符），超过则截断并提示。
-  final int maxSourceChars;
-
-  /// 默认最大原文长度：30000 字符（整段一次请求，避免超长请求失败）。
-  static const int defaultMaxSourceChars = 30000;
-
-  /// 安全截断：不切断 UTF-16 代理对。
-  static String truncateSafely(String text, int limit) {
-    if (limit <= 0 || text.length <= limit) return text;
-    var cut = limit;
-    final unit = text.codeUnitAt(cut - 1);
-    if (unit >= 0xD800 && unit <= 0xDBFF && cut < text.length) cut += 1;
-    return text.substring(0, cut);
-  }
-
   @override
   State<DocumentTranslationSheet> createState() =>
       _DocumentTranslationSheetState();
@@ -91,8 +76,6 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
   String? _translated;
   String? _loadError;
   String? _notice;
-  String _sourceTail = '';
-  bool _truncated = false;
   bool _translating = false;
   bool _started = false;
   bool _failed = false;
@@ -104,10 +87,6 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     unawaited(_load());
   }
 
-  int get _limit => widget.maxSourceChars <= 0
-      ? DocumentTranslationSheet.defaultMaxSourceChars
-      : widget.maxSourceChars;
-
   // ---------------------------------------------------------------------------
   // 数据加载与翻译
   // ---------------------------------------------------------------------------
@@ -116,21 +95,10 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     try {
       final text = await widget.loadText();
       if (!mounted) return;
-      final normalized = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
-      final truncated = normalized.length > _limit;
       setState(() {
-        _original = normalized;
-        _truncated = truncated;
-        _sourceTail = truncated
-            ? normalized.substring(
-                DocumentTranslationSheet.truncateSafely(
-                  normalized,
-                  _limit,
-                ).length,
-              )
-            : '';
+        _original = text.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
         _loadError = null;
-        _notice = truncated ? '文本超过 $_limit 字符，仅翻译前 $_limit 字符' : null;
+        _notice = null;
       });
       if (widget.autoTranslate) await _startTranslate();
     } catch (error) {
@@ -139,9 +107,8 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     }
   }
 
-  /// 实际参与翻译的原文（超长时截断）。
-  String get _sourceForTranslate =>
-      DocumentTranslationSheet.truncateSafely(_original ?? '', _limit);
+  /// 实际参与翻译的原文：始终为完整文本，不做截断。
+  String get _sourceForTranslate => _original ?? '';
 
   Future<void> _startTranslate() async {
     if (_translating) return;
@@ -187,7 +154,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
       _translating = true;
       _started = true;
       _failed = false;
-      _notice = _truncated ? '文本超过 $_limit 字符，仅翻译前 $_limit 字符' : null;
+      _notice = null;
     });
     String? translated;
     try {
@@ -206,26 +173,8 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
       _translated = failed ? null : translated;
       _failed = failed;
       _showOriginal = failed;
-      if (failed) {
-        _notice = '翻译失败或模型拒答，已显示原文';
-      } else if (_truncated) {
-        _notice = '文本超过 $_limit 字符，仅翻译前 $_limit 字符';
-      } else {
-        _notice = null;
-      }
+      _notice = failed ? '翻译失败或模型拒答，已显示原文' : null;
     });
-  }
-
-  /// 当前「译文」视图的完整文本（超长时附上未翻译的尾部）。
-  String _translatedFullText() {
-    final translated = _translated;
-    if (translated == null || translated.trim().isEmpty) {
-      return _original ?? '';
-    }
-    if (!_truncated) return translated;
-    return '$translated\n\n'
-        '——（以下内容超过 $_limit 字符，未翻译）——\n\n'
-        '$_sourceTail';
   }
 
   /// 当前正在展示的完整文本（用于复制）。
@@ -233,7 +182,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
     if (!_started || _showOriginal || _translated == null) {
       return _original ?? '';
     }
-    return _translatedFullText();
+    return _translated!;
   }
 
   Future<void> _copy() async {
@@ -298,7 +247,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
         : _original == null
         ? '正在读取…'
         : _translating
-        ? '正在翻译…（整段一次请求）'
+        ? '正在翻译…（整篇一次请求）'
         : '共 $length 字符 · ${language.label} · ${provider.label}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
@@ -429,7 +378,7 @@ class _DocumentTranslationSheetState extends State<DocumentTranslationSheet> {
       );
     }
     final showOriginal = !_started || _showOriginal || _translated == null;
-    final display = showOriginal ? original : _translatedFullText();
+    final display = showOriginal ? original : _translated!;
     final bodyStyle = theme.textTheme.bodyMedium?.copyWith(height: 1.75);
     return SelectionArea(
       child: SingleChildScrollView(

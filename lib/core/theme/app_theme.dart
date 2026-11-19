@@ -147,7 +147,12 @@ class AppTheme {
   /// 表面色仍是低饱和的粉色系中性色，不改变 MD3 的角色语义：
   /// surface → 页面底色，surfaceContainerLow → 卡片，
   /// surfaceContainerHighest → 标签 / 输入框，保证文字对比度。
+  ///
+  /// 图标 / 主色前景统一使用**更高饱和度的玫粉**（比淡粉种子色生成的
+  /// `primary` 更鲜明、对比度更高），浅粉仍由容器色与表面层次承担。
   static ColorScheme _brandLightScheme(ColorScheme base) => base.copyWith(
+    primary: const Color(0xFFC2185B),
+    onPrimary: const Color(0xFFFFFFFF),
     surface: const Color(0xFFFFF6F9),
     surfaceContainerLowest: const Color(0xFFFFFFFF),
     surfaceContainerLow: const Color(0xFFFFEDF4),
@@ -157,7 +162,11 @@ class AppTheme {
   );
 
   /// 默认「淡粉」主题的深色表面层次（带一点梅子粉的暗面）。
+  ///
+  /// 深色模式主色提亮到高饱和浅玫粉，图标 / 文字在暗背景上对比更强。
   static ColorScheme _brandDarkScheme(ColorScheme base) => base.copyWith(
+    primary: const Color(0xFFFFA8C5),
+    onPrimary: const Color(0xFF4A0024),
     surface: const Color(0xFF191114),
     surfaceContainerLowest: const Color(0xFF120B0E),
     surfaceContainerLow: const Color(0xFF21181C),

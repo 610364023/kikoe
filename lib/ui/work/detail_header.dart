@@ -60,13 +60,15 @@ class WorkDetailTopBar extends StatelessWidget {
 /// 基本信息区：评分销量 + 全部标签。
 ///
 /// 位于固定头部下方的独立滚动视图内（与播放操作行、文件列表一起滚动）。
-/// 作品标签 pill 可点击：由 [onTagTap] 切回首页并以该标签展示搜索结果页。
+/// 社团 / 标签 / 声优 pill 均可点击：由回调切回首页并按对应 DSL 搜索。
 class WorkDetailMetaSection extends StatelessWidget {
   const WorkDetailMetaSection({
     super.key,
     required this.work,
     required this.onEditionTap,
     this.onTagTap,
+    this.onCircleTap,
+    this.onVaTap,
     this.showLanguageEditions = true,
   });
 
@@ -77,6 +79,12 @@ class WorkDetailMetaSection extends StatelessWidget {
 
   /// 点击作品标签 pill（按标签原始名生成搜索 DSL 由调用方处理）。
   final ValueChanged<Tag>? onTagTap;
+
+  /// 点击社团 pill（按社团原名生成搜索 DSL 由调用方处理）。
+  final VoidCallback? onCircleTap;
+
+  /// 点击声优 pill（按声优原名生成搜索 DSL 由调用方处理）。
+  final ValueChanged<Va>? onVaTap;
 
   /// 是否展示可跳转的语言版本（限制嵌套层数时关闭）。
   final bool showLanguageEditions;
@@ -101,6 +109,8 @@ class WorkDetailMetaSection extends StatelessWidget {
                 ? null
                 : () => _showMultilingualSheet(context, editions, onEditionTap),
             onTagTap: onTagTap,
+            onCircleTap: onCircleTap,
+            onVaTap: onVaTap,
           ),
         ],
       ),

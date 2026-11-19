@@ -1,7 +1,7 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, Key, TextField;
+    show CircularProgressIndicator, Icons, Key, TextField;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/asr/asr_tasks_page.dart';
 import 'package:kikoe/ui/profile/profile_page.dart';
@@ -41,36 +41,53 @@ void main() {
     await drainImageCacheTimers(tester);
   }
 
-  testWidgets('档案页渲染账号卡片 / 云端 / 统计 / 数据 / 详细设置入口', (tester) async {
+  testWidgets('档案页：紧凑账号卡 / 四项统计 / 我的内容 / 数据 / 详细设置', (tester) async {
     await pumpProfile(tester);
 
     expect(find.text('档案'), findsWidgets);
-    // 账号卡片（未登录态）。
+    // 账号卡（未登录态）：头像 + 名称 / 单行状态 + 登录按钮。
     expect(find.text('未登录'), findsOneWidget);
-    expect(find.text('匿名浏览 · 登录后可同步收藏与评分'), findsOneWidget);
+    expect(find.text('匿名浏览 · 登录后可同步'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
-
-    // 云端同步区块：不再提供显式「立即同步」，离线状态通过右上角图标提示。
-    expect(find.text('云端'), findsOneWidget);
-    expect(find.text('本地内容'), findsOneWidget);
+    // AppBar 保留云端同步状态图标与设置齿轮（云端独立区块已移除）。
+    expect(find.byKey(const Key('cloud-sync-offline')), findsNothing);
+    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+    expect(find.text('云端'), findsNothing);
     expect(find.text('立即同步'), findsNothing);
     expect(find.text('云端收藏同步'), findsNothing);
-    expect(find.byKey(const Key('cloud-sync-offline')), findsNothing);
 
-    // 统计四项。
+    // 统计：一行四项紧凑数据条。
     expect(find.text('统计'), findsOneWidget);
-    expect(find.text('收听时长'), findsOneWidget);
-    expect(find.text('播放次数'), findsOneWidget);
-    expect(find.text('收藏'), findsOneWidget);
-    expect(find.text('已下载作品'), findsOneWidget);
+    for (final label in ['收听时长', '播放次数', '收藏', '已下载作品']) {
+      expect(find.text(label), findsOneWidget, reason: '缺少统计项 $label');
+    }
 
-    // 数据区入口（页面可滚动，逐项滚动到可见）。
-    await scrollTo(tester, '数据');
-    expect(find.text('存储占用'), findsOneWidget);
-    for (final label in ['清理缓存', '下载管理', '导出数据', '导入数据', '详细设置']) {
+    // 旧版冗长的灰色说明文字全部移除。
+    for (final legacy in [
+      '基于本地播放与收藏记录',
+      '登录后自动同步；离线时右上角显示提示',
+      '存储占用、缓存与备份',
+      '外观 · 播放 · 歌词 · 翻译 · 下载 · ASR · 存储 · 关于',
+    ]) {
+      expect(find.text(legacy), findsNothing, reason: '应移除灰色说明「$legacy」');
+    }
+
+    // 我的内容：紧凑入口行。
+    await scrollTo(tester, '我的内容');
+    for (final label in ['下载管理', 'ASR 任务', '本地内容', '导出数据', '导入数据']) {
       await scrollTo(tester, label);
       expect(find.text(label), findsWidgets, reason: '缺少档案页入口 $label');
     }
+
+    // 数据区：存储占用 + 清理缓存。
+    await scrollTo(tester, '数据');
+    expect(find.text('存储占用'), findsOneWidget);
+    await scrollTo(tester, '清理缓存');
+    expect(find.text('清理缓存'), findsOneWidget);
+
+    // 详细设置入口仍保留（齿轮之外的可发现入口）。
+    await scrollTo(tester, '详细设置');
+    expect(find.text('详细设置'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -79,7 +96,7 @@ void main() {
     await pumpProfile(tester);
     expect(find.text('alice'), findsWidgets);
     expect(find.text('已登录 · 评分 / 收藏同步可用'), findsOneWidget);
-    // 已登录时账号卡片右侧按钮文案为「退出」。
+    // 已登录时账号卡右侧按钮文案为「退出」。
     await tester.tap(find.text('退出'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -132,7 +149,7 @@ void main() {
     await scrollTo(tester, '清理缓存');
     await tester.ensureVisible(find.text('清理缓存'));
     await pumpFrames(tester, count: 4);
-    // 该行操作按钮是 trailing「清理」。
+    // 该行右侧操作是「清理」按钮。
     await tester.tap(find.text('清理'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -144,7 +161,7 @@ void main() {
     expect(find.textContaining('将清理音频播放缓存与歌词缓存'), findsNothing);
   });
 
-  testWidgets('数据区 ASR 任务入口可进入任务页', (tester) async {
+  testWidgets('我的内容 ASR 任务入口可进入任务页', (tester) async {
     await pumpProfile(tester);
     await scrollTo(tester, 'ASR 任务');
     expect(find.text('ASR 任务'), findsOneWidget);
@@ -158,6 +175,7 @@ void main() {
     expect(find.byType(AsrTasksPage), findsOneWidget);
     expect(find.text('ASR 任务'), findsWidgets);
   });
+
   testWidgets('小屏 360x640 渲染无 overflow', (tester) async {
     tester.view.physicalSize = const Size(360, 640);
     tester.view.devicePixelRatio = 1.0;
@@ -172,4 +190,3 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 }
-

@@ -321,13 +321,7 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
   /// 标准搜索流程（[AppServices.requestTagSearch]），搜索卡片中会显示该
   /// 标签胶囊，用户还能继续叠加筛选/关键词。
   void _openTagSearch(Tag tag) {
-    final services = context.read<AppServices>();
-    // 先从内部 Navigator 回到 shell 根页（首页 / 资料库 / 档案 Tab 容器）。
-    final navigator = AppRoutes.shellNavigatorKey.currentState;
-    if (navigator != null && navigator.canPop()) {
-      navigator.popUntil((route) => route.isFirst);
-    }
-    services.requestTagSearch(
+    _openMetaSearch(
       TagSuggestion(
         name: tag.name,
         type: TagSuggestionType.tag,
@@ -335,6 +329,39 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
         count: tag.count ?? 0,
       ),
     );
+  }
+
+  /// 点击社团 pill：按 `$circle:` 回到首页搜索。
+  void _openCircleSearch() {
+    final name = (_work.circleName ?? '').trim();
+    if (name.isEmpty) return;
+    final display = _work.displayCircle.trim();
+    _openMetaSearch(
+      TagSuggestion(
+        name: name,
+        type: TagSuggestionType.circle,
+        displayName: display.isEmpty ? name : display,
+      ),
+    );
+  }
+
+  /// 点击声优 pill：按 `$va:` 回到首页搜索。
+  void _openVaSearch(Va va) {
+    final name = va.name.trim();
+    if (name.isEmpty) return;
+    _openMetaSearch(
+      TagSuggestion(name: name, type: TagSuggestionType.va, displayName: name),
+    );
+  }
+
+  void _openMetaSearch(TagSuggestion suggestion) {
+    final services = context.read<AppServices>();
+    // 先从内部 Navigator 回到 shell 根页（首页 / 资料库 / 档案 Tab 容器）。
+    final navigator = AppRoutes.shellNavigatorKey.currentState;
+    if (navigator != null && navigator.canPop()) {
+      navigator.popUntil((route) => route.isFirst);
+    }
+    services.requestTagSearch(suggestion);
   }
 
   // ---------------------------------------------------------------------------
@@ -449,6 +476,8 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
                         showLanguageEditions: showEditions,
                         onEditionTap: _openEdition,
                         onTagTap: _openTagSearch,
+                        onCircleTap: _openCircleSearch,
+                        onVaTap: _openVaSearch,
                       ),
                     ),
                     SliverToBoxAdapter(

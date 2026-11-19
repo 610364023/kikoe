@@ -26,15 +26,16 @@ import '../settings/settings_page.dart';
 
 /// 档案页（底部导航第三个 Tab）。
 ///
-/// 结构：
-/// - 顶部账号卡片：头像 / 登录状态 / 用户名 / 服务器，登录或退出入口；
-/// - 本地收藏内容统计（云端收藏自动同步，失败时右上角显示离线图标）；
-/// - 使用统计（收听时长 / 播放次数 / 收藏数 / 下载数）；
-/// - 数据管理（存储占用 / 清理缓存 / 下载管理 / 数据导入导出）；
-/// - 详细设置入口（外观、播放、歌词、翻译、下载、ASR、存储、关于）。
+/// 重做后是一条干净的纵向滚动流：
+/// 1. **账号卡**：头像 + 名称 / 状态 + 登录 / 退出，不再使用大面积 hero；
+/// 2. **统计**：四项一行的紧凑数据条（收听时长 / 播放次数 / 收藏 / 已下载作品）；
+/// 3. **我的内容**：下载管理 / ASR 任务 / 本地内容 / 导出 / 导入；
+/// 4. **数据**：存储占用（下载 / 缓存 / 歌词细分）与清理缓存；
+/// 5. **详细设置**单行入口 + 页脚版本。
 ///
-/// 视觉与全应用统一：毛玻璃 AppBar、页面渐变背景、16 圆角分组卡片、
-/// 统一的左右 16 padding 与行高。
+/// 云端同步只在毛玻璃 AppBar 右侧保留状态图标，不再占用独立区块；各分组
+/// 只保留标题，不再堆叠灰色说明文字。视觉沿用页面渐变背景、18 圆角卡片与
+/// 细描边，颜色全部取自 [ColorScheme]。
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
@@ -322,12 +323,14 @@ class _ProfilePageState extends State<ProfilePage> {
         : '${duration.inHours} 小时 $minutes 分';
   }
 
-  /// 档案页 ASR 任务入口的动态副标题。
+  /// 档案页 ASR 任务入口的右侧动态值。
+  ///
+  /// 无任务时保留「查看识别进度与历史」作为引导文案；有任务时显示进度统计。
   String _asrTasksSubtitle(AsrState asr) {
     if (asr.jobs.isEmpty) return '查看识别进度与历史';
     final active = asr.activeJobs.length;
     final done = asr.jobs.where((job) => job.isDone).length;
-    return '进行中 $active 个 · 已完成 $done 个';
+    return '进行中 $active · 已完成 $done';
   }
 
   // ---------------------------------------------------------------------------
@@ -371,113 +374,102 @@ class _ProfilePageState extends State<ProfilePage> {
               AppRadius.pagePadding,
               glassAppBarInset(context) + 8,
               AppRadius.pagePadding,
-              32,
+              28,
             ),
             children: [
-              _AccountHeroCard(
+              _AccountCard(
                 auth: auth,
                 onLogin: _openServerSetup,
                 onLogout: () => _confirmLogout(auth),
               ),
               const SizedBox(height: 18),
-              _ProfileSection(
-                title: '云端',
-                subtitle: '登录后自动同步；离线时右上角显示提示',
-                icon: Icons.cloud_outlined,
-                children: [
-                  ListTile(
-                    leading: const Icon(Icons.favorite_border_rounded),
-                    title: const Text('本地内容'),
-                    subtitle: Text(
-                      '收藏 ${collection.favoriteCount} 条 · '
-                      '收藏夹 ${collection.playlists.length} 个 · '
-                      '播放历史 ${collection.history.length} 条',
-                    ),
+              const _SectionHeader(icon: Icons.insights_rounded, title: '统计'),
+              const SizedBox(height: 8),
+              _StatsCard(
+                items: [
+                  _StatItem(
+                    label: '收听时长',
+                    value: _formatListenDuration(_listenDuration(collection)),
+                  ),
+                  _StatItem(
+                    label: '播放次数',
+                    value: '${playbackList.tracks.length}',
+                  ),
+                  _StatItem(label: '收藏', value: '${collection.favoriteCount}'),
+                  _StatItem(
+                    label: '已下载作品',
+                    value: '${downloads.downloadedWorks.length}',
                   ),
                 ],
               ),
               const SizedBox(height: 18),
-              _ProfileSection(
-                title: '统计',
-                subtitle: '基于本地播放与收藏记录',
-                icon: Icons.insights_rounded,
+              const _SectionHeader(
+                icon: Icons.library_music_outlined,
+                title: '我的内容',
+              ),
+              const SizedBox(height: 8),
+              _GroupCard(
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.headphones_rounded,
-                                label: '收听时长',
-                                value: _formatListenDuration(
-                                  _listenDuration(collection),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.play_circle_outline_rounded,
-                                label: '播放次数',
-                                value: '${playbackList.tracks.length}',
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.favorite_rounded,
-                                label: '收藏',
-                                value: '${collection.favoriteCount}',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.download_done_rounded,
-                                label: '已下载作品',
-                                value: '${downloads.downloadedWorks.length}',
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  _ProfileRow(
+                    icon: Icons.download_outlined,
+                    title: '下载管理',
+                    value: downloads.hasOngoingTasks
+                        ? '进行中 ${downloads.ongoingTasks.length} 个任务'
+                        : '${downloads.downloadedWorks.length} 个作品',
+                    valueColor: scheme.primary,
+                    showChevron: true,
+                    onTap: _openDownloads,
+                  ),
+                  _ProfileRow(
+                    key: const Key('profile-asr-tasks'),
+                    icon: Icons.graphic_eq_rounded,
+                    title: 'ASR 任务',
+                    value: _asrTasksSubtitle(asr),
+                    valueColor: asr.jobs.isEmpty
+                        ? scheme.onSurfaceVariant
+                        : scheme.primary,
+                    showChevron: true,
+                    onTap: _openAsrTasks,
+                  ),
+                  _ProfileRow(
+                    icon: Icons.favorite_border_rounded,
+                    title: '本地内容',
+                    value:
+                        '收藏 ${collection.favoriteCount} · 历史 ${collection.history.length}',
+                    valueColor: scheme.primary,
+                  ),
+                  _ProfileRow(
+                    icon: Icons.ios_share_rounded,
+                    title: '导出数据',
+                    showChevron: true,
+                    onTap: () => _exportData(collection),
+                  ),
+                  _ProfileRow(
+                    icon: Icons.file_download_outlined,
+                    title: '导入数据',
+                    showChevron: true,
+                    onTap: () => _importData(collection),
                   ),
                 ],
               ),
               const SizedBox(height: 18),
-              _ProfileSection(
-                title: '数据',
-                subtitle: '存储占用、缓存与备份',
-                icon: Icons.storage_rounded,
+              const _SectionHeader(icon: Icons.storage_rounded, title: '数据'),
+              const SizedBox(height: 8),
+              _GroupCard(
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.pie_chart_outline_rounded),
-                    title: const Text('存储占用'),
-                    subtitle: Text(
-                      '下载 ${FormatUtils.bytes(stats.downloadsBytes)} · '
-                      '缓存 ${FormatUtils.bytes(stats.audioCacheBytes)} · '
-                      '歌词 ${FormatUtils.bytes(stats.lyricsBytes)}',
-                    ),
-                    trailing: Text(
-                      FormatUtils.bytes(stats.totalBytes),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                  _ProfileRow(
+                    icon: Icons.pie_chart_outline_rounded,
+                    title: '存储占用',
+                    secondary:
+                        '下载 ${FormatUtils.bytes(stats.downloadsBytes)} · '
+                        '缓存 ${FormatUtils.bytes(stats.audioCacheBytes)} · '
+                        '歌词 ${FormatUtils.bytes(stats.lyricsBytes)}',
+                    value: FormatUtils.bytes(stats.totalBytes),
+                    valueColor: scheme.primary,
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.cleaning_services_outlined),
-                    title: const Text('清理缓存'),
-                    subtitle: const Text('清理音频缓存与歌词缓存，不影响已下载作品'),
+                  _ProfileRow(
+                    icon: Icons.cleaning_services_outlined,
+                    title: '清理缓存',
                     trailing: _clearingCache
                         ? const SizedBox(
                             width: 20,
@@ -486,67 +478,35 @@ class _ProfilePageState extends State<ProfilePage> {
                           )
                         : TextButton(
                             onPressed: () => _confirmClearCache(downloads),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                            ),
                             child: const Text('清理'),
                           ),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.download_outlined),
-                    title: const Text('下载管理'),
-                    subtitle: Text(
-                      downloads.hasOngoingTasks
-                          ? '进行中 ${downloads.ongoingTasks.length} 个任务'
-                          : '已完成 ${downloads.downloadedWorks.length} 个作品',
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _openDownloads,
-                  ),
-                  ListTile(
-                    key: const Key('profile-asr-tasks'),
-                    leading: const Icon(Icons.graphic_eq_rounded),
-                    title: const Text('ASR 任务'),
-                    subtitle: Text(_asrTasksSubtitle(asr)),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: _openAsrTasks,
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.ios_share_rounded),
-                    title: const Text('导出数据'),
-                    subtitle: const Text('导出收藏 / 收藏夹 / 播放历史备份'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _exportData(collection),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.file_download_outlined),
-                    title: const Text('导入数据'),
-                    subtitle: const Text('从备份 JSON 合并收藏 / 收藏夹 / 播放历史'),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => _importData(collection),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _GroupCard(
+                children: [
+                  _ProfileRow(
+                    icon: Icons.tune_rounded,
+                    title: '详细设置',
+                    showChevron: true,
+                    onTap: _openSettings,
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
-                  leading: const Icon(Icons.tune_rounded),
-                  title: const Text('详细设置'),
-                  subtitle: const Text(
-                    '外观 · 播放 · 歌词 · 翻译 · 下载 · ASR · 存储 · 关于',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _openSettings,
-                ),
-              ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               Center(
                 child: Text(
                   '${AppInfo.appName} ${AppInfo.displayVersion} · ${AppInfo.subtitle}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 10.5,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
                   ),
                 ),
               ),
@@ -559,11 +519,114 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 // ---------------------------------------------------------------------------
+// 基础样式
+// ---------------------------------------------------------------------------
+
+/// 分组卡片圆角：按重设计规范使用 18dp。
+const BorderRadius _cardRadius = BorderRadius.all(Radius.circular(18));
+
+/// 分组卡片：主题卡片底色 + 细描边 + 18dp 圆角。
+///
+/// 用 [Material] 承载底色，保证内部 [InkWell] 的水波纹绘制在卡片之上。
+class _SurfaceCard extends StatelessWidget {
+  const _SurfaceCard({required this.child, this.padding = EdgeInsets.zero});
+
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: AppSurfaces.card(scheme),
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: _cardRadius,
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.35)),
+      ),
+      child: padding == EdgeInsets.zero
+          ? child
+          : Padding(padding: padding, child: child),
+    );
+  }
+}
+
+/// 分组标题：小面积浅色图标 + 13sp w700 标题，无灰色说明文字。
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+      child: Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadius.xs),
+            ),
+            child: Icon(icon, size: 14, color: scheme.primary),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            title,
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.3,
+              color: scheme.onSurface,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 分组容器：在行之间插入细分割线，首尾不加线。
+class _GroupCard extends StatelessWidget {
+  const _GroupCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = <Widget>[];
+    for (var i = 0; i < children.length; i++) {
+      if (i > 0) {
+        items.add(
+          Divider(
+            height: 1,
+            thickness: 1,
+            indent: 14,
+            endIndent: 14,
+            color: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        );
+      }
+      items.add(children[i]);
+    }
+    return _SurfaceCard(child: Column(children: items));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 账号卡片
 // ---------------------------------------------------------------------------
 
-class _AccountHeroCard extends StatelessWidget {
-  const _AccountHeroCard({
+/// 紧凑账号卡：头像 + 名称 / 状态 + 登录 / 退出。
+class _AccountCard extends StatelessWidget {
+  const _AccountCard({
     required this.auth,
     required this.onLogin,
     required this.onLogout,
@@ -577,120 +640,89 @@ class _AccountHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final name = auth.isLoggedIn
+    final loggedIn = auth.isLoggedIn;
+    final name = loggedIn
         ? auth.user.name
         : (auth.isGuest ? '游客账号' : '未登录');
-    final status = auth.isLoggedIn
+    final status = loggedIn
         ? '已登录 · 评分 / 收藏同步可用'
-        : (auth.isGuest ? '游客登录 · 部分账号功能受限' : '匿名浏览 · 登录后可同步收藏与评分');
-    final initial = auth.isLoggedIn && auth.user.name.isNotEmpty
+        : (auth.isGuest ? '游客浏览 · 部分功能受限' : '匿名浏览 · 登录后可同步');
+    final initial = loggedIn && auth.user.name.isNotEmpty
         ? auth.user.name.characters.first.toUpperCase()
         : null;
 
-    return Container(
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
-      decoration: BoxDecoration(
-        borderRadius: AppRadius.radiusXl,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primaryContainer.withValues(alpha: 0.85),
-            scheme.surfaceContainerLow,
-          ],
-        ),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return _SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
         children: [
-          Row(
-            children: [
-              CircleAvatar(
-                radius: 30,
-                backgroundColor: scheme.primary.withValues(alpha: 0.16),
-                child: initial != null
-                    ? Text(
-                        initial,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          color: scheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      )
-                    : Icon(
-                        auth.isGuest
-                            ? Icons.person_outline_rounded
-                            : Icons.person_off_outlined,
-                        color: scheme.primary,
-                        size: 30,
-                      ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+          CircleAvatar(
+            radius: 22,
+            backgroundColor: scheme.primary.withValues(alpha: 0.14),
+            child: initial != null
+                ? Text(
+                    initial,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w700,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      status,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (auth.isLoggedIn)
-                OutlinedButton(
-                  onPressed: onLogout,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: scheme.error,
-                    side: BorderSide(
-                      color: scheme.error.withValues(alpha: 0.5),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  )
+                : Icon(
+                    auth.isGuest
+                        ? Icons.person_outline_rounded
+                        : Icons.person_off_outlined,
+                    color: scheme.primary,
+                    size: 22,
                   ),
-                  child: const Text('退出'),
-                )
-              else
-                FilledButton.tonal(onPressed: onLogin, child: const Text('登录')),
-            ],
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Icon(
-                Icons.dns_outlined,
-                size: 16,
-                color: scheme.onSurfaceVariant,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  auth.serverUrl,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  status,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
-              ),
-              TextButton(
-                onPressed: onLogin,
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                ),
-                child: const Text('切换服务器'),
-              ),
-            ],
+              ],
+            ),
           ),
+          const SizedBox(width: 8),
+          if (loggedIn)
+            TextButton(
+              onPressed: onLogout,
+              style: TextButton.styleFrom(
+                foregroundColor: scheme.error,
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              child: const Text('退出'),
+            )
+          else
+            FilledButton.tonal(
+              onPressed: onLogin,
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+              ),
+              child: const Text('登录'),
+            ),
         ],
       ),
     );
@@ -701,148 +733,189 @@ class _AccountHeroCard extends StatelessWidget {
 // 统计卡片
 // ---------------------------------------------------------------------------
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
+class _StatItem {
+  const _StatItem({required this.label, required this.value});
 
-  final IconData icon;
   final String label;
   final String value;
+}
+
+/// 四项一行的紧凑统计条：上方粗体数值，下方小号标签，无说明文字。
+class _StatsCard extends StatelessWidget {
+  const _StatsCard({required this.items});
+
+  final List<_StatItem> items;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-      decoration: BoxDecoration(
-        color: AppSurfaces.cardElevated(scheme),
-        borderRadius: AppRadius.radiusMd,
-      ),
+    final scheme = Theme.of(context).colorScheme;
+    return _SurfaceCard(
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Row(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.12),
-              borderRadius: AppRadius.radiusSm,
-            ),
-            child: Icon(icon, size: 18, color: scheme.primary),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    value,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  label,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Container(
+                width: 1,
+                height: 26,
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            Expanded(child: _StatCell(item: items[i])),
+          ],
         ],
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------------------
-// 分组容器
-// ---------------------------------------------------------------------------
+class _StatCell extends StatelessWidget {
+  const _StatCell({required this.item});
 
-class _ProfileSection extends StatelessWidget {
-  const _ProfileSection({
-    required this.title,
-    required this.icon,
-    required this.children,
-    this.subtitle,
-  });
-
-  final String title;
-  final String? subtitle;
-  final IconData icon;
-  final List<Widget> children;
+  final _StatItem item;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-          child: Row(
-            children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(
-                  color: scheme.primary.withValues(alpha: 0.12),
-                  borderRadius: AppRadius.radiusSm,
-                ),
-                child: Icon(icon, size: 15, color: scheme.primary),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.3,
-                      ),
-                    ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            item.value,
+            maxLines: 1,
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              height: 1.1,
+              color: scheme.onSurface,
+            ),
           ),
         ),
-        Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(children: _withDividers(children)),
+        const SizedBox(height: 2),
+        Text(
+          item.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.labelSmall?.copyWith(
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
+            color: scheme.onSurfaceVariant,
+          ),
         ),
       ],
     );
   }
+}
 
-  List<Widget> _withDividers(List<Widget> items) {
-    if (items.length <= 1) return items;
-    final result = <Widget>[];
-    for (var i = 0; i < items.length; i++) {
-      if (i > 0) {
-        result.add(const Divider(height: 1, indent: 16, endIndent: 16));
-      }
-      result.add(items[i]);
-    }
-    return result;
+// ---------------------------------------------------------------------------
+// 通用行
+// ---------------------------------------------------------------------------
+
+/// 紧凑入口行：20sp 前置图标 + 标题 +（可选）细分说明 / 右侧值 / 操作 / 箭头。
+///
+/// 行高最小 50，仅“存储占用”这类需要展示细分的行使用 [secondary]，其余入口
+/// 不写灰色说明，右侧值统一 w600。
+class _ProfileRow extends StatelessWidget {
+  const _ProfileRow({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.secondary,
+    this.value,
+    this.valueColor,
+    this.trailing,
+    this.onTap,
+    this.showChevron = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? secondary;
+  final String? value;
+  final Color? valueColor;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool showChevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final row = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 50),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: scheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  if (secondary != null) ...[
+                    const SizedBox(height: 1),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        secondary!,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w400,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            if (value != null) ...[
+              const SizedBox(width: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 150),
+                child: Text(
+                  value!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: valueColor ?? scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+            if (showChevron) ...[
+              const SizedBox(width: 2),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
   }
 }

@@ -102,7 +102,6 @@ class _PlayerPageState extends State<PlayerPage>
   String? _lastErrorShown;
   bool _lyricsMode = false;
   bool _queueMode = false;
-  bool _markersMode = false;
 
   /// 歌词页切换进度：0=封面控件层，1=歌词控件层。
   /// 背景固定不动，仅两套控件层平移/淡入淡出。
@@ -172,11 +171,10 @@ class _PlayerPageState extends State<PlayerPage>
     final controller = _controller;
     if (controller == null || !mounted) return;
     if (controller.current == null) {
-      // 队列清空后保留沉浸式队列页以展示空态；歌词/标记页回到封面。
-      if (_lyricsMode || _markersMode) {
+      // 队列清空后保留沉浸式队列页以展示空态；歌词页回到封面。
+      if (_lyricsMode) {
         setState(() {
           _lyricsMode = false;
-          _markersMode = false;
           _lyricsSwipe.value = 0;
           _lyricsSwipeSign = 1;
           _lyricsDragAccum = 0;
@@ -219,7 +217,6 @@ class _PlayerPageState extends State<PlayerPage>
     setState(() {
       _lyricsMode = true;
       _queueMode = false;
-      _markersMode = false;
       _lyricsSwipeSign = 1;
       _lyricsDragAccum = 0;
       // 进入歌词页不做整段滑入动画：两套控件层仅在滑动返回时按进度交叉淡化，
@@ -233,28 +230,11 @@ class _PlayerPageState extends State<PlayerPage>
       _queueMode = !_queueMode;
       if (_queueMode) {
         _lyricsMode = false;
-        _markersMode = false;
         _lyricsSwipe.value = 0;
         _lyricsSwipeSign = 1;
         _lyricsDragAccum = 0;
       }
     });
-  }
-
-  void _openMarkersMode() {
-    setState(() {
-      _markersMode = true;
-      _queueMode = false;
-      _lyricsMode = false;
-      _lyricsSwipe.value = 0;
-      _lyricsSwipeSign = 1;
-      _lyricsDragAccum = 0;
-    });
-  }
-
-  void _closeMarkersMode() {
-    if (!_markersMode) return;
-    setState(() => _markersMode = false);
   }
 
   // ---------------------------------------------------------------------------
@@ -442,9 +422,9 @@ class _PlayerPageState extends State<PlayerPage>
     }
 
     // 背景固定不动；顶栏仅交叉淡化；中间内容区才参与滑动；底部控制栏固定单实例。
-    late final Widget body;
+    late Widget bodyContent;
     if (_queueMode) {
-      body = SafeArea(
+      bodyContent = SafeArea(
         child: Column(
           children: [
             _buildQueueTopBar(context, controller),
@@ -452,17 +432,8 @@ class _PlayerPageState extends State<PlayerPage>
           ],
         ),
       );
-    } else if (_markersMode) {
-      body = SafeArea(
-        child: Column(
-          children: [
-            _buildMarkersTopBar(context, controller),
-            Expanded(child: _buildMarkersBody(context, controller)),
-          ],
-        ),
-      );
     } else {
-      body = SafeArea(
+      bodyContent = SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 650;
@@ -572,6 +543,38 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
+    // 队列页 ↔ 播放主体切换：淡入 + 轻微水平滑入，避免整块界面瞬间跳变。
+    final body = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 260),
+      reverseDuration: const Duration(milliseconds: 220),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      layoutBuilder: (currentChild, previousChildren) => Stack(
+        fit: StackFit.expand,
+        children: [...previousChildren, if (currentChild != null) currentChild],
+      ),
+      transitionBuilder: (child, animation) {
+        final curve = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curve,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0.06, 0),
+              end: Offset.zero,
+            ).animate(curve),
+            child: child,
+          ),
+        );
+      },
+      child: KeyedSubtree(
+        key: ValueKey<String>(_queueMode ? 'queue' : 'player'),
+        child: bodyContent,
+      ),
+    );
+
     final content = Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -588,7 +591,7 @@ class _PlayerPageState extends State<PlayerPage>
     // 播放页整体使用沉浸式暗色主题：浅色 App 下弹层/对话框也不再呈现亮白底。
     final themed = Theme(data: _immersiveTheme(context), child: content);
 
-    final overlayOpen = _queueMode || _markersMode;
+    final overlayOpen = _queueMode;
     final lyricsOpen = _lyricsMode;
     final hasInnerLayer = overlayOpen || lyricsOpen;
     Widget page;
@@ -626,10 +629,6 @@ class _PlayerPageState extends State<PlayerPage>
       canPop: !hasInnerLayer,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_markersMode) {
-          _closeMarkersMode();
-          return;
-        }
         if (_queueMode) {
           setState(() => _queueMode = false);
           return;
@@ -783,46 +782,11 @@ class _PlayerPageState extends State<PlayerPage>
     );
   }
 
-  Widget _buildMarkersTopBar(
-    BuildContext context,
-    PlaybackController controller,
-  ) {
-    final theme = Theme.of(context);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 46),
-      child: Row(
-        children: [
-          IconButton(
-            key: const Key('marker-panel-close'),
-            tooltip: '收起标记列表',
-            onPressed: _closeMarkersMode,
-            icon: const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: Colors.white,
-              size: 30,
-            ),
-          ),
-          Expanded(
-            child: Text(
-              '播放标记',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          const SizedBox(width: 48),
-        ],
-      ),
-    );
-  }
-
   List<(IconData, String, _MoreAction)> _moreMenuItems(
     PlaybackController controller,
   ) {
     return const [
-      (Icons.bedtime_rounded, '定时关闭', _MoreAction.sleep),
+      (Icons.bedtime_rounded, '睡眠模式', _MoreAction.sleep),
       (Icons.speed_rounded, '播放速度', _MoreAction.speed),
       (Icons.volume_up_rounded, '音量', _MoreAction.volume),
       (Icons.high_quality_rounded, '音质与缓存', _MoreAction.quality),
@@ -1105,7 +1069,7 @@ class _PlayerPageState extends State<PlayerPage>
         children: [
           _SecondaryActionsRow(
             controller: controller,
-            onOpenMarkers: _openMarkersMode,
+            onOpenMarkers: () => unawaited(showMarkerManagerSheet(context, controller)),
           ),
           SizedBox(height: compact ? 2 : 6),
           _ProgressRow(controller: controller),
@@ -1300,20 +1264,6 @@ class _PlayerPageState extends State<PlayerPage>
       case 'remove':
         await controller.removeAt(index);
     }
-  }
-
-  // ---------------------------------------------------------------------------
-  // 沉浸式标记列表（替换主体界面，非弹窗）
-  // ---------------------------------------------------------------------------
-
-  Widget _buildMarkersBody(
-    BuildContext context,
-    PlaybackController controller,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-      child: MarkerManagerPanel(controller: controller),
-    );
   }
 
   Future<void> _showSpeedSheet(
@@ -1729,7 +1679,7 @@ class _SecondaryActionsRow extends StatelessWidget {
           _RoundAction(
             key: const Key('player-sleep'),
             icon: Icons.bedtime_rounded,
-            tooltip: '定时关闭',
+            tooltip: '睡眠模式',
             active: sleep.isActive,
             badge: _sleepBadge(sleep),
             onTap: () => unawaited(showSleepTimerSheet(context)),

@@ -285,7 +285,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    expect(find.text('定时关闭'), findsWidgets);
+    expect(find.text('睡眠模式'), findsWidgets);
     expect(find.text('播放速度'), findsWidgets);
     expect(find.text('音量'), findsWidgets);
     expect(find.text('音质与缓存'), findsWidgets);
@@ -836,16 +836,16 @@ void main() {
     expect(find.byKey(const ValueKey('lyrics-line-0')), findsOneWidget);
   });
 
-  testWidgets('定时关闭面板可打开并选择播完当前', (tester) async {
+  testWidgets('睡眠模式面板可打开并选择播完当前', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
 
     await tester.tap(find.byKey(const Key('player-sleep')));
     await pumpFrames(tester, count: 6);
-    expect(find.text('定时关闭'), findsWidgets);
+    expect(find.text('睡眠模式'), findsWidgets);
     expect(find.text('播完当前曲目'), findsWidgets);
 
-    await tester.tap(find.text('播完当前曲目'));
+    await tester.tap(find.text('播完当前曲目').last);
     await tester.pump();
     expect(harness.playback.calls.any((c) => c.contains('endOfTrack')), isTrue);
   });
@@ -855,7 +855,13 @@ void main() {
     await pumpPlayer(tester);
 
     await tester.tap(find.byKey(const Key('player-queue')));
+    // 队列页与播放主体之间使用 AnimatedSwitcher（淡入 + 轻微滑入）过渡，
+    // 动画结束后旧播放界面移除。
+    await tester.pump();
+    expect(find.byType(AnimatedSwitcher), findsWidgets);
+    expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
     await pumpFrames(tester, count: 6);
+    expect(find.byKey(const Key('player-sleep')), findsNothing);
     expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
     expect(find.text('播放列表'), findsWidgets);
     expect(find.textContaining('当前播放队列 · 3 首'), findsOneWidget);
@@ -1684,7 +1690,7 @@ void main() {
     await tester.pump();
     expect(find.byKey(const Key('player-more-menu')), findsOneWidget);
     expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.text('定时关闭'), findsWidgets);
+    expect(find.text('睡眠模式'), findsWidgets);
 
     await tester.binding.handlePopRoute();
     await tester.pump();

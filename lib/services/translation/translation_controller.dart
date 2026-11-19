@@ -647,10 +647,16 @@ class TranslationController extends ChangeNotifier {
     _bilibiliClientSignature = null;
   }
 
-  /// 缓存 key 中使用的模型标识：哔哩哔哩渠道使用其模型尺寸，
-  /// 其它渠道沿用 LLM 模型名，保证切换模型 / 渠道后缓存互不覆盖。
+  /// 缓存 key 中使用的模型标识：哔哩哔哩渠道使用其模型尺寸（台本正文使用
+  /// 长文档模型 `Index-Nailong-2B`），其它渠道沿用 LLM 模型名，
+  /// 保证切换模型 / 渠道后缓存互不覆盖。
   String _modelKey(TranslationScene scene) {
     if (providerFor(scene) == TranslationProvider.bilibili) {
+      // 台本正文走 Index-Nailong-2B 长文档模型，与短文本的 Index-Translate-*
+      // 分开缓存，避免切换模型尺寸后命中不兼容的旧译文。
+      if (scene == TranslationScene.document) {
+        return BilibiliTranslationClient.nailongModelId;
+      }
       return bilibiliModel.id;
     }
     return model;

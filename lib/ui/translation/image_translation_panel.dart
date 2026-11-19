@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 
 import '../../data/api/api_exception.dart';
 import '../../services/translation/translation_bilibili_client.dart';
-import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_image.dart';
 import '../../services/translation/translation_models.dart';
 import 'translation_scope.dart';
@@ -140,20 +139,13 @@ class _ImageTranslationPanelState extends State<ImageTranslationPanel> {
     });
   }
 
-  void _switchModel(BilibiliModelSize size, TranslationController controller) {
-    if (controller.bilibiliModel == size) return;
-    controller.setBilibiliModel(size);
-    unawaited(_run(refresh: true));
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final controller = maybeTranslationController(context);
-    final model = controller?.bilibiliModel ?? BilibiliModelSize.defaultSize;
-    final language = controller?.targetLanguage ?? TranslationLanguage.zhCN;
     final busy = _phase == _Phase.loading;
+    final canTranslate = controller != null;
 
     return Material(
       color: scheme.surface,
@@ -165,18 +157,9 @@ class _ImageTranslationPanelState extends State<ImageTranslationPanel> {
             Row(
               children: [
                 Icon(Icons.translate_rounded, size: 20, color: scheme.primary),
-                const SizedBox(width: 6),
-                Text('图片翻译', style: theme.textTheme.titleSmall),
                 const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '译为${language.label}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+                Text('图片翻译', style: theme.textTheme.titleMedium),
+                const Spacer(),
                 if (widget.onClose != null)
                   IconButton(
                     key: const Key('image-translation-close'),
@@ -187,30 +170,7 @@ class _ImageTranslationPanelState extends State<ImageTranslationPanel> {
                   ),
               ],
             ),
-            Text(
-              '哔哩哔哩 Index-Translate · 免费无需 Key · 可选模型尺寸',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                for (final size in BilibiliModelSize.values)
-                  ChoiceChip(
-                    key: Key('image-translation-model-${size.name}'),
-                    label: Text('${size.label} ${size.tag}'),
-                    selected: model == size,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: controller == null || busy
-                        ? null
-                        : (_) => _switchModel(size, controller),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
             Expanded(child: _buildBody(theme, scheme)),
             const SizedBox(height: 6),
             Row(
@@ -224,18 +184,12 @@ class _ImageTranslationPanelState extends State<ImageTranslationPanel> {
                   label: Text(_copied ? '已复制' : '复制'),
                 ),
                 TextButton.icon(
-                  onPressed: busy ? null : () => _run(refresh: true),
+                  onPressed: busy || !canTranslate
+                      ? null
+                      : () => _run(refresh: true),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('重新翻译'),
                 ),
-                const Spacer(),
-                if (busy)
-                  Text(
-                    _phaseText,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
               ],
             ),
           ],
@@ -268,25 +222,10 @@ class _ImageTranslationPanelState extends State<ImageTranslationPanel> {
         );
       case _Phase.error:
         return SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                _error ?? '图片翻译失败',
-                key: const Key('image-translation-error'),
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.error,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '提示：图片翻译依赖网络；首次使用或切换模型后需要等待接口返回。'
-                '可在「设置 → 翻译」中调整目标语言与模型尺寸。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+          child: Text(
+            _error ?? '图片翻译失败',
+            key: const Key('image-translation-error'),
+            style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
           ),
         );
       case _Phase.ready:

@@ -30,13 +30,20 @@ void main() {
     await settleRealAsync(tester, ms: 120);
   }
 
-  testWidgets('百炼：显示模型 / 语言 / 自动保存，隐藏旧分段并发与敏感词开关', (tester) async {
+  testWidgets('百炼：紧凑展示提供方 / 模型 / 语言 / 自动保存', (tester) async {
     harness.asr.setProvider(AsrProvider.dashscope);
     await pumpSection(tester);
 
     expect(find.text('ASR 服务提供方'), findsOneWidget);
-    expect(find.textContaining('非实时文件转写'), findsWidgets);
+    final providerDropdown = tester.widget<DropdownButton<AsrProvider>>(
+      find.byType(DropdownButton<AsrProvider>),
+    );
+    expect(providerDropdown.value, AsrProvider.dashscope);
+    // 已配置状态只体现在行首图标，不再显示整段灰色说明。
+    expect(find.textContaining('非实时文件转写'), findsNothing);
+
     expect(find.text('识别模型'), findsOneWidget);
+    // 当前模型名放在行尾；长摘要只在选择弹层中出现。
     expect(find.textContaining('Qwen-Audio-ASR 3.1'), findsOneWidget);
     expect(find.text('识别语言'), findsOneWidget);
     for (final label in ['日语', '中文', '英语', '韩语', '自动']) {
@@ -46,14 +53,16 @@ void main() {
     expect(find.text('使用百炼内置敏感词表'), findsNothing);
     expect(find.textContaining('敏感词'), findsNothing);
     expect(find.text('自动保存生成结果'), findsOneWidget);
-    expect(find.textContaining('12 小时 / 2GB'), findsWidgets);
-    expect(find.textContaining('档案 → ASR 任务'), findsOneWidget);
+    expect(find.text('长句自动拆分'), findsOneWidget);
+    // 移除的旧说明段落不再出现。
+    expect(find.textContaining('12 小时 / 2GB'), findsNothing);
+    expect(find.textContaining('档案 → ASR 任务'), findsNothing);
+    expect(find.textContaining('手动翻译'), findsNothing);
     // 百炼隐藏旧的分段时长 / 并发转写数滑杆。
     expect(find.text('分段时长'), findsNothing);
     expect(find.text('并发转写数'), findsNothing);
-    // 已移除自动双语字幕开关；改为提示可手动翻译单份歌词。
+    // 已移除自动双语字幕开关。
     expect(find.byKey(const Key('asr-bilingual-switch')), findsNothing);
-    expect(find.textContaining('手动翻译'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await flushTimers(tester);
   });
@@ -129,7 +138,10 @@ void main() {
     expect(harness.asr.splitLongLines, isFalse);
 
     // 关闭后不显示单行最大长度项。
-    expect(find.byKey(const ValueKey<String>('asr-setting-max-line')), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('asr-setting-max-line')),
+      findsNothing,
+    );
     await tester.tap(splitSwitch);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
@@ -143,6 +155,7 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(maxLine, findsOneWidget);
+    // 当前值收在行尾（例如「24 个单位」）。
     expect(find.textContaining('个单位'), findsWidgets);
 
     await tester.tap(maxLine);
@@ -170,14 +183,48 @@ void main() {
     await flushTimers(tester);
   });
 
-  testWidgets('OpenAI 兼容：显示旧配置滑杆与提示', (tester) async {
+  testWidgets('OpenAI 兼容：显示旧配置滑杆，不再有长段说明', (tester) async {
     harness.asr.setProvider(AsrProvider.openai);
     await pumpSection(tester);
 
-    expect(find.textContaining('旧配置：仅适用于 OpenAI 兼容'), findsOneWidget);
+    expect(find.text('旧配置'), findsOneWidget);
+    final providerDropdown = tester.widget<DropdownButton<AsrProvider>>(
+      find.byType(DropdownButton<AsrProvider>),
+    );
+    expect(providerDropdown.value, AsrProvider.openai);
     expect(find.text('分段时长'), findsOneWidget);
     expect(find.text('并发转写数'), findsOneWidget);
     expect(find.text('使用百炼内置敏感词表'), findsNothing);
-    expect(find.text('自动保存生成结果'), findsOneWidget);    await flushTimers(tester);
+    expect(find.text('自动保存生成结果'), findsOneWidget);
+    expect(find.textContaining('建议改用上面的百炼流程'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
+  testWidgets('窄屏 360dp 下百炼 / OpenAI 布局均无溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    harness.asr.setProvider(AsrProvider.dashscope);
+    await tester.pumpWidget(
+      harness.app(
+        Scaffold(
+          body: ListView(children: const <Widget>[AsrSettingsSection()]),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 10);
+    await settleRealAsync(tester, ms: 120);
+    expect(tester.takeException(), isNull);
+
+    harness.asr.setProvider(AsrProvider.openai);
+    await tester.pump();
+    await pumpFrames(tester, count: 6);
+    expect(tester.takeException(), isNull);
+    await flushTimers(tester);
   });
 }

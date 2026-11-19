@@ -16,6 +16,9 @@ import '../translation/translated_text.dart';
 /// 原始模式文件列表：完整文件树、统一文件行样式。
 ///
 /// - 层级只用左侧缩进表达：不再绘制树形引导线/连接线；
+/// - 缩进随可见深度自适应：可见最深层级 <= 3 时每层固定 30dp（子项标题与
+///   父文件夹名对齐）；更深时整表切换为相对缩进（每层 = 3×30 / 可见最深层级），
+///   最深层总缩进恒为 90dp；切换时行缩进与分隔线缩进在 180ms 内平滑过渡；
 /// - 文件行（音频/字幕/文本）文件名前不显示大的类型图标，类型只在副行小图标体现；
 /// - 图片文件行在行首额外显示 40dp 预览缩略图（懒加载、失败占位，点击仍打开图集）；
 /// - 文件主行与副行用字号/字重/颜色区分层级；副行保留小类型图标；
@@ -137,6 +140,15 @@ class _OriginalFileListState extends State<OriginalFileList> {
   int _dividerDepthFor(_TreeRow row, int nextDepth) =>
       nextDepth < row.depth ? nextDepth : row.depth;
 
+  /// 当前可见行（已展开部分）中的最深层级；空列表按第 0 层处理。
+  static int _maxVisibleDepth(List<_TreeRow> rows) {
+    var maxDepth = 0;
+    for (final row in rows) {
+      if (row.depth > maxDepth) maxDepth = row.depth;
+    }
+    return maxDepth;
+  }
+
   /// 把「展开 / 收起后的可见行」同步到 [SliverAnimatedList]：
   /// 中间连续变化区间逐个插入 / 移除，配合 [SizeTransition] 形成展开动画；
   /// 未变化的前后缀不动，动画期间列表仍按需构建（不一次性构建整棵树）。
@@ -162,6 +174,8 @@ class _OriginalFileListState extends State<OriginalFileList> {
     }
     final removed = beforeEnd - start + 1;
     final inserted = afterEnd - start + 1;
+    // 移除动画期间的行仍按「移除前」的步长绘制，避免收缩中的行缩进跳变。
+    final removedIndentStep = treeIndentStepForDepth(_maxVisibleDepth(before));
     setState(() => _rows = after);
     if (removed <= 0 && inserted <= 0) return;
     // 先移除旧行（动画收缩），再插入新行（动画展开）。
@@ -173,8 +187,12 @@ class _OriginalFileListState extends State<OriginalFileList> {
       final dividerDepth = _dividerDepthFor(removedRow, nextDepth);
       listState.removeItem(
         start,
-        (context, animation) =>
-            _buildAnimatedRow(removedRow, dividerDepth, animation),
+        (context, animation) => _buildAnimatedRow(
+          removedRow,
+          dividerDepth,
+          animation,
+          removedIndentStep,
+        ),
         duration: _expandDuration,
       );
     }
@@ -187,6 +205,7 @@ class _OriginalFileListState extends State<OriginalFileList> {
     _TreeRow row,
     int dividerDepth,
     Animation<double> animation,
+    double indentStep,
   ) {
     final curved = animation.drive(CurveTween(curve: Curves.easeOutCubic));
     return SizeTransition(
@@ -194,18 +213,19 @@ class _OriginalFileListState extends State<OriginalFileList> {
       axisAlignment: -1,
       child: FadeTransition(
         opacity: curved,
-        child: _buildRow(row, dividerDepth),
+        child: _buildRow(row, dividerDepth, indentStep),
       ),
     );
   }
 
-  Widget _buildRow(_TreeRow row, int dividerDepth) {
+  Widget _buildRow(_TreeRow row, int dividerDepth, double indentStep) {
     return switch (row) {
       _FolderTreeRow row => _FolderRow(
         rowKey: row.key,
         node: row.node,
         depth: row.depth,
         dividerDepth: dividerDepth,
+        indentStep: indentStep,
         expanded: _expanded.contains(row.key),
         showOriginalNames: widget.showOriginalNames,
         directAudioTracks: row.directAudioTracks,
@@ -217,6 +237,7 @@ class _OriginalFileListState extends State<OriginalFileList> {
         track: widget.plan.tracksByKey[row.node.key],
         depth: row.depth,
         dividerDepth: dividerDepth,
+        indentStep: indentStep,
         showOriginalNames: widget.showOriginalNames,
         selectionMode: widget.selectionMode,
         selected: widget.selectedKeys.contains(row.node.key),
@@ -233,6 +254,9 @@ class _OriginalFileListState extends State<OriginalFileList> {
   @override
   Widget build(BuildContext context) {
     _ensureInitialized();
+    // 可见最深层级决定整表缩进步长（展开 / 收起会改变它）：
+    // <= 3 层用固定 30dp，更深时用 90 / 最深层级的相对步长。
+    final indentStep = treeIndentStepForDepth(_maxVisibleDepth(_rows));
     return SliverAnimatedList(
       key: _listKey,
       initialItemCount: _rows.length,
@@ -247,6 +271,7 @@ class _OriginalFileListState extends State<OriginalFileList> {
           row,
           _dividerDepthFor(row, nextDepth),
           animation,
+          indentStep,
         );
       },
     );
@@ -473,6 +498,7 @@ class _FileTreeRow extends _TreeRow {
 // 缩进：目录层级只由左侧缩进表达（无树形引导线）
 // ---------------------------------------------------------------------------
 
+/// 递归第 0 层（根层）的左侧基础缩进。
 const double _baseIndent = 16;
 
 /// 文件夹行首图标尺寸。
@@ -481,24 +507,44 @@ const double _folderIconSize = 20;
 /// 文件夹图标与其名称之间的间距（用户反馈：适当调大更美观）。
 const double _folderIconGap = 10;
 
-/// 每层缩进步长 = 文件夹图标宽 + 图标与名称间距，
+/// 浅树使用的固定每层缩进步长 = 文件夹图标宽 + 图标与名称间距，
 /// 使子项标题与父文件夹名左对齐（图片行预览缩略图也随缩进对齐）。
-const double _indentStep = _folderIconSize + _folderIconGap;
-const int _maxIndentDepth = 6;
+const double _fixedIndentStep = _folderIconSize + _folderIconGap;
 
-double _contentIndent(int depth) {
-  final visual = depth <= 0
-      ? 0
-      : (depth > _maxIndentDepth ? _maxIndentDepth : depth);
-  return _baseIndent + visual * _indentStep;
+/// 固定步长适用的最大可见层级：更深时整表切换为相对缩进，避免很深目录
+/// 把文件标题挤到屏幕右侧。
+const int _fixedIndentMaxDepth = 3;
+
+/// 相对缩进模式下最深层级的总缩进：恒等于 3 个固定步长（90dp）。
+const double _relativeIndentTotal = _fixedIndentStep * _fixedIndentMaxDepth;
+
+/// 行缩进 / 分隔线缩进在可见最深层级变化时的过渡动画。
+const Duration _indentAnimationDuration = Duration(milliseconds: 180);
+const Curve _indentAnimationCurve = Curves.easeOutCubic;
+
+/// 按当前可见最深层级（根层为 0）计算每一层的缩进步长。
+///
+/// - [maxDepth] <= 3：固定 30dp，子项标题与父文件夹名对齐；
+/// - [maxDepth] > 3：相对步长 = 3 × 30 / [maxDepth]，最深层级的绝对额外缩进
+///   恒为 90dp（例如 4 层 → 22.5dp，6 层 → 15dp）；
+/// - 层数极大时步长很小但恒为正，不会出现负值 / NaN / 溢出。
+@visibleForTesting
+double treeIndentStepForDepth(int maxDepth) {
+  if (maxDepth <= _fixedIndentMaxDepth) return _fixedIndentStep;
+  return _relativeIndentTotal / maxDepth;
+}
+
+double _contentIndent(int depth, double indentStep) {
+  final visual = depth <= 0 ? 0 : depth;
+  return _baseIndent + visual * indentStep;
 }
 
 /// 行内容上下内边距：文件行与文件夹行共用，保证两种行的行间距一致。
 const double _rowVerticalPadding = 6;
 
 /// 行内容缩进 + 右侧留白：文件行/文件夹行共用同一套边距。
-EdgeInsets _rowPadding(int depth) => EdgeInsets.fromLTRB(
-  _contentIndent(depth),
+EdgeInsets _rowPadding(int depth, double indentStep) => EdgeInsets.fromLTRB(
+  _contentIndent(depth, indentStep),
   _rowVerticalPadding,
   12,
   _rowVerticalPadding,
@@ -517,12 +563,17 @@ TextStyle _mainTitleStyle(ThemeData theme) =>
 class _TreeRowShell extends StatelessWidget {
   const _TreeRowShell({
     required this.dividerDepth,
+    required this.indentStep,
     required this.child,
     this.dividerKey,
   });
 
   /// 分隔线缩进使用的层级（取相邻两行中较浅者 = 线长更长的一条）。
   final int dividerDepth;
+
+  /// 当前整表使用的每层缩进步长。
+  final double indentStep;
+
   final Widget child;
   final Key? dividerKey;
 
@@ -533,13 +584,19 @@ class _TreeRowShell extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         child,
-        Divider(
-          key: dividerKey,
-          height: 0.6,
-          thickness: 0.6,
-          indent: _contentIndent(dividerDepth),
-          endIndent: 12,
-          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        // 分隔线与行内容使用同一步长：可见最深层级变化时线长同步平滑过渡。
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(end: _contentIndent(dividerDepth, indentStep)),
+          duration: _indentAnimationDuration,
+          curve: _indentAnimationCurve,
+          builder: (context, indent, _) => Divider(
+            key: dividerKey,
+            height: 0.6,
+            thickness: 0.6,
+            indent: indent,
+            endIndent: 12,
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
         ),
       ],
     );
@@ -582,6 +639,7 @@ class _FolderRow extends StatelessWidget {
     required this.node,
     required this.depth,
     required this.dividerDepth,
+    required this.indentStep,
     required this.expanded,
     required this.showOriginalNames,
     required this.directAudioTracks,
@@ -593,6 +651,7 @@ class _FolderRow extends StatelessWidget {
   final TrackNode node;
   final int depth;
   final int dividerDepth;
+  final double indentStep;
   final bool expanded;
   final bool showOriginalNames;
   final List<PlayableTrack> directAudioTracks;
@@ -607,13 +666,17 @@ class _FolderRow extends StatelessWidget {
     final style = _mainTitleStyle(theme).copyWith(fontWeight: FontWeight.w600);
     return _TreeRowShell(
       dividerDepth: dividerDepth,
+      indentStep: indentStep,
       dividerKey: ValueKey<String>('detail-row-divider-$rowKey'),
       child: InkWell(
         key: ValueKey<String>('detail-folder-row-$rowKey'),
         onTap: onTap,
-        child: Padding(
+        // 缩进步长随可见最深层级变化时平滑过渡（不跳变）。
+        child: AnimatedPadding(
+          duration: _indentAnimationDuration,
+          curve: _indentAnimationCurve,
           // 与文件行共用上下 6dp 内边距 + 左侧缩进（行间距一致）。
-          padding: _rowPadding(depth),
+          padding: _rowPadding(depth, indentStep),
           child: Row(
             // 行首文件夹图标在整行（主行 + 副行）中垂直居中。
             crossAxisAlignment: CrossAxisAlignment.center,
@@ -792,6 +855,7 @@ class _FileRow extends StatelessWidget {
     required this.track,
     required this.depth,
     required this.dividerDepth,
+    required this.indentStep,
     required this.showOriginalNames,
     required this.selectionMode,
     required this.selected,
@@ -807,6 +871,7 @@ class _FileRow extends StatelessWidget {
   final PlayableTrack? track;
   final int depth;
   final int dividerDepth;
+  final double indentStep;
   final bool showOriginalNames;
   final bool selectionMode;
   final bool selected;
@@ -844,6 +909,7 @@ class _FileRow extends StatelessWidget {
     );
     return _TreeRowShell(
       dividerDepth: dividerDepth,
+      indentStep: indentStep,
       dividerKey: ValueKey<String>('detail-row-divider-${node.key}'),
       child: Material(
         color: selected
@@ -853,9 +919,12 @@ class _FileRow extends StatelessWidget {
           key: ValueKey<String>('detail-file-row-${node.key}'),
           onTap: () => _handleTap(context),
           onLongPress: _selectable ? () => onToggleSelection(node.key) : null,
-          child: Padding(
+          // 缩进步长随可见最深层级变化时平滑过渡（不跳变）。
+          child: AnimatedPadding(
+            duration: _indentAnimationDuration,
+            curve: _indentAnimationCurve,
             // 上下 6dp + 左侧缩进：与文件夹行共用 [_rowPadding]。
-            padding: _rowPadding(depth),
+            padding: _rowPadding(depth, indentStep),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

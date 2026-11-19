@@ -15,10 +15,11 @@ import '../translation/translation_scope.dart';
 
 /// 打开台本文档查看器（编码自动检测 / 手动切换编码 / 手动翻译）。
 ///
-/// - 不自动翻译：点击右上角「翻译」才翻译（若原文已是目标语言则提示跳过）；
+/// - 不自动翻译：点击右上角「翻译」才翻译整篇正文（若原文已是目标语言则提示跳过）；
+///   哔哩哔哩渠道使用 `Index-Nailong-2B` 长文档模型，一次译完整篇台本；
 /// - 编码自动检测：UTF-8 BOM / 严格 UTF-8，失败后尝试 GBK / Shift-JIS；
 /// - 「编码」菜单可手动切换 UTF-8 / GBK / Shift-JIS / UTF-16LE / UTF-16BE；
-/// - 支持译文/原文切换与复制。
+/// - 译文在译文/原文之间切换，正文可选中复制。
 Future<void> showScriptDocumentSheet(
   BuildContext context, {
   required TrackNode node,
@@ -54,6 +55,8 @@ class _ScriptDocumentViewer extends StatefulWidget {
 }
 
 class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
+  final ScrollController _scrollController = ScrollController();
+
   Uint8List? _bytes;
   String? _text;
   String _encodingLabel = '自动检测';
@@ -76,6 +79,12 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   // ---------------------------------------------------------------------------
@@ -323,35 +332,23 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Column(
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 0),
+          padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
           child: Row(
             children: [
-              Icon(
-                Icons.menu_book_rounded,
-                size: 20,
-                color: theme.colorScheme.primary,
-              ),
-              const SizedBox(width: 8),
+              Icon(Icons.menu_book_rounded, size: 20, color: scheme.primary),
+              const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.node.title,
-                      softWrap: true,
-                      style: theme.textTheme.titleSmall,
-                    ),
-                    Text(
-                      '台本 / 文本文档 · 编码：$_encodingLabel',
-                      softWrap: true,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  widget.node.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
               IconButton(
@@ -372,8 +369,8 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
                     : Icon(
                         Icons.translate_rounded,
                         color: _showTranslated
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurfaceVariant,
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
                       ),
               ),
               PopupMenuButton<String>(
@@ -392,7 +389,7 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
                                 : Icons.circle_outlined,
                             size: 16,
                             color: label == _encodingLabel
-                                ? theme.colorScheme.primary
+                                ? scheme.primary
                                 : null,
                           ),
                           const SizedBox(width: 8),
@@ -410,7 +407,6 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
             ],
           ),
         ),
-        const Divider(height: 1),
         Expanded(child: _buildBody(theme)),
       ],
     );
@@ -445,11 +441,15 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
       );
     }
     final showingTranslation = _showTranslated && _translated != null;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: SelectableText(
-        showingTranslation ? _translated! : (_text ?? ''),
-        style: theme.textTheme.bodyMedium?.copyWith(height: 1.65),
+    return Scrollbar(
+      controller: _scrollController,
+      child: SingleChildScrollView(
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+        child: SelectableText(
+          showingTranslation ? _translated! : (_text ?? ''),
+          style: theme.textTheme.bodyMedium?.copyWith(height: 1.75),
+        ),
       ),
     );
   }

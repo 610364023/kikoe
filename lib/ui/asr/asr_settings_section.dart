@@ -7,13 +7,16 @@ import '../../services/asr/asr_provider.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
 
-/// ASR 歌词设置区块。
+/// ASR 歌词设置区块（紧凑版）。
 ///
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器，因此不套 Card / Scaffold。
 ///
 /// 两种服务提供方：
 /// - 阿里云百炼（默认）：非实时文件转写，支持模型选择与识别语言；
-/// - OpenAI 兼容：保留旧配置（分段时长 / 并发转写数），标注为旧配置。
+/// - OpenAI 兼容：保留旧配置（分段时长 / 并发转写数），以「旧配置」短标签区分。
+///
+/// 视觉约定：不显示灰色说明段落；模型名 / 地址 / Key 掩码 / 当前行长等
+/// 数据统一收进行尾，控件本身保持不变（含 `asr-setting-*` 测试键）。
 class AsrSettingsSection extends StatelessWidget {
   const AsrSettingsSection({super.key});
 
@@ -41,13 +44,15 @@ class AsrSettingsSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: const Text('ASR 服务提供方'),
-          subtitle: Text(
-            isDashscope
-                ? '阿里云百炼 · 非实时文件转写'
-                : 'OpenAI 兼容（whisper / faster-whisper-server 等）',
+          leading: Icon(
+            asr.configured
+                ? Icons.verified_rounded
+                : Icons.error_outline_rounded,
+            color: asr.configured
+                ? theme.colorScheme.primary
+                : theme.colorScheme.error,
           ),
+          title: const Text('ASR 服务提供方'),
           trailing: SizedBox(
             width: 150,
             child: DropdownButtonHideUnderline(
@@ -55,6 +60,10 @@ class AsrSettingsSection extends StatelessWidget {
                 isExpanded: true,
                 value: asr.provider,
                 borderRadius: AppRadius.radiusMd,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurface,
+                  fontWeight: FontWeight.w600,
+                ),
                 items: [
                   for (final provider in AsrProvider.values)
                     DropdownMenuItem(
@@ -70,74 +79,87 @@ class AsrSettingsSection extends StatelessWidget {
             ),
           ),
         ),
-        ListTile(
-          leading: Icon(
-            asr.configured
-                ? Icons.verified_rounded
-                : Icons.error_outline_rounded,
-            color: asr.configured
-                ? theme.colorScheme.primary
-                : theme.colorScheme.error,
-          ),
-          title: Text(
-            asr.configured
-                ? '${asr.provider.label}已配置'
-                : '${asr.provider.label}未配置',
-          ),
-          subtitle: Text(
-            asr.configured
-                ? '生成能力可用，可在作品/播放器页触发 ASR 歌词'
-                : '填写服务地址与 API Key 后即可生成歌词',
-          ),
-        ),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.link_rounded),
           title: const Text('服务地址'),
-          subtitle: Text(
-            asr.baseUrl.isEmpty
-                ? (isDashscope
-                      ? AsrProviderDefaults.dashscopeBaseUrl
-                      : '未设置（OpenAI 兼容 /v1 基址）')
-                : asr.baseUrl,
-          ),
-          trailing: TextButton(
-            onPressed: () => _editBaseUrl(context, asr),
-            child: const Text('编辑'),
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.key_rounded),
-          title: Text('${asr.provider.label} API Key'),
-          subtitle: Text(
-            asr.usingDebugApiKey
-                ? '${asr.maskedApiKey}（来自 --dart-define 调试兜底）'
-                : asr.maskedApiKey,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 120),
+                child: Text(
+                  _hostLabel(asr.baseUrl),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: asr.baseUrl.trim().isEmpty
+                        ? theme.colorScheme.error
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => _editBaseUrl(context, asr),
+                style: _compactTextButtonStyle,
+                child: const Text('编辑'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.key_rounded),
+          title: Text('${asr.provider.label} API Key'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(
+                  asr.maskedApiKey,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color:
+                        asr.apiKey == null || asr.apiKey!.trim().isEmpty
+                        ? theme.colorScheme.error
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
               TextButton(
                 onPressed: () => _editApiKey(context, asr),
+                style: _compactTextButtonStyle,
                 child: const Text('设置'),
               ),
               if (asr.apiKey != null && asr.apiKey!.isNotEmpty)
                 IconButton(
                   tooltip: '清除 API Key',
+                  visualDensity: VisualDensity.compact,
                   onPressed: () => _clearApiKey(context, asr),
                   icon: const Icon(Icons.delete_outline_rounded, size: 20),
                 ),
             ],
           ),
         ),
+        const Divider(),
         if (isDashscope)
           ..._buildDashscopeOptions(context, asr)
         else
           ..._buildLegacyOpenAiOptions(context, asr, models),
       ],
     );
+  }
+
+  /// 完整地址太宽，行尾只展示主机名（完整值在编辑弹窗中）。
+  static String _hostLabel(String raw) {
+    final value = raw.trim();
+    if (value.isEmpty) return '未设置';
+    final uri = Uri.tryParse(value);
+    return (uri?.host.isNotEmpty ?? false) ? uri!.host : value;
   }
 
   // ---------------------------------------------------------------------------
@@ -151,91 +173,113 @@ class AsrSettingsSection extends StatelessWidget {
       ListTile(
         leading: const Icon(Icons.memory_rounded),
         title: const Text('识别模型'),
-        subtitle: Text(
-          '${model.name}\n${model.summary}',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => _pickFiletransModel(context, asr),
-      ),
-      ListTile(
-        leading: const Icon(Icons.translate_rounded),
-        title: const Text('识别语言'),
-        subtitle: const Text('ASMR 场景建议日语，自动检测可能降低准确率'),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (final option in AsrLanguageOptions.all)
-              ChoiceChip(
-                label: Text(option.label),
-                selected: asr.languageHint == option.code,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => asr.setLanguageHint(option.code),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: Text(
+                model.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
+        onTap: () => _pickFiletransModel(context, asr),
       ),
+      const Divider(),
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.translate_rounded),
+            title: const Text('识别语言'),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final option in AsrLanguageOptions.all)
+                  ChoiceChip(
+                    label: Text(option.label),
+                    selected: asr.languageHint == option.code,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) => asr.setLanguageHint(option.code),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      const Divider(),
       SwitchListTile(
         secondary: const Icon(Icons.save_outlined),
         title: const Text('自动保存生成结果'),
-        subtitle: const Text('写入本地歌词缓存（LRC + SRT）'),
         value: asr.autoSave,
         onChanged: asr.setAutoSave,
       ),
+      const Divider(),
       SwitchListTile(
         key: const ValueKey<String>('asr-setting-split'),
         secondary: const Icon(Icons.wrap_text_rounded),
         title: const Text('长句自动拆分'),
-        subtitle: const Text('按标点、字级时间戳、词间间隔与最大行长拆成多行，避免整段挤成一行'),
         value: asr.splitLongLines,
         onChanged: asr.setSplitLongLines,
       ),
-      if (asr.splitLongLines)
+      if (asr.splitLongLines) ...[
+        const Divider(),
         ListTile(
           key: const ValueKey<String>('asr-setting-max-line'),
           leading: const Icon(Icons.straighten_rounded),
           title: const Text('单行最大长度'),
-          subtitle: const Text('中日文按 1 字 = 1 计，拉丁字母按 0.5 计'),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 '${asr.maxLineChars} 个单位',
-                style: theme.textTheme.bodyMedium?.copyWith(
+                style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const Icon(Icons.chevron_right_rounded),
+              Padding(
+                padding: const EdgeInsets.only(left: 2),
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             ],
           ),
           onTap: () => _pickMaxLineChars(context, asr),
         ),
+      ],
+      const Divider(),
       SwitchListTile(
         key: const ValueKey<String>('asr-setting-compress'),
         secondary: const Icon(Icons.compress_rounded),
         title: const Text('WAV 上传前压缩为 MP3'),
-        subtitle: const Text('本地压缩后再上传，显著减少上传时间与流量（仅 wav 音频；失败时自动直接上传原文件）'),
         value: asr.compressWavToMp3,
         onChanged: asr.setCompressWavToMp3,
       ),
-
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-        child: Text(
-          '音频先上传到阿里云临时存储再异步识别，最长 12 小时 / 2GB；'
-          '生成后可在播放页手动翻译单份歌词，进度见「档案 → ASR 任务」。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-      ),
+      const SizedBox(height: 2),
     ];
   }
 
@@ -371,19 +415,21 @@ class AsrSettingsSection extends StatelessWidget {
     final scheme = theme.colorScheme;
     return [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
         child: Row(
           children: [
             Icon(
               Icons.history_rounded,
-              size: 16,
+              size: 15,
               color: scheme.onSurfaceVariant,
             ),
             const SizedBox(width: 6),
             Text(
-              '旧配置：仅适用于 OpenAI 兼容语音识别服务',
-              style: theme.textTheme.labelMedium?.copyWith(
+              '旧配置',
+              style: theme.textTheme.labelSmall?.copyWith(
                 color: scheme.onSurfaceVariant,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.3,
               ),
             ),
           ],
@@ -392,7 +438,6 @@ class AsrSettingsSection extends StatelessWidget {
       ListTile(
         leading: const Icon(Icons.memory_rounded),
         title: const Text('识别模型'),
-        subtitle: const Text('需与所配服务支持的模型名一致'),
         trailing: SizedBox(
           width: 165,
           child: DropdownButtonHideUnderline(
@@ -400,6 +445,10 @@ class AsrSettingsSection extends StatelessWidget {
               isExpanded: true,
               value: asr.model,
               borderRadius: AppRadius.radiusMd,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: scheme.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
               items: [
                 for (final model in models)
                   DropdownMenuItem(
@@ -419,30 +468,37 @@ class AsrSettingsSection extends StatelessWidget {
           ),
         ),
       ),
-      const ListTile(
-        leading: Icon(Icons.translate_rounded),
-        title: Text('识别语言'),
-        subtitle: Text('指定语言通常比自动检测更准确'),
+      const Divider(),
+      Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.translate_rounded),
+            title: const Text('识别语言'),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final option in AsrLanguageOptions.all)
+                  ChoiceChip(
+                    label: Text(option.label),
+                    selected: asr.language == option.code,
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onSelected: (_) => asr.setLanguage(option.code),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-        child: Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final option in AsrLanguageOptions.all)
-              ChoiceChip(
-                label: Text(option.label),
-                selected: asr.language == option.code,
-                onSelected: (_) => asr.setLanguage(option.code),
-              ),
-          ],
-        ),
-      ),
+      const Divider(),
       _SliderSetting(
         icon: Icons.timer_outlined,
         title: '分段时长',
-        subtitle: '长音频按该时长切分后并发转写',
         valueLabel: '${asr.chunkSeconds} 秒',
         value: asr.chunkSeconds.toDouble(),
         min: 60,
@@ -451,10 +507,10 @@ class AsrSettingsSection extends StatelessWidget {
         onChanged: (value) =>
             asr.setChunkSeconds(((value / 60).round() * 60).clamp(60, 1800)),
       ),
+      const Divider(),
       _SliderSetting(
         icon: Icons.speed_rounded,
         title: '并发转写数',
-        subtitle: '同时上传的分段数，过高可能限流',
         valueLabel: '${asr.concurrency} 个',
         value: asr.concurrency.toDouble(),
         min: 1,
@@ -462,24 +518,14 @@ class AsrSettingsSection extends StatelessWidget {
         divisions: 3,
         onChanged: (value) => asr.setConcurrency(value.round()),
       ),
+      const Divider(),
       SwitchListTile(
         secondary: const Icon(Icons.save_outlined),
         title: const Text('自动保存生成结果'),
-        subtitle: const Text('写入本地歌词缓存'),
         value: asr.autoSave,
         onChanged: asr.setAutoSave,
       ),
-
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
-        child: Text(
-          '旧配置：需自备 OpenAI 兼容语音识别服务（Whisper API、'
-          'faster-whisper-server 等）；建议改用上面的百炼流程。',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
+      const SizedBox(height: 2),
     ];
   }
 
@@ -590,11 +636,19 @@ class AsrSettingsSection extends StatelessWidget {
   }
 }
 
+/// 紧凑文字按钮（行尾「编辑 / 设置」）。
+final ButtonStyle _compactTextButtonStyle = TextButton.styleFrom(
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  minimumSize: const Size(0, 32),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+);
+
+/// 滑杆设置行：标题 + 行尾当前值 + 紧凑滑块（无灰色说明）。
 class _SliderSetting extends StatelessWidget {
   const _SliderSetting({
     required this.icon,
     required this.title,
-    required this.subtitle,
     required this.valueLabel,
     required this.value,
     required this.min,
@@ -605,7 +659,6 @@ class _SliderSetting extends StatelessWidget {
 
   final IconData icon;
   final String title;
-  final String subtitle;
   final String valueLabel;
   final double value;
   final double min;
@@ -615,17 +668,23 @@ class _SliderSetting extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         ListTile(
           leading: Icon(icon),
           title: Text(title),
-          subtitle: Text(subtitle),
-          trailing: Text(valueLabel),
+          trailing: Text(
+            valueLabel,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 2),
           child: Slider(
             value: value.clamp(min, max),
             min: min,

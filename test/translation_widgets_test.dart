@@ -53,6 +53,7 @@ Future<TranslationController> _controller({
   bool refuse = false,
   Map<TranslationScene, bool>? scenes,
   Map<TranslationScene, TranslationProvider>? sceneProviders,
+  _FakeApi? deepseekApi,
 }) async {
   final controller = TranslationController(
     settings: TranslationSettings.memory(
@@ -62,7 +63,7 @@ Future<TranslationController> _controller({
       sceneProviders: sceneProviders,
     ),
     cache: TranslationCache.memory(),
-    deepseekApi: _FakeApi()..refuse = refuse,
+    deepseekApi: deepseekApi ?? (_FakeApi()..refuse = refuse),
     bingApi: _FakeApi()..refuse = refuse,
     bilibiliApi: _FakeApi()..refuse = refuse,
   );
@@ -182,8 +183,8 @@ void main() {
     });
   });
 
-  group('DocumentTranslationSheet（整段翻译，无分块）', () {
-    testWidgets('整段一次请求并显示译文', (tester) async {
+  group('DocumentTranslationSheet（整篇翻译，不截断）', () {
+    testWidgets('整篇一次请求并显示译文', (tester) async {
       final controller = await _controller();
       await tester.pumpWidget(
         _wrap(
@@ -196,8 +197,27 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('台本译文'), findsOneWidget);
-      // 整段原文作为一次请求提交。
+      // 整篇原文作为一次请求提交。
       expect(find.textContaining('译:だいいちだん'), findsOneWidget);
+      controller.dispose();
+    });
+
+    testWidgets('长文本不截断，完整原文一次提交', (tester) async {
+      final api = _FakeApi();
+      final controller = await _controller(deepseekApi: api);
+      final source = 'あ${'い' * 32000}';
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          DocumentTranslationSheet(title: '台本', loadText: () async => source),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(api.textCalls, 1);
+      expect(api.seenTexts.single, source);
+      expect(find.textContaining('文本超过'), findsNothing);
+      expect(find.textContaining('仅翻译前'), findsNothing);
+      expect(find.textContaining('未翻译'), findsNothing);
       controller.dispose();
     });
 
@@ -215,25 +235,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('已是简体中文，无需翻译'), findsWidgets);
       expect(find.textContaining('译:'), findsNothing);
-      controller.dispose();
-    });
-
-    testWidgets('超长文本按上限截断并提示', (tester) async {
-      final controller = await _controller();
-      await tester.pumpWidget(
-        _wrap(
-          controller,
-          DocumentTranslationSheet(
-            title: '台本',
-            maxSourceChars: 10,
-            loadText: () async => 'あいうえおかきくけこさしすせそ',
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.textContaining('文本超过 10 字符'), findsWidgets);
-      // 实际请求的原文被截断到 10 字符。
-      expect(find.textContaining('译:あいうえおかきくけこ'), findsOneWidget);
       controller.dispose();
     });
 
@@ -274,24 +275,6 @@ void main() {
     });
   });
 
-  group('DocumentTranslationSheet.truncateSafely', () {
-    test('短文本不截断', () {
-      expect(DocumentTranslationSheet.truncateSafely('hello', 10), 'hello');
-    });
-
-    test('超长文本截断到指定长度', () {
-      expect(DocumentTranslationSheet.truncateSafely('abcdefghij', 4), 'abcd');
-    });
-
-    test('不切断 UTF-16 代理对', () {
-      // 表情为两个 UTF-16 code unit，限制在中间时会多取一个。
-      const text = '😀😀😀';
-      final truncated = DocumentTranslationSheet.truncateSafely(text, 3);
-      expect(truncated, '😀😀');
-      expect(truncated.length, 4);
-    });
-  });
-
   group('TranslationSettingsSection', () {
     testWidgets('渲染场景渠道/总开关/Bing 说明并可切换', (tester) async {
       final controller = await _controller();
@@ -310,6 +293,9 @@ void main() {
       expect(find.text('哔哩哔哩免费通道'), findsOneWidget);
       expect(find.text('模型尺寸'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
+      // 紧凑布局：不再显示逐项灰色说明文字。
+      expect(find.textContaining('已是目标语言的文本自动跳过'), findsNothing);
+      expect(find.textContaining('仅 LLM 渠道'), findsNothing);
       // 渠道名统一显示 LLM（不再出现 DeepSeek 用户可见文案）。
       expect(find.textContaining('DeepSeek'), findsNothing);
       for (final scene in TranslationScene.values) {
@@ -360,7 +346,8 @@ void main() {
       final imageTile = find.widgetWithText(ListTile, '图片翻译');
       await tester.ensureVisible(imageTile);
       await tester.pumpAndSettle();
-      expect(find.text('作品图片中的文字（视觉翻译，需视觉渠道）'), findsOneWidget);
+      // 场景的灰色说明文字已移除：只保留场景名 + 行尾渠道选择。
+      expect(find.text('作品图片中的文字（视觉翻译，需视觉渠道）'), findsNothing);
       final dropdown = find.descendant(
         of: imageTile,
         matching: find.byType(DropdownButton<TranslationProvider>),
@@ -467,6 +454,25 @@ void main() {
       );
       expect(find.text('翻译服务'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('窄屏 360dp 下紧凑布局无溢出', (tester) async {
+      tester.view.physicalSize = const Size(360, 780);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final controller = await _controller();
+      await tester.pumpWidget(
+        _wrap(
+          controller,
+          ListView(children: const [TranslationSettingsSection()]),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      controller.dispose();
     });
   });
 }

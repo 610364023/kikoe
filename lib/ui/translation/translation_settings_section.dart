@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
 
 import '../../core/utils/format_utils.dart';
-import '../../services/translation/translation_client.dart';
 import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/translation/translation_settings.dart';
 import '../common/states.dart';
 import 'translation_scope.dart';
 
-/// 「翻译」设置区块。
+/// 「翻译」设置区块（紧凑版）。
 ///
 /// 由设置页以「裸 tile 片段」的形式嵌入卡片容器中，因此不套 Card / Scaffold。
-/// 包含：总开关、各场景「启用开关 + 渠道下拉」、目标语言、思考等级（文本框）、
-/// LLM Endpoint / 模型 / API Key、Bing / 哔哩哔哩免费通道（含模型尺寸）、
-/// 测试连接、缓存统计与清空。
+/// 结构：总开关 → 各场景（渠道下拉 + 开关）→ 目标语言 → 思考等级 →
+/// LLM Endpoint / 模型 / API Key → Bing / B站免费通道（含模型尺寸）→
+/// 测试连接 → 翻译缓存。
 ///
-/// 文案保持精简：渠道名统一显示「LLM」（内部持久化值仍是 `deepseek`，
-/// 旧配置不受影响），Endpoint / Key / 缓存等细节放在弹窗与状态行里。
+/// 视觉约定：不再使用灰色说明段落；当前值（Endpoint 主机、Key 掩码、
+/// 缓存条数 / 大小、测试结果）统一收进行尾，渠道名统一显示「LLM」
+/// （内部持久化值仍是 `deepseek`，旧配置不受影响）。
 class TranslationSettingsSection extends StatelessWidget {
   const TranslationSettingsSection({super.key});
 
@@ -29,7 +29,6 @@ class TranslationSettingsSection extends StatelessWidget {
       return const ListTile(
         leading: Icon(Icons.translate_rounded),
         title: Text('翻译服务'),
-        subtitle: Text('尚未初始化（应用未注入 TranslationController）'),
       );
     }
 
@@ -41,8 +40,8 @@ class TranslationSettingsSection extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        ListTile(
-          leading: Icon(
+        SwitchListTile(
+          secondary: Icon(
             controller.hasAvailableChannel
                 ? Icons.verified_rounded
                 : Icons.error_outline_rounded,
@@ -50,65 +49,68 @@ class TranslationSettingsSection extends StatelessWidget {
                 ? scheme.primary
                 : scheme.error,
           ),
-          title: Text(_statusTitle(controller)),
-          subtitle: Text(_statusSubtitle(controller)),
-        ),
-        SwitchListTile(
-          secondary: const Icon(Icons.translate_rounded),
           title: const Text('启用 AI 翻译'),
-          subtitle: const Text('已是目标语言的文本自动跳过'),
           value: controller.enabled,
           onChanged: controller.setEnabled,
         ),
-        // 各场景：一行「开关 + 渠道下拉」（默认 LLM，可单独切到 Bing 免费）。
-        for (final scene in TranslationScene.values)
+        const Divider(),
+        // 各场景：一行「场景名 + 渠道下拉 + 开关」，不再逐行放灰色说明。
+        for (final scene in TranslationScene.values) ...[
           _SceneProviderTile(scene: scene, controller: controller),
-        const SizedBox(height: 4),
+          const Divider(),
+        ],
         ListTile(
           leading: const Icon(Icons.language_rounded),
           title: const Text('目标语言'),
-          subtitle: Text(controller.targetLanguage.label),
+          trailing: _valueText(
+            context,
+            controller.targetLanguage.label,
+            color: scheme.onSurface,
+          ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
           child: Wrap(
             spacing: 8,
-            runSpacing: 8,
+            runSpacing: 6,
             children: [
               for (final language in TranslationLanguage.values)
                 ChoiceChip(
                   label: Text(language.label),
                   selected: controller.targetLanguage == language,
                   visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   onSelected: (_) => controller.setTargetLanguage(language),
                 ),
             ],
           ),
         ),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.psychology_alt_outlined),
           title: const Text('思考等级'),
-          subtitle: const Text('仅 LLM 渠道，映射 reasoning_effort'),
+          trailing: SizedBox(
+            width: 150,
+            child: _ThinkingField(controller: controller),
+          ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: _ThinkingField(controller: controller),
-        ),
-        const SizedBox(height: 4),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.link_rounded),
           title: const Text('LLM Endpoint'),
-          subtitle: Text(
-            TranslationClient.chatEndpoint(controller.baseUrl),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          trailing: TextButton(
-            onPressed: () => _editEndpoint(context, controller),
-            child: const Text('编辑'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _valueText(context, _endpointHost(controller.baseUrl)),
+              TextButton(
+                onPressed: () => _editEndpoint(context, controller),
+                style: _compactTextButtonStyle,
+                child: const Text('编辑'),
+              ),
+            ],
           ),
         ),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.memory_rounded),
           title: const Text('模型'),
@@ -119,6 +121,11 @@ class TranslationSettingsSection extends StatelessWidget {
                   : TranslationSettings.defaultModel,
               isDense: true,
               borderRadius: BorderRadius.circular(12),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
               items: [
                 for (final model in modelOptions)
                   DropdownMenuItem(value: model, child: Text(model)),
@@ -130,20 +137,26 @@ class TranslationSettingsSection extends StatelessWidget {
             ),
           ),
         ),
+        const Divider(),
         ListTile(
           leading: const Icon(Icons.key_rounded),
           title: const Text('LLM API Key'),
-          subtitle: Text(
-            controller.configured ? controller.maskedApiKey : '未设置（LLM 渠道需要）',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 92),
+                child: _valueText(
+                  context,
+                  controller.configured ? controller.maskedApiKey : '未设置',
+                  color: controller.configured
+                      ? scheme.onSurfaceVariant
+                      : scheme.error,
+                ),
+              ),
               TextButton(
                 onPressed: () => _editApiKey(context, controller),
+                style: _compactTextButtonStyle,
                 child: const Text('设置'),
               ),
               if (controller.configured)
@@ -156,111 +169,130 @@ class TranslationSettingsSection extends StatelessWidget {
             ],
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: const Text('Bing 免费通道'),
-          subtitle: const Text('无需 Key，可在上方把任意场景切为 Bing'),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.cloud_outlined),
+          title: Text('Bing 免费通道'),
         ),
-        ListTile(
-          leading: const Icon(Icons.live_tv_rounded),
-          title: const Text('哔哩哔哩免费通道'),
-          subtitle: const Text('B站 Index-Translate · 无需 Key · 支持文本与图片翻译'),
+        const Divider(),
+        const ListTile(
+          leading: Icon(Icons.live_tv_rounded),
+          title: Text('哔哩哔哩免费通道'),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              '模型尺寸',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
             children: [
-              Text(
-                '模型尺寸',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: scheme.onSurfaceVariant,
+              for (final size in BilibiliModelSize.values)
+                ChoiceChip(
+                  key: Key('translation-bilibili-model-${size.name}'),
+                  label: Text('${size.label} · ${size.tag}'),
+                  selected: controller.bilibiliModel == size,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onSelected: (_) => controller.setBilibiliModel(size),
                 ),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final size in BilibiliModelSize.values)
-                    ChoiceChip(
-                      key: Key('translation-bilibili-model-${size.name}'),
-                      label: Text('${size.label} · ${size.tag}'),
-                      selected: controller.bilibiliModel == size,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => controller.setBilibiliModel(size),
+            ],
+          ),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.wifi_tethering_rounded),
+          title: const Text('测试连接'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (controller.testMessage != null)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 110),
+                  child: _valueText(context, controller.testMessage!),
+                ),
+              if (controller.testMessage != null) const SizedBox(width: 2),
+              controller.testing
+                  ? const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2.2),
+                      ),
+                    )
+                  : TextButton(
+                      onPressed: () => _testConnection(context, controller),
+                      style: _compactTextButtonStyle,
+                      child: const Text('测试'),
                     ),
-                ],
+            ],
+          ),
+        ),
+        const Divider(),
+        ListTile(
+          leading: const Icon(Icons.cached_rounded),
+          title: const Text('翻译缓存'),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _valueText(
+                context,
+                '${controller.cacheCount} 条 · '
+                '${FormatUtils.bytes(controller.cacheBytes)}',
               ),
-              const SizedBox(height: 6),
-              Text(
-                '${controller.bilibiliModel.description}；'
-                '任一场景渠道切到「B站」后生效，图片翻译默认使用该通道。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+              const SizedBox(width: 2),
+              TextButton(
+                onPressed: controller.cacheCount == 0
+                    ? null
+                    : () => _clearCache(context, controller),
+                style: _compactTextButtonStyle,
+                child: const Text('清空'),
               ),
             ],
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.wifi_tethering_rounded),
-          title: const Text('测试连接'),
-          subtitle: Text(
-            controller.testMessage ?? '探测 LLM（已配置时）、Bing 与哔哩哔哩免费通道',
-          ),
-          trailing: controller.testing
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2.2),
-                )
-              : TextButton(
-                  onPressed: () => _testConnection(context, controller),
-                  child: const Text('测试'),
-                ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.cached_rounded),
-          title: const Text('翻译缓存'),
-          subtitle: Text(
-            '${controller.cacheCount} 条 · ${FormatUtils.bytes(controller.cacheBytes)}',
-          ),
-          trailing: TextButton(
-            onPressed: controller.cacheCount == 0
-                ? null
-                : () => _clearCache(context, controller),
-            child: const Text('清空'),
-          ),
-        ),
+        const SizedBox(height: 2),
       ],
     );
   }
 
   // ---------------------------------------------------------------------------
-  // 文案
+  // 文案 / 小组件
   // ---------------------------------------------------------------------------
 
-  String _statusTitle(TranslationController controller) {
-    if (!controller.ready) return '正在初始化…';
-    if (!controller.enabled) return 'AI 翻译已关闭';
-    return controller.hasAvailableChannel ? 'AI 翻译已就绪' : '翻译渠道未就绪';
+  /// Endpoint 只展示主机名，完整地址在编辑弹窗里查看 / 修改。
+  static String _endpointHost(String baseUrl) {
+    final uri = Uri.tryParse(baseUrl);
+    final host = uri?.host ?? '';
+    return host.isEmpty ? baseUrl : host;
   }
 
-  String _statusSubtitle(TranslationController controller) {
-    if (!controller.ready) return '正在读取翻译设置与缓存';
-    if (!controller.enabled) return '所有位置显示原文';
-    final llm = controller.configured ? 'LLM 已配置' : 'LLM 未配置 Key';
-    int sceneCount(TranslationProvider provider) => TranslationScene.values
-        .where(
-          (scene) =>
-              controller.isSceneEnabled(scene) &&
-              controller.providerFor(scene) == provider,
-        )
-        .length;
-    final bing = sceneCount(TranslationProvider.bing);
-    final bilibili = sceneCount(TranslationProvider.bilibili);
-    return '$llm · Bing 可用（$bing 个场景）· B站 可用（$bilibili 个场景）';
+  static Widget _valueText(
+    BuildContext context,
+    String value, {
+    Color? color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Text(
+      value,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: color ?? scheme.onSurfaceVariant,
+        fontWeight: FontWeight.w600,
+      ),
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -401,7 +433,15 @@ class TranslationSettingsSection extends StatelessWidget {
   }
 }
 
-/// 单个场景的一行设置：开关 + 渠道下拉。
+/// 紧凑文字按钮（行尾「编辑 / 设置 / 测试 / 清空」）。
+final ButtonStyle _compactTextButtonStyle = TextButton.styleFrom(
+  visualDensity: VisualDensity.compact,
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  minimumSize: const Size(0, 32),
+  padding: const EdgeInsets.symmetric(horizontal: 8),
+);
+
+/// 单个场景的一行设置：场景名 + 渠道下拉 + 开关。
 class _SceneProviderTile extends StatelessWidget {
   const _SceneProviderTile({required this.scene, required this.controller});
 
@@ -410,6 +450,7 @@ class _SceneProviderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     var provider = controller.providerFor(scene);
     // 图片翻译只有哔哩哔哩（视觉）渠道支持；异常旧配置回退展示为哔哩哔哩。
     if (scene == TranslationScene.image && !provider.supportsImage) {
@@ -421,7 +462,6 @@ class _SceneProviderTile extends StatelessWidget {
     return ListTile(
       leading: Icon(_icon),
       title: Text(scene.label),
-      subtitle: Text(scene.description),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -430,6 +470,11 @@ class _SceneProviderTile extends StatelessWidget {
               value: provider,
               isDense: true,
               borderRadius: BorderRadius.circular(12),
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
               items: [
                 for (final item in options)
                   DropdownMenuItem(
@@ -443,7 +488,7 @@ class _SceneProviderTile extends StatelessWidget {
               },
             ),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 2),
           Switch(
             value: controller.isSceneEnabled(scene),
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -471,7 +516,7 @@ class _SceneProviderTile extends StatelessWidget {
   };
 }
 
-/// 思考等级自由文本框：失焦 / 回车时保存，非法字符给出内联错误提示。
+/// 思考等级自由文本框（行尾紧凑输入框）：失焦 / 回车时保存，非法字符内联报错。
 class _ThinkingField extends StatefulWidget {
   const _ThinkingField({required this.controller});
 
@@ -516,7 +561,7 @@ class _ThinkingFieldState extends State<_ThinkingField> {
     final raw = _text.text.trim();
     final value = raw.isEmpty ? TranslationSettings.defaultThinking : raw;
     if (!_allowed.hasMatch(value)) {
-      setState(() => _error = '仅支持字母、数字与 - _ .，例如 none / low / high');
+      setState(() => _error = '仅支持字母、数字与 - _ .');
       return;
     }
     final changed = value != widget.controller.thinking;
@@ -542,17 +587,17 @@ class _ThinkingFieldState extends State<_ThinkingField> {
       textInputAction: TextInputAction.done,
       autocorrect: false,
       enableSuggestions: false,
+      textAlign: TextAlign.end,
       onSubmitted: (_) => _commit(),
       style: theme.textTheme.bodyMedium,
       decoration: InputDecoration(
         isDense: true,
-        helperText: '可填 none / low / medium / high 或服务商自定义值',
-        helperMaxLines: 2,
+        hintText: 'none / low / high',
         errorText: _error,
         errorMaxLines: 2,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 10,
+          horizontal: 12,
+          vertical: 8,
         ),
       ),
     );

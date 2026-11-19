@@ -3,12 +3,10 @@ import 'package:flutter/material.dart';
 import '../../data/models/work.dart';
 
 /// 详情页「标签区」：视觉与 `../../ui/common/work_card.dart` 的 `WorkMetaPills`
-/// 完全一致（同一套 pill 尺寸/配色/换行），但作品标签 pill 可点击。
+/// 完全一致（同一套 pill 尺寸/配色/换行）。
 ///
-/// 为什么不直接复用 `WorkMetaPills`：该组件在 `lib/ui/common/`，本轮范围不允许
-/// 修改它，也没有暴露「单个标签点击」的钩子（点击需要按 tag 携带 DSL 跳转）。
-/// 因此这里只复制 pill 外观，并在标签上包 `InkWell`，其余徽章（社团/R18/全年龄/
-/// 中文字幕/多语言）与声优 pill 保持不可点击。
+/// **社团 / 标签 / 声优 pill 均可点击**：点击后回到首页并以对应 DSL 展示搜索
+/// 结果页（`$circle:` / `$tag:` / `$va:`）。R18 / 全年龄 / 字幕等徽章不可点击。
 class WorkDetailMetaPills extends StatelessWidget {
   const WorkDetailMetaPills({
     super.key,
@@ -17,6 +15,8 @@ class WorkDetailMetaPills extends StatelessWidget {
     this.multilingualLabel,
     this.onMultilingualTap,
     this.onTagTap,
+    this.onCircleTap,
+    this.onVaTap,
   });
 
   final Work work;
@@ -33,6 +33,12 @@ class WorkDetailMetaPills extends StatelessWidget {
   /// 点击作品标签 pill：参数为该标签（原始名用于搜索 DSL）。
   final ValueChanged<Tag>? onTagTap;
 
+  /// 点击社团 pill：回首页按 `$circle:` 搜索。
+  final VoidCallback? onCircleTap;
+
+  /// 点击声优 pill：参数为该声优（原始名用于搜索 DSL）。
+  final ValueChanged<Va>? onVaTap;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -42,9 +48,11 @@ class WorkDetailMetaPills extends StatelessWidget {
     final badges = <Widget>[
       if (showCircle && work.displayCircle.isNotEmpty)
         _DetailPill(
+          key: const ValueKey<String>('detail-circle-pill'),
           text: work.displayCircle,
           background: scheme.secondaryContainer,
           foreground: scheme.onSecondaryContainer,
+          onTap: onCircleTap,
         ),
       if (work.nsfw)
         _DetailPill(
@@ -90,9 +98,11 @@ class WorkDetailMetaPills extends StatelessWidget {
       for (final va in work.vas)
         if (va.name.isNotEmpty)
           _DetailPill(
+            key: ValueKey<String>('detail-va-pill-${va.id}'),
             text: va.name,
             background: scheme.tertiaryContainer,
             foreground: scheme.onTertiaryContainer,
+            onTap: onVaTap == null ? null : () => onVaTap!(va),
           ),
     ];
     if (badges.isEmpty && tags.isEmpty && vaPills.isEmpty) {

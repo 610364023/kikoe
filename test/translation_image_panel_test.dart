@@ -90,7 +90,7 @@ bool _errorVisible() =>
     find.byKey(const Key('image-translation-error')).evaluate().isNotEmpty;
 
 void main() {
-  testWidgets('加载后展示译文；切换模型尺寸后重新翻译', (tester) async {
+  testWidgets('加载后展示译文，无模型选择与说明性赘余文案', (tester) async {
     final api = _FakeBilibiliApi();
     final controller = await _build(api);
     await tester.pumpWidget(
@@ -107,16 +107,16 @@ void main() {
     expect(result.data, '你好，世界。');
     expect(api.imageCalls, 1);
     expect(find.text('图片翻译'), findsOneWidget);
-    expect(find.text('译为简体中文'), findsOneWidget);
-    expect(find.text('2B 轻量'), findsOneWidget);
-    expect(find.text('9B 均衡'), findsOneWidget);
-    expect(find.text('35B-A3B 旗舰'), findsOneWidget);
-    expect(controller.bilibiliModel, BilibiliModelSize.medium);
-
-    await tester.tap(find.byKey(const Key('image-translation-model-large')));
-    await _pumpUntil(tester, () => api.imageCalls == 2 && _resultVisible());
-    expect(controller.bilibiliModel, BilibiliModelSize.large);
-    expect(api.lastImage?.mimeType, 'image/png');
+    // 目标语言 / 模型尺寸 / 服务说明统一在设置页，翻译面板不再重复。
+    expect(find.textContaining('译为'), findsNothing);
+    expect(find.textContaining('Index-Translate'), findsNothing);
+    expect(find.text('2B 轻量'), findsNothing);
+    expect(find.text('9B 均衡'), findsNothing);
+    expect(find.text('35B-A3B 旗舰'), findsNothing);
+    expect(
+      find.byKey(const Key('image-translation-model-large')),
+      findsNothing,
+    );
     controller.dispose();
   });
 

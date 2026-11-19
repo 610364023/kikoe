@@ -1,16 +1,19 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../data/models/playback_marker.dart';
 import '../../state/playback/playback_controller.dart';
 import '../common/states.dart';
+import 'player_sheet_style.dart';
 
 /// 长按 A-B 按钮：按当前标记状态决定动作。
 ///
 /// - 已标记 A、未标记 B：命名并保存「标记点」；
 /// - 已标记 A + B：命名并保存「标记时间段」；
-/// - 初始状态：由播放页打开沉浸式标记列表（[onOpenManager]）。
+/// - 初始状态：由播放页打开标记列表弹层（[onOpenManager] 通常指向
+///   [showMarkerManagerSheet]）。
 Future<void> handleAbButtonLongPress(
   BuildContext context,
   PlaybackController controller, {
@@ -129,7 +132,56 @@ class _MarkerNameDialogState extends State<_MarkerNameDialog> {
   }
 }
 
-/// 沉浸式标记列表（替换播放页主体界面，不使用原生弹窗）。
+/// 打开「播放标记」底部弹层（暗色玻璃样式，不替换播放页主体）。
+Future<void> showMarkerManagerSheet(
+  BuildContext context,
+  PlaybackController controller,
+) {
+  return showPlayerGlassSheet<void>(
+    context,
+    builder: (_) => _MarkerManagerSheet(controller: controller),
+  );
+}
+
+/// 标记弹层外壳：标题栏 + 受高度约束的标记列表内容。
+///
+/// 列表最大高度为屏幕 72%（不占满全屏），最小 320，内部自行滚动。
+class _MarkerManagerSheet extends StatelessWidget {
+  const _MarkerManagerSheet({required this.controller});
+
+  final PlaybackController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    return SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        key: const Key('marker-panel-sheet'),
+        constraints: BoxConstraints(
+          minHeight: 320,
+          maxHeight: math.max(320.0, screenHeight * 0.72),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PlayerSheetHeader(
+              title: '播放标记',
+              closeKey: const Key('marker-panel-close'),
+            ),
+            Flexible(child: MarkerManagerPanel(controller: controller)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 标记列表内容：计数 / 导出 / 清除操作行 + 可滚动标记列表。
+///
+/// 保留 `marker-panel` 容器 key；既可作为底部弹层内容，也可嵌入其他容器
+/// （需要高度受约束的场景）。空态文案 `暂无播放标记` 保持不变。
 class MarkerManagerPanel extends StatelessWidget {
   const MarkerManagerPanel({super.key, required this.controller});
 
@@ -150,10 +202,11 @@ class MarkerManagerPanel extends StatelessWidget {
               .toList();
           final total = trackMarkers.length + workMarkers.length;
           return Column(
+            mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(4, 0, 0, 4),
+                padding: const EdgeInsets.fromLTRB(20, 2, 12, 0),
                 child: Row(
                   children: [
                     Text(
@@ -191,43 +244,65 @@ class MarkerManagerPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              Expanded(
-                child: total == 0
-                    ? Center(
-                        child: Text(
-                          '暂无播放标记\n播放中长按 A-B 按钮可命名保存标记',
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: Colors.white38,
-                            height: 1.6,
-                          ),
-                        ),
-                      )
-                    : ListView(
-                        key: const Key('marker-panel-list'),
-                        padding: EdgeInsets.zero,
-                        children: [
-                          if (trackMarkers.isNotEmpty)
-                            _SectionLabel(
-                              label: '当前曲目 · ${track?.trackTitle ?? ''}',
-                            ),
-                          for (final marker in trackMarkers)
-                            _MarkerTile(
-                              controller: controller,
-                              marker: marker,
-                              showTrackTitle: false,
-                            ),
-                          if (workMarkers.isNotEmpty)
-                            const _SectionLabel(label: '本作品其他曲目'),
-                          for (final marker in workMarkers)
-                            _MarkerTile(
-                              controller: controller,
-                              marker: marker,
-                              showTrackTitle: true,
-                            ),
-                        ],
+              if (total == 0)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 22, 24, 40),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.flag_outlined,
+                        size: 26,
+                        color: Colors.white24,
                       ),
-              ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '暂无播放标记',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: Colors.white54,
+                          fontSize: 14,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '播放中长按 A-B 按钮可命名保存标记',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: Colors.white30,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Flexible(
+                  child: ListView(
+                    key: const Key('marker-panel-list'),
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    children: [
+                      if (trackMarkers.isNotEmpty)
+                        _SectionLabel(
+                          label: '当前曲目 · ${track?.trackTitle ?? ''}',
+                        ),
+                      for (final marker in trackMarkers)
+                        _MarkerTile(
+                          controller: controller,
+                          marker: marker,
+                          showTrackTitle: false,
+                        ),
+                      if (workMarkers.isNotEmpty)
+                        const _SectionLabel(label: '本作品其他曲目'),
+                      for (final marker in workMarkers)
+                        _MarkerTile(
+                          controller: controller,
+                          marker: marker,
+                          showTrackTitle: true,
+                        ),
+                    ],
+                  ),
+                ),
             ],
           );
         },
@@ -284,6 +359,7 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
+/// 单个标记行：点击跳转/循环；长按弹出重命名、删除操作；行尾快捷按钮保留。
 class _MarkerTile extends StatelessWidget {
   const _MarkerTile({
     required this.controller,
@@ -304,6 +380,7 @@ class _MarkerTile extends StatelessWidget {
     return InkWell(
       key: Key('marker-item-${marker.id}'),
       onTap: () => unawaited(controller.applyMarkerLoop(marker)),
+      onLongPress: () => unawaited(_showItemActions(context)),
       borderRadius: BorderRadius.circular(10),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -380,6 +457,66 @@ class _MarkerTile extends StatelessWidget {
     );
   }
 
+  /// 长按标记行：暗色玻璃操作弹层（重命名 / 删除）。
+  Future<void> _showItemActions(BuildContext context) async {
+    final action = await showPlayerGlassSheet<_MarkerItemAction>(
+      context,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 2),
+                child: Text(
+                  marker.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              ListTile(
+                key: Key('marker-item-action-rename-${marker.id}'),
+                leading: const Icon(Icons.edit_outlined, size: 20),
+                title: const Text('重命名'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_MarkerItemAction.rename),
+              ),
+              ListTile(
+                key: Key('marker-item-action-delete-${marker.id}'),
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  size: 20,
+                  color: Colors.white70,
+                ),
+                title: const Text('删除'),
+                onTap: () => Navigator.of(
+                  sheetContext,
+                ).pop(_MarkerItemAction.delete),
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        );
+      },
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _MarkerItemAction.rename:
+        await _rename(context);
+      case _MarkerItemAction.delete:
+        await _delete(context);
+      case null:
+        break;
+    }
+  }
+
   Future<void> _rename(BuildContext context) async {
     final name = await promptMarkerName(
       context,
@@ -398,3 +535,5 @@ class _MarkerTile extends StatelessWidget {
     showSnack(context, '已删除「${marker.name}」');
   }
 }
+
+enum _MarkerItemAction { rename, delete }
