@@ -14,7 +14,7 @@
       FILL 0 / wght 400 / GRAD 0 / opsz 24；原始 SVG 见
       ``tool/icon_source/earbuds_material_symbols_outlined.svg``，Apache-2.0）。
     - 整体**顺时针旋转 45°**，白色图形（#FFFFFF）居中于**浅粉色扁平纯色背景
-      （Material Pink 300 #F06292，更高饱和度，白色图形对比更强）**，无渐变/阴影，
+      （Material Pink 100 #F8BBD0，与默认淡粉主题种子色一致）**，无渐变/阴影，
       符合 Material You 扁平图标规范。
     - Android 使用自适应图标：background = 纯色资源（颜色值由本脚本写入
       ``values/colors.xml``）；foreground = 矢量图形（108dp 画布、48dp 视觉尺寸，
@@ -51,9 +51,9 @@ except Exception:  # pragma: no cover
 ROOT = Path(__file__).resolve().parents[1]
 SVG_SOURCE = ROOT / 'tool/icon_source/earbuds_material_symbols_outlined.svg'
 
-# 扁平纯色背景：Material Pink 300（#F06292），更高饱和度，白色图形对比更强；
+# 扁平纯色背景：Material Pink 100 浅粉（#F8BBD0），与默认淡粉主题种子色一致；
 # 白色图形置于其上，无渐变/阴影。
-BACKGROUND = (240, 98, 146)  # #F06292
+BACKGROUND = (248, 187, 208)  # #F8BBD0
 # 启动画面底色：与默认淡粉主题种子色一致（Material Pink 100）。
 BRAND_SPLASH = (248, 187, 208)  # #F8BBD0
 # 暗色启动画面：与深色主题 surface 一致，避免亮色闪烁。
@@ -408,7 +408,7 @@ _COLORS_TEMPLATE = """<?xml version="1.0" encoding="utf-8"?>
     <color name="brand_splash">{brand_splash}</color>
     <!-- 暗色启动画面：与深色主题 surface 一致，避免亮色闪烁 -->
     <color name="brand_splash_dark">{brand_splash_dark}</color>
-    <!-- 自适应图标背景：Material Pink 300（#F06292，无渐变/阴影），提高饱和度与白色图形对比度。 -->
+    <!-- 自适应图标背景：Material Pink 100 浅粉纯色（#F8BBD0，无渐变/阴影），白色图形置于其上。 -->
     <color name="ic_launcher_background">{icon_background}</color>
 </resources>
 """

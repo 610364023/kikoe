@@ -21,9 +21,9 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 ### 导航与框架
 - 底部 **3 Tab**：首页 / 资料库 / **档案**（标签字号 10sp）；详情、文档、设置等子页压在内部 Navigator 上，**底部导航与迷你播放器全页面常驻**（播放页推到根 Navigator 全屏；首页全屏搜索预选时暂时隐藏）；从播放页点「作品详情」会先关闭播放页，再把详情压回内部 Navigator，**详情页仍保留底栏与迷你播放器**
 - 档案页 = 紧凑账号卡 + 一行统计 + 我的内容（下载 / ASR 任务 / 本地内容 / 导入导出）+ 数据（存储 / 清理）+ 详细设置入口；设置页为单页分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于），去掉大面积灰字说明，以卡片与行尾值表达状态
-- 统一视觉：大卡片 16 / 控件 12 / 小标签 6–8 圆角，surface 分层；**默认主题色种子仍为淡粉 `#F8BBD0`**（Material 3 种子色生成表面层次；图标 / 主色前景使用**更高饱和度的玫粉**：浅色 `#C2185B`、深色 `#FFA8C5`，增强图标与文字对比度，浅粉仍由 `primaryContainer` 与表面层次承担），主按钮 / 选中胶囊 / 底部导航指示器统一用品牌淡粉填充；用户仍可在设置里自选主题色（自选色保持 MD3 原生表面色）；底部导航、档案/设置/服务器页 AppBar 使用高斯模糊（低端设备自动回退半透明暗色）；**作品卡片 / 列表行里的标签 pill 在暗色模式自动提亮一档并加 0.8dp 细描边**（浅色模式保持无描边），不会与卡片背景融在一起
+- 统一视觉：大卡片 16 / 控件 12 / 小标签 6–8 圆角，surface 分层；**默认主题色为淡粉 `#F8BBD0`**（Material 3 种子色：浅色模式以 `primaryContainer` 淡粉 + 粉色表面层次表达大面积淡粉，`primary` 深粉只用于文字/图标等需要对比度的前景；深色模式主色即浅粉），主按钮 / 选中胶囊 / 底部导航指示器统一用品牌淡粉填充；用户仍可在设置里自选主题色（自选色保持 MD3 原生表面色）；底部导航、档案/设置/服务器页 AppBar 使用高斯模糊（低端设备自动回退半透明暗色）；**作品卡片 / 列表行里的标签 pill 在暗色模式自动提亮一档并加 0.8dp 细描边**（浅色模式保持无描边），不会与卡片背景融在一起
 - **图标规范**：全部 UI 图标统一使用 Google 官方 **Material Icons**（Flutter 内置 `Icons`，`uses-material-design`），不含自绘/内联 SVG 图标；已移除 `flutter_svg`、`cupertino_icons` 依赖
-- **应用启动图标**（非 UI 图标）：Google **Material Symbols Outlined「earbuds」**（`FILL 0 / wght 400 / GRAD 0 / opsz 24`）顺时针旋转 45°，白色图形置于**高饱和粉色**（`#F06292`，Material Pink 300）**扁平纯色背景**（比原来更饱和、白色图形对比更强），无渐变/阴影；Android 使用 Material You 自适应图标（纯色 background + 108dp 矢量 foreground + Android 13+ **monochrome** 主题图标层），iOS / Windows / 商店主图同源生成；原始 SVG 见 `tool/icon_source/`，由 `tool/generate_icons.py` 一键生成（`test/launcher_icon_test.dart` 守卫规范）
+- **应用启动图标**（非 UI 图标）：Google **Material Symbols Outlined「earbuds」**（`FILL 0 / wght 400 / GRAD 0 / opsz 24`）顺时针旋转 45°，白色图形置于**浅粉色**（`#F8BBD0`，Material Pink 100）**扁平纯色背景**，无渐变/阴影；Android 使用 Material You 自适应图标（纯色 background + 108dp 矢量 foreground + Android 13+ **monochrome** 主题图标层），iOS / Windows / 商店主图同源生成；原始 SVG 见 `tool/icon_source/`，由 `tool/generate_icons.py` 一键生成（`test/launcher_icon_test.dart` 守卫规范）
 
 ### 浏览与搜索（首页集成搜索）
 - 首页顶部是**高对比搜索卡片**（16 圆角、细描边 + 轻阴影；`TextInputAction.search`）：左侧放大镜、提示语「搜索 RJ号 / 关键词 / 标签 / 声优」，右侧常驻筛选按钮（有激活条件时显示数量角标）

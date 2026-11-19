@@ -145,7 +145,7 @@
 | 资料库作品列表统一 | 收藏 / 账号播放列表详情 / 历史均使用 `WorkCard` masonry 卡片流，无特殊列表行 | `collection_page_test`、`library_review_lists_test` |
 | 详情文件树 | 已展开与未展开文件夹图标同色（`onSurfaceVariant`）；图标与名称间距 10dp、缩进 30dp、目录字重 w600；展开 / 收起 180ms 动画（上一轮特性保持） | `detail_file_tree_test`（14 用例）；设备截图 `round24_09_detail_tree.png` |
 | 专辑模式 | 默认列表不显示序号，命名播放列表保留序号；两种行高一致 | `detail_album_test` |
-| 启动图标 | 背景 `#F06292`（Material Pink 300，高饱和粉）+ 白色图形；自适应 108dp / 66dp safe zone / monochrome / iOS / Windows 同源保留；启动画面仍使用品牌种子色 `#F8BBD0` | `launcher_icon_test`（含真实 PNG 像素守卫）；设备截图 `round24_08_launcher_icon.png` |
+| 启动图标 | 背景 `#F8BBD0`（浅粉）+ 白色图形；自适应 108dp / 66dp safe zone / monochrome / iOS / Windows 同源保留 | `launcher_icon_test`（含真实 PNG 像素守卫）；设备截图 `round24_08_launcher_icon.png` |
 | 版本 | 保持 `0.1.0-alpha.10+10`（本轮不改版本号） | `version_consistency_test` |
 
 ### 1.13 ASR 歌词 / 字幕打磨（2026-11-18，build 10）
@@ -189,7 +189,7 @@
 | 文档翻译 | 整篇一次请求，移除 30000 字符截断与分块逻辑；哔哩哔哩渠道文档场景自动改用 `Index-Nailong-2B`（262144 ctx，官方 ja→zh / en→zh / zh→en / zh→ja 固定模板，省略 max_tokens，10 分钟超时）；其他语向回退普通模型；缓存 key 区分 Nailong | `translation_bilibili_client_test`（34，含 Nailong 请求体/四方向模板/方向选择/回退/缓存 key）、`translation_widgets_test`（21，整篇不截断） |
 | 社团 / 声优搜索 | 详情页社团、声优 pill 与标签一样可点击：回首页并以 `$circle:` / `$va:` DSL 展示标准搜索结果页 | `widget/detail_meta_search_test`（2）；设备截图 `round25_39_deep_tree`（详情页） |
 | 深目录树缩进 | 根目录项为 0 层；最深可见层级 ≤3 保持每级 30dp 固定缩进；>3 时每级 = 3×30 / 最深可见层（最深处绝对缩进恒 90dp）；展开/收起缩进 180ms 平滑动画，分隔线同步动画；无深度截断/溢出 | `widget/detail_file_tree_test`（20：公式单测 + 6 层深树逐级 15dp + 动画中途值断言 + 浅树仍 30dp） |
-| 粉色对比度 | 图标/主色前景增强：浅色 `#C2185B`、深色 `#FFA8C5`（种子色仍 `#F8BBD0`，表面层次不变）；启动图标背景改为 Material Pink 300 `#F06292` 并重新生成全平台资源 | `theme_test`（对比度 ≥4.5，品牌填充 >7）、`launcher_icon_test`（XML 颜色 `#FFF06292` + 主图/iOS 像素守卫 + 启动画面仍 #F8BBD0）；设备截图 `round25_30/31` |
+
 
 ## 2. 测试矩阵
 
@@ -231,7 +231,7 @@
 | `asr_state_test.dart` | 10 | **新增**：AsrJob/任务状态、语言标注、手动翻译 pipeline、`translateLyrics` 成功/失败/目标=源、restore 不自动翻译 |
 | `asr_task_store_test.dart` | 5 | **新增**：ASR 任务持久化 round-trip、恢复、清理 |
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
-| `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0`；**图标主色提饱和（浅色 `#C2185B` / 深色 `#FFA8C5`）** 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
+| `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
 ### 2.2 Widget 测试（27 个文件 / 229 用例）
 
@@ -340,8 +340,8 @@ All tests passed!   (855 / 855)
 | Android 真机运行（作品卡片编号 / 日期字号一致性修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 系统字号 **1.5×** 与 **1.0×** 分别启动首页截图：同一卡片内「RJ01714306 / 2026-10-02」等编号与日期**目视字号一致**、基线齐平、左右贴边且无碰撞；另有 `work_card_test` 在 100–177dp 宽 × 1.0–3.0× 系统字号下断言两侧最终字号/行高/颜色完全一致、不换行、不超 1.2×。截图 `round25_13_card_meta_font150.png` / `round25_14_card_meta_default.png` |
 | Android Release APK（首页随机刷新 + 底部浮动胶囊） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,130,010 bytes / 65.91 MB**，debug 签名；**2026-11-19 12:03:01** 构建，Gradle **13.4s**（增量），SHA256 `2EB1F95B89630BA88FE6E49D583B1859F30976DCC5857E45625DF44C968E880E`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
 | Android 真机运行（首页随机刷新 + 底部浮动胶囊） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release/debug 包 | ✅ 底部左右浮动胶囊显示、点击打开信息流面板；选择随机排序后下拉刷新，首屏由 RJ01065109 / RJ01259013 变为 RJ121288 / RJ119047（重新随机、回到第 1 页）；坐标经 debug 打印 `pill rect` / `hitTestInView` 确认（非 UI 缺陷）。截图见 §5 |
-| Android Release APK（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,201,094 bytes / 66.0 MB**，debug 签名；**2026-11-19 14:28:34** 构建，Gradle **55.5s**（增量），SHA256 `C60DF9C8C0CA0CE6FCB0255EF69E38A257CCE764CAB50531AB998E9BF0DEC358`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
-| Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；图标主色明显更饱和、粉/白对比增强；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）；启动图标背景为 `#F06292`。截图 `round25_30`~`round25_39`，见 §5 |
+| Android Release APK（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,195,538 bytes / 66.0 MB**，debug 签名；**2026-11-19 14:47:18** 构建，Gradle **127.7s**，SHA256 `E6920038065468D68088058D48956550EF355F4D8679A209F195B48F2C7C797F`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
+| Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）。截图 `round25_30`~`round25_39`，见 §5 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
