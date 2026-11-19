@@ -153,7 +153,7 @@
 | 项目 | 验证内容 | 测试 / 证据 |
 | --- | --- | --- |
 | 主文件名归属 | 歌词 / LRC / SRT / meta / 原始 JSON 以 `LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）为 key：`01 Track.mp3 / .wav / .flac` 共用一份；任务恢复时把旧版 `<workId>-<hash>.asr.*` 迁移到 `<workId>-<主文件名>.asr.*` 并改写 meta 内路径/任务路径 | `lyric_key_test`（5）、`services_test`（ASR key / gzip / 范围 / 迁移 / list 6 用例）、`asr_subtitle_management_test`（重启迁移用例） |
-| 长句自动拆分 | API 字/词级时间戳 + 标点（句末强标点优先）+ 词间 ≥600ms 间隔 + 最大行长（默认 24 单位，可设 16–40）；无 words 时按字符权重插值；拆分结果为空回退句级；`splitCues` 重新拆分保持文本完整 | `asr_line_splitter_test`（19）、`asr_filetrans_client_test`（words 解析 + buildSplitDocument）、`asr_subtitle_management_test`（从原始数据拆分 / 重新拆分） |
+| 长句自动拆分 | API 字/词级时间戳 + 句末强标点 + 词间 ≥600ms 间隔 + 最大行长（默认 **48** 单位，可设 32–72）；**弱标点（逗号/顿号）永不作断点**，硬上限只按长度断；**行末句号/逗号/顿号去掉**；过短行在间隔允许时合并；无 words 时按字符权重插值；拆分结果为空回退句级；`splitCues` 重新拆分保持内容完整 | `asr_line_splitter_test`（21）、`asr_filetrans_client_test`（words 解析 + buildSplitDocument）、`asr_subtitle_management_test`（从原始数据拆分 / 重新拆分） |
 | WAV 本地压缩 | ASR 上传前对 `.wav` 流式压缩为 MP3（纯 Dart Shine、isolate、进度、取消、8/16/24/32-bit PCM 与 float、8k–192k 重采样、5.1 下混）；压缩失败或体积不划算回退原文件；设置项可关闭 | `wav_mp3_encoder_test`（27）、`asr_settings_section_test`（开关/行长 chips） |
 | 原始数据保留 | 自动保存同时写 `.asr.raw.json.gz`；任务卡显示「已保留 ASR 原始数据」；管理页可查看/编辑原始 JSON 并重新拆分、恢复识别结果 | `services_test`（gzip 往返）、`asr_subtitle_management_test`（导入 raw / 恢复 / 导出 raw）、`widget/asr_subtitle_library_test` |
 | 导入 / 导出 | 导出 LRC / SRT / 原始 JSON（SAF 另存为，MIME `application/octet-stream` 保证扩展名不被改写）；导入同作品已有 ASR 字幕 / 本地文件 / 剪贴板（覆盖二次确认），导入后进入任务列表与字幕管理 | `file_transfer_test`（8：通道协议/取消/错误/桌面兜底/解析）、`widget/asr_sheet_test`（导入面板）、`widget/asr_subtitle_library_test`（导出菜单）；设备实测 `1.srt` 保存无 `.txt` 后缀 |
@@ -191,9 +191,19 @@
 | 深目录树缩进 | 根目录项为 0 层；最深可见层级 ≤3 保持每级 30dp 固定缩进；>3 时每级 = 3×30 / 最深可见层（最深处绝对缩进恒 90dp）；展开/收起缩进 180ms 平滑动画，分隔线同步动画；无深度截断/溢出 | `widget/detail_file_tree_test`（20：公式单测 + 6 层深树逐级 15dp + 动画中途值断言 + 浅树仍 30dp） |
 
 
+### 1.17 ASR 歌词行处理：行末标点 / 弱标点断行 / 默认行长 / 短行合并（2026-11-19）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 行末标点清理 | 每行末尾不再出现 `。，、`（同时覆盖 ASCII `,` `.`）；行内标点保留；纯标点行被跳过 | `asr_line_splitter_test` 新增/改写用例：强标点、逗号、顿号、引用收尾、百炼文本、日文长句；`AsrLineSplitter.trimLineEndPunctuation` 单测覆盖 |
+| 弱标点不断行 | 逗号 / 顿号 / 分号 / 冒号不再作为断点；即使超出单行上限也只按长度断，不再为踩逗号回退到很早的短行 | `asr_line_splitter_test`「弱标点永远不作为断点」用例：40+ 单位全逗号文本默认单行、窄上限按长度切；Q 系列 API 文本用例 |
+| 单行长度上限 | 默认 24 → **48** 加权单位；设置可选 **32/40/48/56/64/72**；旧默认 24 启动时一次性迁移到 48（之后用户设置保留） | `AsrSplitOptions` 默认值测试；`widget/asr_settings_section_test` 选择 56 持久化；`AppSettings.load` 迁移逻辑 |
+| 短行合并 | 拆分后短于 `minLineUnits` 且间隔 ≤600ms 的相邻行合并；跨大段静音保留分行；默认上限内长句尽量保持单行 | `asr_line_splitter_test` 默认长句单行、窄上限分行、短句跨句合并用例 |
+| ASR 译文行 | 手动翻译写入的译文 LRC/SRT 同样清理行末 `。，、`，不改变内部标点与行数 | `asr_translation_test`（8）、`asr_subtitle_management_test`（7，按窄上限重新拆分后文本保留） |
+
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 626 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 628 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -206,7 +216,7 @@
 | `user_reviews_state_test.dart` | 10 | **新增**：未登录不请求 / 保存提示、默认 `filter=marked` 与服务端列表回填、范围 / 排序切换参数（`userRating` / `nsfw asc` 等）、分页去重、保存评价整体覆盖与本地列表同步（移出当前进度范围）、保存失败不污染快照、删除评价、退出登录清空、`rememberSnapshot` |
 | `services_test.dart` | 27 | MediaResolver、LyricCache（**ASR 主文件名 key / 同后缀共享 / gzip 原始数据 / 生效范围 / 旧 hash 迁移 / listAsrKeys & listWorkIds**）、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
 | `lyric_key_test.dart` | 5 | **新增**：主文件名去扩展名、归一化（大小写/空白/后缀）、扩展名识别、磁盘安全化（非法字符/中文/超长哈希）、导出文件名 |
-| `asr_line_splitter_test.dart` | 19 | **新增**：字级时间戳对齐、标点/间隔/行长断点优先级、无 words 原子插值、英文/日文、时长上限、时间重叠规范化、`splitCues`、幂等、`unitsOf`、2.4 万词性能冒烟 |
+| `asr_line_splitter_test.dart` | 21 | **本轮改写**：默认 48 单位长句单行 / 窄上限按长度断行、句末强标点软断、**弱标点（逗号顿号）永不断行**、**行末 `。，、`（含 ASCII）清理**、短行合并、无 words 原子插值、英文/日文、时长上限、时间重叠规范化、`splitCues`、幂等、`unitsOf`、2.4 万词性能冒烟 |
 | `wav_mp3_encoder_test.dart` | 27 | **新增**：WAV 头解析（PCM/float/EXTENSIBLE、24/32-bit）、流式编码 MP3 帧结构、8k/96k 重采样、5.1 下混、取消删除输出、isolate 进度/取消、ADPCM/非法文件异常、目标采样率映射 |
 | `asr_subtitle_management_test.dart` | 7 | **新增**：导入歌词写 LRC/SRT/meta、字幕列表与导出、原始 JSON 导入/按字级拆分、编辑保存 edited 标记、重新拆分、生效音频范围、同作品候选/删除、重启旧 hash 迁移 |
 | `file_transfer_test.dart` | 8 | **新增**：SAF 保存/取消/平台错误、文件选择与内容解析、不支持平台提示剪贴板、桌面 exports 兜底、导入内容解析（字幕/原始 JSON） |
@@ -281,13 +291,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (855 / 855)
+All tests passed!   (857 / 857)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 69（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **855**（`flutter test` 统计 +855；其中 widget 229） |
+| 用例总数 | **857**（`flutter test` 统计 +857；其中 widget 229） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -340,8 +350,9 @@ All tests passed!   (855 / 855)
 | Android 真机运行（作品卡片编号 / 日期字号一致性修复） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 系统字号 **1.5×** 与 **1.0×** 分别启动首页截图：同一卡片内「RJ01714306 / 2026-10-02」等编号与日期**目视字号一致**、基线齐平、左右贴边且无碰撞；另有 `work_card_test` 在 100–177dp 宽 × 1.0–3.0× 系统字号下断言两侧最终字号/行高/颜色完全一致、不换行、不超 1.2×。截图 `round25_13_card_meta_font150.png` / `round25_14_card_meta_default.png` |
 | Android Release APK（首页随机刷新 + 底部浮动胶囊） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,130,010 bytes / 65.91 MB**，debug 签名；**2026-11-19 12:03:01** 构建，Gradle **13.4s**（增量），SHA256 `2EB1F95B89630BA88FE6E49D583B1859F30976DCC5857E45625DF44C968E880E`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
 | Android 真机运行（首页随机刷新 + 底部浮动胶囊） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release/debug 包 | ✅ 底部左右浮动胶囊显示、点击打开信息流面板；选择随机排序后下拉刷新，首屏由 RJ01065109 / RJ01259013 变为 RJ121288 / RJ119047（重新随机、回到第 1 页）；坐标经 debug 打印 `pill rect` / `hitTestInView` 确认（非 UI 缺陷）。截图见 §5 |
-| Android Release APK（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,195,538 bytes / 66.0 MB**，debug 签名；**2026-11-19 14:47:18** 构建，Gradle **127.7s**，SHA256 `E6920038065468D68088058D48956550EF355F4D8679A209F195B48F2C7C797F`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
-| Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）。截图 `round25_30`~`round25_39`，见 §5 |
+| Android Release APK（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标 + ASR 歌词行处理） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,195,538 bytes / 66.0 MB**，debug 签名；**2026-11-19 16:10:11** 构建，Gradle **63.5s**（增量），SHA256 `8E30702288638F319F154545A53CBF9F324F4845A8D8FC0D757AE649D7C94A85`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
+| Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标 + ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）。截图 `round25_30`~`round25_39`，见 §5 |
+| Android 真机运行（ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包（覆盖安装保留旧设置） | ✅ 升级后「设置 → ASR 歌词 → 单行最大长度」由旧默认 24 自动迁移为 **48 个单位**；弱标点断行/行末标点/短行合并/译文行清理由 `asr_line_splitter_test`（21）、`asr_translation_test`（8）、`asr_subtitle_management_test`（7）、`widget/asr_settings_section_test`（7）覆盖；旧字幕需在字幕管理页重新拆分后才应用新规则。截图 `round25_41_asr_line_settings.png` |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -386,7 +397,7 @@ All tests passed!   (855 / 855)
 
 首页随机刷新 + 底部浮动胶囊验收截图（本地、gitignored，不提交）：`round25_15_home_floating_pills.png`（首页底部左侧「发售日期 · 降序」、右侧「随心听」两个浮动玻璃胶囊）、`round25_24_random_1.png`（选择「随机排序」后的首屏）、`round25_25_random_2.png`（下拉刷新后的首屏，随机作品已变化）。
 
-设置 / 档案重构与播放 / 文档 / 文件树 / 图标验收截图（本地、gitignored，不提交）：`round25_30_profile_redesign.png`（档案页：紧凑账号卡 + 一行统计 + 我的内容 + 数据 + 详细设置）；`round25_31_settings_redesign.png`（设置页顶部：账号与服务器 / 外观，卡片 + 图标标题 + 无灰字说明）；`round25_32_settings_translation.png`（翻译分区：目标语言 chips、LLM 配置、B站模型尺寸 chips，均在设置中）；`round25_33_settings_storage.png`（ASR / 存储分区：开关与行尾值、刷新/清理按钮）；`round25_36_sleep_mode.png`（「睡眠模式」暗色玻璃弹层：预设时长 3 列 + 播完当前/关闭睡眠/淡出）；`round25_37_marker_sheet.png`（「播放标记」暗色玻璃底部弹层，不再独占页面）；`round25_39_deep_tree.png`（RJ01606925 深目录：4 层时改为相对缩进，每级 22.5dp，最深处绝对缩进仍约 90dp）。
+设置 / 档案重构与播放 / 文档 / 文件树 / 图标验收截图（本地、gitignored，不提交）：`round25_30_profile_redesign.png`（档案页：紧凑账号卡 + 一行统计 + 我的内容 + 数据 + 详细设置）；`round25_31_settings_redesign.png`（设置页顶部：账号与服务器 / 外观，卡片 + 图标标题 + 无灰字说明）；`round25_32_settings_translation.png`（翻译分区：目标语言 chips、LLM 配置、B站模型尺寸 chips，均在设置中）；`round25_33_settings_storage.png`（ASR / 存储分区：开关与行尾值、刷新/清理按钮）；`round25_36_sleep_mode.png`（「睡眠模式」暗色玻璃弹层：预设时长 3 列 + 播完当前/关闭睡眠/淡出）；`round25_37_marker_sheet.png`（「播放标记」暗色玻璃底部弹层，不再独占页面）；`round25_39_deep_tree.png`（RJ01606925 深目录：4 层时改为相对缩进，每级 22.5dp，最深处绝对缩进仍约 90dp）、`round25_41_asr_line_settings.png`（ASR 设置：单行最大长度已迁移为 48 个单位）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -438,6 +449,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 深目录相对缩进单级变小 | 最深可见层 >3 时每级 = 90dp / 最深可见层；极端深层（>20）单级步长很小，但最深处绝对缩进恒 90dp、无负值/溢出，层级靠目录图标与文字区分 |
 | 低 | 设置 / 档案不再直出服务器 URL | 档案页移除服务器/切换服务器行：匿名用户从「登录」进入服务器设置，已登录用户从 设置 → 账号与服务器 修改；右上角云端图标仍显示同步状态 |
 | 低 | 图片翻译模型只在设置选择 | 面板只保留译文/复制/重新翻译；切换 B站 2B/9B/35B-A3B 需到 设置 → 翻译 → 模型尺寸，切换后新图片请求使用新模型（已缓存译文按模型隔离） |
+| 低 | 已生成字幕不会自动重排 | 新规则只影响新生成 / 重新拆分的 ASR 字幕；旧字幕仍保留原行，需在字幕管理页「重新拆分当前字幕」或重新生成才会应用 48 单位、行末去标点与短行合并 |
 | 低 | 移动网络/服务器限流 | 部分作品需登录、限速或禁止下载，UI 给出对应错误提示 |
 | 低 | ASR 生效范围按曲目 hash 记录 | 生效范围保存的是曲目 hash；需要重新拉取作品文件树才能勾选（本地无缓存且离线时范围面板给出重试）。默认空列表 = 全部同主文件名音频，不影响正常播放 |
 | 低 | 字幕文件列表刷新时机 | 列表在进入页面、刷新按钮、导入/编辑/删除/改范围后刷新；后台任务完成时列表不会实时推送，重新进入或点刷新即可（进行中任务有进度区实时更新） |
@@ -450,7 +462,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 855 / 855 全绿
+flutter test             # 857 / 857 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

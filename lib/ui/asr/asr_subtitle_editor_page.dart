@@ -525,7 +525,7 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
               style: TextStyle(height: 1.4),
             ),
           ),
-          for (final units in const <int>[16, 20, 24, 28, 32])
+          for (final units in const <int>[32, 40, 48, 56, 64, 72])
             SimpleDialogOption(
               key: ValueKey<String>('asr-editor-resplit-$units'),
               onPressed: () => Navigator.of(dialogContext).pop(units),

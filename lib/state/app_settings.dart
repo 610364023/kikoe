@@ -29,6 +29,18 @@ class AppSettings extends ChangeNotifier {
         if (decoded is Map<String, dynamic>) values = decoded;
       }
     } catch (_) {}
+    // 旧版默认单行 24 单位过短，升级后把未改过的旧默认迁移到 48；
+    // 用户主动选择的值（非旧默认 24）保持不变。
+    const migrationKey = 'asrLineLimitV2Migrated';
+    if (values[migrationKey] != true) {
+      if (values['asrMaxLineChars'] == 24) {
+        values['asrMaxLineChars'] = 48;
+      }
+      values[migrationKey] = true;
+      try {
+        await prefs.setString(_storageKey, jsonEncode(values));
+      } catch (_) {}
+    }
     return AppSettings._(prefs, values);
   }
 
@@ -535,10 +547,10 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// 单行最大长度（加权字符单位：中日文 1 字 = 1，拉丁字母 = 0.5）。
-  int get asrMaxLineChars => extra<int>('asrMaxLineChars', 24);
+  int get asrMaxLineChars => extra<int>('asrMaxLineChars', 48);
 
   set asrMaxLineChars(int value) {
-    _values['asrMaxLineChars'] = value.clamp(8, 60);
+    _values['asrMaxLineChars'] = value.clamp(8, 80);
     _scheduleSave();
     notifyListeners();
   }

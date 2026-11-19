@@ -7,9 +7,12 @@
 /// 2. 没有可用字级时间戳（或 words 与文本完全对不上）时，把文本切成"原子"：
 ///    CJK / 其它非 ASCII 字符逐字符成原子，ASCII 连续字母数字为一段，
 ///    空白与标点附着到前一个原子，时间按累计视觉单位线性插值；
-/// 3. 按"句末强标点 > 弱标点 > 词间静音 > 硬上限"的优先级贪心断行，
-///    单行不会主动超过 [AsrSplitOptions.maxLineUnits]（不可再分的单个长原子除外）；
-/// 4. 全局规范化时间：起点非负、终点大于起点、按文本顺序单调不重叠。
+/// 3. 按"句末强标点 > 词间静音 > 按长度硬断"的优先级贪心断行，
+///    只有达到软断阈值后才在强标点 / 静音处断行；弱标点（逗号、顿号）
+///    永不作断点，单行通常不超过 [AsrSplitOptions.maxLineUnits]（合并短行时最多放宽到 1.15 倍）；
+/// 4. 合并过短行，并去掉每行末尾的句号 / 逗号 / 顿号，避免歌词出现
+///    "嗯。" 这类短行和行末标点；
+/// 5. 全局规范化时间：起点非负、终点大于起点、按文本顺序单调不重叠。
 library;
 
 import '../../core/utils/subtitle_parser.dart';
@@ -63,15 +66,17 @@ class AsrTimedSentence {
 /// 长句拆分参数。
 class AsrSplitOptions {
   const AsrSplitOptions({
-    this.maxLineUnits = 24,
+    this.maxLineUnits = 48,
     this.maxLineDurationMs = 10000,
     this.gapSplitMs = 600,
-    this.minLineUnits = 2,
+    this.minLineUnits = 8,
     this.minCueDurationMs = 300,
     this.softBreakRatio = 0.5,
   });
 
   /// 单行最大"视觉长度"（加权单位），见 [AsrLineSplitter.unitsOf]。
+  ///
+  /// 默认 48：ASMR 台词常为长句，过小的上限会把一句话切成很多短行。
   final int maxLineUnits;
 
   /// 单行最大时长（毫秒），超长即使没有标点也拆行。
@@ -80,7 +85,7 @@ class AsrSplitOptions {
   /// 词间静音间隔达到该值（毫秒）优先作为断点。
   final int gapSplitMs;
 
-  /// 一行至少多少单位才考虑断行（避免"嗯。"独占一行）。
+  /// 一行至少多少单位才考虑断行（避免"嗯。"独占一行 / 过短句）。
   final int minLineUnits;
 
   /// 每条 cue 的最小时长（毫秒）。
@@ -135,16 +140,6 @@ class AsrLineSplitter {
     '‥',
   };
 
-  /// 弱标点（句内停顿）。
-  static const Set<String> _weakEndChars = <String>{
-    '，',
-    '、',
-    '；',
-    '：',
-    ',',
-    ';',
-  };
-
   /// 收尾符号：紧跟在强标点之后时仍视为句末（例如 "。」"）。
   static const Set<String> _closingChars = <String>{
     '」',
@@ -177,27 +172,31 @@ class AsrLineSplitter {
 
   /// 把 ASR 句子拆成字幕行。
   ///
-  /// 保持文本完整：所有输出 cue 的文本（去掉首尾空白后）按顺序拼接，
-  /// 覆盖输入文本的每个非空白字符（空格分布允许差异）。
+  /// 保持文本内容：除每行末尾被去掉的句号 / 逗号 / 顿号外，所有输出 cue
+  /// 的文本按顺序拼接覆盖输入文本的每个非空白字符（空格分布允许差异，
+  /// 跨句合并时内部标点保留）。
   /// 输出时间单调不重叠：每条 `end > start`，且 `cues[i].end <= cues[i + 1].start`。
   static List<SubtitleCue> split(
     List<AsrTimedSentence> sentences, {
     AsrSplitOptions options = const AsrSplitOptions(),
   }) {
     if (sentences.isEmpty) return const <SubtitleCue>[];
-    final rawCues = <_RawCue>[];
+    final allLines = <_Line>[];
     for (final sentence in sentences) {
       final text = _normalizeText(sentence.text);
       if (text.trim().isEmpty) continue;
       final tokens = _buildTokens(sentence, text);
       if (tokens.isEmpty) continue;
-      final lines = _splitTokens(tokens, options);
-      for (final line in lines) {
-        if (line.text.isEmpty) continue;
-        rawCues.add(
-          _RawCue(text: line.text, startMs: line.beginMs, endMs: line.endMs),
-        );
-      }
+      allLines.addAll(_splitTokens(tokens, options));
+    }
+    // 跨句合并：ASR 常把一句话拆成多个短 sentence（如「嗯。」/「好的。」），
+    // 单句内部拆分后再做一次全局短行合并，尽量形成更长的歌词行。
+    final mergedLines = _mergeShortLines(allLines, options);
+    final rawCues = <_RawCue>[];
+    for (final line in mergedLines) {
+      final text = trimLineEndPunctuation(line.text);
+      if (text.isEmpty) continue;
+      rawCues.add(_RawCue(text: text, startMs: line.beginMs, endMs: line.endMs));
     }
     return _normalizeCues(rawCues, options);
   }
@@ -222,6 +221,29 @@ class AsrLineSplitter {
       );
     }
     return split(sentences, options: options);
+  }
+
+  /// 行末需要去掉的标点：句号 / 逗号 / 顿号（含 ASCII 逗号、句点）。
+  ///
+  /// 用户要求歌词每行末尾不显示这些标点；行内标点保持不变。
+  static const Set<String> lineEndTrimPunctuation = <String>{
+    '。',
+    '，',
+    '、',
+    ',',
+    '.',
+  };
+
+  /// 去掉行末空白与句号 / 逗号 / 顿号（可能连续多个）。
+  static String trimLineEndPunctuation(String text) {
+    var value = text.trimRight();
+    while (value.isNotEmpty &&
+        lineEndTrimPunctuation.contains(
+          value.substring(value.length - 1),
+        )) {
+      value = value.substring(0, value.length - 1).trimRight();
+    }
+    return value;
   }
 
   /// 文本的加权视觉长度。
@@ -412,10 +434,16 @@ class AsrLineSplitter {
 
   /// 按断点优先级贪心切分 token 列表。
   ///
-  /// 断点优先级：句末强标点 > 弱标点 > 词间静音 > 硬断（当前行末尾）。
-  /// 软断：行单位达到 `maxLineUnits * softBreakRatio` 后遇到句末强标点立即断行。
-  /// 硬上限：优先回退到行内"最后一个"候选断点；没有候选时把当前 token
-  /// 留给下一行，保证单行尽量不超过 [AsrSplitOptions.maxLineUnits]。
+  /// 断点优先级：句末强标点 > 词间静音 > 硬断（按长度切）。
+  ///
+  /// 用户反馈的约束：
+  /// - **不使用弱标点（逗号 / 顿号等）作为断点**，避免一句话被逗号切成很多
+  ///   过短的行（这些标点只保留在行内）；
+  /// - 只有行单位达到 `maxLineUnits * softBreakRatio` 后才允许在强标点 / 静音
+  ///   处断行，避免开头几个字就单独成行；
+  /// - 硬上限时优先强标点 / 静音，且同样必须达到软断阈值；否则按长度切，
+  ///   不为了「踩标点」而制造短行；
+  /// - 切完后合并仍过短的行（见 [_mergeShortLines]）。
   static List<_Line> _splitTokens(
     List<_Token> tokens,
     AsrSplitOptions options,
@@ -426,9 +454,6 @@ class AsrLineSplitter {
     final maxUnits = options.maxLineUnits < 1
         ? 1.0
         : options.maxLineUnits.toDouble();
-    final minUnits = options.minLineUnits < 0
-        ? 0.0
-        : options.minLineUnits.toDouble();
     final softUnits = maxUnits * options.softBreakRatio;
     final maxDuration = options.maxLineDurationMs;
     var index = 0;
@@ -438,8 +463,6 @@ class AsrLineSplitter {
       var units = 0.0;
       var strongIndex = -1;
       var strongUnits = 0.0;
-      var weakIndex = -1;
-      var weakUnits = 0.0;
       var gapIndex = -1;
       var gapUnits = 0.0;
       var emitted = false;
@@ -451,9 +474,6 @@ class AsrLineSplitter {
         if (_endsWithStrong(token.text)) {
           strongIndex = cursor;
           strongUnits = nextUnits;
-        } else if (_endsWithWeak(token.text)) {
-          weakIndex = cursor;
-          weakUnits = nextUnits;
         }
         if (cursor + 1 < count) {
           final gap = tokens[cursor + 1].beginMs - token.endMs;
@@ -466,16 +486,14 @@ class AsrLineSplitter {
         final overDuration = duration > maxDuration;
         if (!overUnits && !overDuration) {
           // 软断：强标点 + 已达到阈值。
-          if (_endsWithStrong(token.text) &&
-              nextUnits >= softUnits &&
-              nextUnits >= minUnits) {
+          if (_endsWithStrong(token.text) && nextUnits >= softUnits) {
             lines.add(_buildLine(tokens, lineStart, cursor));
             index = cursor + 1;
             emitted = true;
             break;
           }
-          // 静音断点：词间间隔足够大时，即使行很短也在间隔处断。
-          if (gapIndex == cursor && nextUnits >= minUnits) {
+          // 静音断点：间隔足够大且已达到阈值。
+          if (gapIndex == cursor && nextUnits >= softUnits) {
             lines.add(_buildLine(tokens, lineStart, cursor));
             index = cursor + 1;
             emitted = true;
@@ -485,13 +503,11 @@ class AsrLineSplitter {
           cursor++;
           continue;
         }
-        // 达到硬上限：强标点 > 弱标点 > 静音断点；当前 token 已越界时不选它。
+        // 达到硬上限：强标点 / 静音断点必须已达软断阈值，避免短行。
         var breakAt = -1;
-        if (strongIndex >= lineStart && strongUnits >= minUnits) {
+        if (strongIndex >= lineStart && strongUnits >= softUnits) {
           breakAt = strongIndex;
-        } else if (weakIndex >= lineStart && weakUnits >= minUnits) {
-          breakAt = weakIndex;
-        } else if (gapIndex >= lineStart && gapUnits >= minUnits) {
+        } else if (gapIndex >= lineStart && gapUnits >= softUnits) {
           breakAt = gapIndex;
         }
         if (breakAt >= 0 && breakAt != cursor) {
@@ -501,7 +517,7 @@ class AsrLineSplitter {
           break;
         }
         if (cursor > lineStart) {
-          // 当前 token 会把行撑出上限：留给下一行。
+          // 当前 token 会把行撑出上限：按长度留给下一行。
           lines.add(_buildLine(tokens, lineStart, cursor - 1));
           index = cursor;
           emitted = true;
@@ -518,9 +534,60 @@ class AsrLineSplitter {
         break;
       }
     }
-    return lines;
+    return _mergeShortLines(lines, options);
   }
 
+  /// 合并相邻的过短行（尽量并入长句）。
+  ///
+  /// 只在「任一行低于 [AsrSplitOptions.minLineUnits]」、合并后不超过 max 的
+  /// 1.15 倍、且两行间隔不超过 [AsrSplitOptions.gapSplitMs] 时合并；跨大段
+  /// 静音仍保留分行，避免字幕跨越长时间空白。
+  static List<_Line> _mergeShortLines(
+    List<_Line> lines,
+    AsrSplitOptions options,
+  ) {
+    if (lines.length < 2) return lines;
+    final maxUnits = (options.maxLineUnits < 1
+            ? 1
+            : options.maxLineUnits)
+        .toDouble();
+    final minUnits = options.minLineUnits < 0
+        ? 0.0
+        : options.minLineUnits.toDouble();
+    final merged = <_Line>[];
+    for (final line in lines) {
+      if (merged.isNotEmpty) {
+        final previous = merged.last;
+        final previousUnits = unitsOf(trimLineEndPunctuation(previous.text));
+        final lineUnits = unitsOf(trimLineEndPunctuation(line.text));
+        final gap = line.beginMs - previous.endMs;
+        final short = previousUnits < minUnits || lineUnits < minUnits;
+        final fits = previousUnits + lineUnits <= maxUnits * 1.15;
+        if (short && fits && gap <= options.gapSplitMs) {
+          merged[merged.length - 1] = _Line(
+            text: _joinLineTexts(previous.text, line.text),
+            beginMs: previous.beginMs,
+            endMs: line.endMs,
+          );
+          continue;
+        }
+      }
+      merged.add(line);
+    }
+    return merged;
+  }
+
+  /// 拼接两行文本：两侧都是 ASCII 字母/数字时补一个空格，其余直接相连。
+  static String _joinLineTexts(String left, String right) {
+    if (left.isEmpty) return right;
+    if (right.isEmpty) return left;
+    final leftCode = left.codeUnitAt(left.length - 1);
+    final rightCode = right.codeUnitAt(0);
+    if (_isAsciiAlnumRune(leftCode) && _isAsciiAlnumRune(rightCode)) {
+      return '$left $right';
+    }
+    return '$left$right';
+  }
   /// 把 `[start, end]` 区间的 token 拼成一行。
   static _Line _buildLine(List<_Token> tokens, int start, int end) {
     final buffer = StringBuffer();
@@ -614,11 +681,6 @@ class AsrLineSplitter {
   /// 是否以句末强标点结尾（允许紧跟 `」』）】` 等收尾符号）。
   static bool _endsWithStrong(String text) {
     return _endsWithPunctuation(text, _strongEndChars);
-  }
-
-  /// 是否以弱标点结尾。
-  static bool _endsWithWeak(String text) {
-    return _endsWithPunctuation(text, _weakEndChars);
   }
 
   static bool _endsWithPunctuation(String text, Set<String> punctuation) {

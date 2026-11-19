@@ -304,7 +304,7 @@ class AsrSettingsSection extends StatelessWidget {
                     Text('单行最大长度', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 2),
                     Text(
-                      '数值越大一行越长；ASMR 歌词建议 20–28。',
+                      '数值越大一行越长；ASMR 歌词建议 40–56。',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -312,7 +312,7 @@ class AsrSettingsSection extends StatelessWidget {
                   ],
                 ),
               ),
-              for (final value in const <int>[16, 20, 24, 28, 32, 40])
+              for (final value in const <int>[32, 40, 48, 56, 64, 72])
                 ListTile(
                   key: ValueKey<String>('asr-max-line-$value'),
                   leading: Icon(

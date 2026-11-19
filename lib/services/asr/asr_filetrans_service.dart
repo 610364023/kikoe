@@ -28,7 +28,7 @@ class AsrFiletransConfig {
     this.maxConsecutivePollErrors = 5,
     this.autoSave = true,
     this.splitLongLines = true,
-    this.maxLineUnits = 24,
+    this.maxLineUnits = 48,
     this.compressWavToMp3 = true,
   });
 

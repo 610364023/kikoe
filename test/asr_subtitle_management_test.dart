@@ -11,6 +11,7 @@ import 'package:kikoe/core/storage/secure_store.dart';
 import 'package:kikoe/core/utils/lyric_key.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
+import 'package:kikoe/services/asr/asr_line_splitter.dart';
 import 'package:kikoe/services/asr/asr_task_store.dart';
 import 'package:kikoe/services/markers/marker_store.dart';
 import 'package:kikoe/services/playback/persistent_playlist_store.dart';
@@ -219,6 +220,7 @@ void main() {
     final document = state.buildDocumentFromRaw(
       raw,
       trackTitle: '02 原始数据曲目',
+      options: const AsrSplitOptions(maxLineUnits: 20),
     );
     expect(document.cues, isNotEmpty);
     // 原始一句长句会被自动拆成多行。
@@ -327,7 +329,8 @@ void main() {
       document: _document(<String>[longText], seconds: 12),
     );
     final key = LyricKey.normalize('04 拆分曲目');
-    final split = await state.resplitCurrent(504, key);
+    final split = await state.resplitCurrent(504, key,
+        options: const AsrSplitOptions(maxLineUnits: 20));
     expect(split, isNotNull);
     expect(split!.cues.length, greaterThan(1));
     expect(split.cues.map((cue) => cue.text).join(), longText);

@@ -1213,7 +1213,7 @@ class AsrState extends ChangeNotifier {
 
     try {
       final lines = document.cues
-          .map((cue) => cue.text.trim())
+          .map((cue) => AsrLineSplitter.trimLineEndPunctuation(cue.text.trim()))
           .toList(growable: false);
       final translated = await translator(lines);
       if (_disposed) return false;
@@ -1223,8 +1223,12 @@ class AsrState extends ChangeNotifier {
       var changed = 0;
       final cues = <SubtitleCue>[];
       for (var i = 0; i < document.cues.length; i++) {
-        final original = document.cues[i].text.trim();
-        final value = translated[i].trim();
+        final original = AsrLineSplitter.trimLineEndPunctuation(
+          document.cues[i].text.trim(),
+        );
+        final value = AsrLineSplitter.trimLineEndPunctuation(
+          translated[i].trim(),
+        );
         final replaced = value.isNotEmpty && value != lines[i];
         if (replaced) changed += 1;
         final text = replaced

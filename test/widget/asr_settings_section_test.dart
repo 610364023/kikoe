@@ -155,15 +155,15 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(maxLine, findsOneWidget);
-    // 当前值收在行尾（例如「24 个单位」）。
+    // 当前值收在行尾（例如「48 个单位」）。
     expect(find.textContaining('个单位'), findsWidgets);
 
     await tester.tap(maxLine);
     await pumpFrames(tester, count: 8);
     expect(find.text('单行最大长度'), findsWidgets);
-    await tester.tap(find.byKey(const ValueKey<String>('asr-max-line-28')));
+    await tester.tap(find.byKey(const ValueKey<String>('asr-max-line-56')));
     await pumpFrames(tester, count: 8);
-    expect(harness.asr.maxLineChars, 28);
+    expect(harness.asr.maxLineChars, 56);
 
     final compress = find.byKey(
       const ValueKey<String>('asr-setting-compress'),
