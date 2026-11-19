@@ -7,7 +7,6 @@ import 'package:flutter/material.dart'
         Center,
         Container,
         Icons,
-        RichText,
         Scaffold,
         SingleChildScrollView,
         SizedBox,
@@ -173,12 +172,21 @@ void main() {
       reason: '社团名前的组/社团小图标',
     );
 
-    // 编号 / 日期 / 社团统一为浅灰小字（labelSmall + onSurfaceVariant）。
-    for (final finder in [workNoFinder, dateFinder, circleFinder]) {
-      final text = tester.widget<Text>(finder);
-      expect(text.style?.fontSize, 11);
-      expect(text.style?.color, scheme.onSurfaceVariant);
-    }
+    // 编号 / 日期 / 社团统一为浅灰小字；编号与日期必须使用**同一个最终字号**，
+    // 不再出现「日期比编号小」或反过来。
+    final workNoText = tester.widget<Text>(workNoFinder);
+    final dateText = tester.widget<Text>(dateFinder);
+    final circleText = tester.widget<Text>(circleFinder);
+    expect(workNoText.style?.color, scheme.onSurfaceVariant);
+    expect(dateText.style?.color, scheme.onSurfaceVariant);
+    expect(workNoText.style?.fontSize, isNotNull);
+    expect(dateText.style?.fontSize, workNoText.style?.fontSize);
+    expect(dateText.style?.height, workNoText.style?.height);
+    expect(workNoText.style!.fontSize!, greaterThan(0));
+    // 基础辅助字号 11sp，只会因可用宽度不足而整体缩小。
+    expect(workNoText.style!.fontSize!, lessThanOrEqualTo(11.0));
+    expect(circleText.style?.fontSize, 11);
+    expect(circleText.style?.color, scheme.onSurfaceVariant);
 
     expect(find.text(work.workNo), findsOneWidget);
     expect(find.text('2026-10-01'), findsOneWidget);
@@ -270,12 +278,16 @@ void main() {
       isFalse,
     );
 
-    // 11sp 辅助小字的缩放封顶 1.2×（不随系统字号无限放大）。
-    final workNoRichText = tester.widget<RichText>(
-      find.descendant(of: workNoFinder, matching: find.byType(RichText)),
-    );
+    // 编号 / 日期实际渲染字号一致，且基础 11sp 的放大幅度封顶 1.2×。
+    final workNoSize =
+        tester.renderObject<RenderParagraph>(workNoFinder).text.style?.fontSize;
+    final dateSize =
+        tester.renderObject<RenderParagraph>(dateFinder).text.style?.fontSize;
+    expect(workNoSize, isNotNull);
+    expect(dateSize, workNoSize);
+    expect(workNoSize!, greaterThan(0));
     expect(
-      workNoRichText.textScaler.scale(11),
+      workNoSize,
       lessThanOrEqualTo(11 * 1.2 + 0.01),
       reason: '编号 / 日期属于辅助小字，最大只允许放大到 1.2 倍',
     );
@@ -296,6 +308,56 @@ void main() {
     expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
     expect(find.text(work.workNo), findsOneWidget);
     expect(find.text('2026-10-01'), findsOneWidget);
+    // 窄卡片 + 超大字号下两侧仍共用同一个最终字号（一起缩小，不出现一大一小）。
+    final workNoSize =
+        tester.renderObject<RenderParagraph>(workNoFinder).text.style?.fontSize;
+    final dateSize =
+        tester.renderObject<RenderParagraph>(dateFinder).text.style?.fontSize;
+    expect(workNoSize, dateSize);
+    expect(workNoSize, greaterThan(0));
+  });
+
+  testWidgets('卡片：任意宽度 / 系统字号下编号与日期字号样式完全一致', (tester) async {
+    final work = TestData.work(0);
+    final cases = <({double width, double textScale})>[
+      (width: 177, textScale: 1.0),
+      (width: 177, textScale: 1.5),
+      (width: 150, textScale: 2.5),
+      (width: 120, textScale: 2.5),
+      (width: 100, textScale: 3.0),
+    ];
+    for (final item in cases) {
+      await pumpCard(
+        tester,
+        work,
+        textScale: item.textScale,
+        width: item.width,
+      );
+      final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
+      final workNoFinder = find.byKey(
+        ValueKey('work-card-workno-${work.id}'),
+      );
+      final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
+      expect(workNoFinder, findsOneWidget);
+      expect(dateFinder, findsOneWidget);
+
+      final workNoText = tester.widget<Text>(workNoFinder);
+      final dateText = tester.widget<Text>(dateFinder);
+      expect(
+        dateText.style?.fontSize,
+        workNoText.style?.fontSize,
+        reason: '宽度 ${item.width} / 字号 ${item.textScale} 下编号与日期字号必须一致',
+      );
+      expect(dateText.style?.height, workNoText.style?.height);
+      expect(workNoText.style?.color, scheme.onSurfaceVariant);
+      expect(dateText.style?.color, scheme.onSurfaceVariant);
+      expect(workNoText.style!.fontSize!, greaterThan(0));
+      expect(
+        workNoText.style!.fontSize!,
+        lessThanOrEqualTo(11 * 1.2 + 0.01),
+      );
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('卡片暗色模式：标签底色提亮并有细描边，不与卡片背景融合', (tester) async {

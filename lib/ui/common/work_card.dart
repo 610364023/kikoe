@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -105,8 +107,8 @@ class WorkCard extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     // 编号与日期同一行：编号左对齐、日期右对齐（小灰字）。
-                    // 硬约束：系统超大字号下也不得换行 / 截断 / 相互挤压，
-                    // 见 [_WorkCardMetaLine]（字号放大幅度封顶 + FittedBox 等比缩小）。
+                    // 硬约束：系统超大字号 / 窄卡片下也不得换行 / 截断 / 相互
+                    // 挤压；两侧始终使用同一个字号，见 [_WorkCardMetaLine]。
                     if (workNo.isNotEmpty || release.isNotEmpty) ...[
                       _WorkCardMetaLine(
                         workId: work.id,
@@ -549,12 +551,14 @@ class WorkListTile extends StatelessWidget {
 
 /// 卡片顶部「编号（左）+ 发布日期（右）」元信息行。
 ///
-/// 硬约束（用户反馈：系统字号调大后编号与日期相撞 / 截断）：
-/// 1. 该行属于 11sp 辅助信息，**文字缩放最大只跟随系统到 1.2×**
-///    （`MediaQuery.withClampedTextScaling`），不再无限放大；
-/// 2. 编号与日期各占一半可用宽度，内容超宽时由 `FittedBox(scaleDown)`
-///    等比缩小，**绝不换行、绝不省略号截断、绝不越界挤压另一侧**；
-/// 3. 两侧保持「编号贴左、日期贴右」，正常字号下视觉与之前一致。
+/// 硬约束（用户反馈：编号与日期字号一大一小 / 系统大字号下相撞）：
+/// 1. 该行属于基础 11sp 辅助信息，文字缩放最大只跟随系统到 1.2×
+///    （先按该上限算出目标字号，再整体缩放）；
+/// 2. 编号固定最长 `RJ00000000`、日期固定最长 `0000-00-00`：用这两个
+///    最大样本 + 实际文本测宽，给两侧分配等宽槽位，**两侧共用同一个字号**
+///    （不再分别 `FittedBox` 缩放，避免编号与日期大小不一致）；
+/// 3. 编号贴左、日期贴右，不换行、不省略号截断；字体变宽 / 系统字号变大时
+///    两侧一起等比缩小，绝不越界或互相挤压。
 class _WorkCardMetaLine extends StatelessWidget {
   const _WorkCardMetaLine({
     required this.workId,
@@ -566,6 +570,18 @@ class _WorkCardMetaLine extends StatelessWidget {
   /// 元信息行允许的最大文字缩放倍数（辅助小字，避免跟随系统字号无限放大）。
   static const double maxTextScaleFactor = 1.2;
 
+  /// 两侧槽位之间的固定间距。
+  static const double _gap = 6;
+
+  /// 编号最大长度样本（左对齐一侧的布局上限）。
+  static const String _workNoSample = 'RJ00000000';
+
+  /// 日期最大长度样本（`yyyy-MM-dd`，右对齐一侧的布局上限）。
+  static const String _dateSample = '0000-00-00';
+
+  /// 基础辅助小字号（style 未提供 fontSize 时兜底）。
+  static const double _fallbackFontSize = 11;
+
   final int workId;
   final String workNo;
   final String releaseDate;
@@ -576,50 +592,106 @@ class _WorkCardMetaLine extends StatelessWidget {
     final hasWorkNo = workNo.isNotEmpty;
     final hasDate = releaseDate.isNotEmpty;
     if (!hasWorkNo && !hasDate) return const SizedBox.shrink();
-    final row = Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        if (hasWorkNo)
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                workNo,
-                key: ValueKey('work-card-workno-$workId'),
-                maxLines: 1,
-                softWrap: false,
-                textAlign: TextAlign.left,
-                style: style,
-              ),
-            ),
-          )
-        else
-          const Spacer(),
-        if (hasWorkNo && hasDate) const SizedBox(width: 6),
-        if (hasDate)
-          Flexible(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  FormatUtils.date(releaseDate),
-                  key: ValueKey('work-card-date-$workId'),
-                  maxLines: 1,
-                  softWrap: false,
-                  textAlign: TextAlign.right,
-                  style: style,
-                ),
-              ),
-            ),
+
+    final formattedDate = FormatUtils.date(releaseDate);
+    final theme = Theme.of(context);
+    final baseStyle =
+        style ??
+        theme.textTheme.labelSmall ??
+        TextStyle(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontSize: _fallbackFontSize,
+          height: 1.2,
+        );
+    // 先按「基础字号 × 系统缩放（封顶 1.2×）」得到目标字号。
+    final textScaler = MediaQuery.textScalerOf(
+      context,
+    ).clamp(maxScaleFactor: maxTextScaleFactor);
+    final baseFontSize = baseStyle.fontSize ?? _fallbackFontSize;
+    final desiredFontSize = textScaler.scale(baseFontSize);
+    final measureStyle = baseStyle.copyWith(fontSize: desiredFontSize);
+    final textDirection = Directionality.of(context);
+
+    double widthOf(String text) {
+      if (text.isEmpty) return 0;
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: measureStyle),
+        textDirection: textDirection,
+        maxLines: 1,
+        textScaler: TextScaler.noScaling,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 180.0;
+        // 两侧等宽槽位（编号 / 日期互不抢空间）。
+        final halfWidth = math.max(0.0, (available - _gap) / 2);
+        // 布局上限取「最大长度样本」与「实际文本」的较宽者：既保证每张卡片
+        // 字号稳定，也保证非常规长编号 / 宽字体下不越界。
+        final widest = math.max(
+          math.max(widthOf(_workNoSample), widthOf(_dateSample)),
+          math.max(
+            hasWorkNo ? widthOf(workNo) : 0.0,
+            hasDate ? widthOf(formattedDate) : 0.0,
           ),
-      ],
-    );
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: maxTextScaleFactor,
-      child: row,
+        );
+        final scale = widest > 0 && halfWidth > 0
+            ? math.min(1.0, halfWidth / widest)
+            : 1.0;
+        // 关键：两侧使用同一个最终字号，样式完全一致。
+        final textStyle = measureStyle.copyWith(
+          fontSize: desiredFontSize * scale,
+        );
+
+        Widget side({
+          required Key key,
+          required String text,
+          required TextAlign align,
+        }) {
+          return SizedBox(
+            width: halfWidth,
+            child: Text(
+              text,
+              key: key,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.clip,
+              textAlign: align,
+              textScaler: TextScaler.noScaling,
+              style: textStyle,
+            ),
+          );
+        }
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (hasWorkNo)
+              side(
+                key: ValueKey('work-card-workno-$workId'),
+                text: workNo,
+                align: TextAlign.left,
+              )
+            else
+              SizedBox(width: halfWidth),
+            const SizedBox(width: _gap),
+            if (hasDate)
+              side(
+                key: ValueKey('work-card-date-$workId'),
+                text: formattedDate,
+                align: TextAlign.right,
+              )
+            else
+              SizedBox(width: halfWidth),
+          ],
+        );
+      },
     );
   }
 }
