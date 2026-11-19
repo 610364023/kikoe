@@ -47,7 +47,7 @@ void main() {
     expect(find.text('档案'), findsWidgets);
     // 账号卡（未登录态）：头像 + 名称 / 单行状态 + 登录按钮。
     expect(find.text('未登录'), findsOneWidget);
-    expect(find.text('匿名浏览 · 登录后可同步'), findsOneWidget);
+    expect(find.text(harness.auth.serverUrl), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
     // AppBar 保留云端同步状态图标与设置齿轮（云端独立区块已移除）。
     expect(find.byKey(const Key('cloud-sync-offline')), findsNothing);
@@ -95,7 +95,7 @@ void main() {
     await tester.runAsync(() => harness.auth.login('alice', 'pw'));
     await pumpProfile(tester);
     expect(find.text('alice'), findsWidgets);
-    expect(find.text('已登录 · 评分 / 收藏同步可用'), findsOneWidget);
+    expect(find.text(harness.auth.serverUrl), findsOneWidget);
     // 已登录时账号卡右侧按钮文案为「退出」。
     await tester.tap(find.text('退出'));
     await tester.pump();

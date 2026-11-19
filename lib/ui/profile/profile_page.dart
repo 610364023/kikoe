@@ -503,7 +503,7 @@ class _ProfilePageState extends State<ProfilePage> {
               const SizedBox(height: 20),
               Center(
                 child: Text(
-                  '${AppInfo.appName} ${AppInfo.displayVersion} · ${AppInfo.subtitle}',
+                  '${AppInfo.appName} v${AppInfo.version} · ${AppInfo.subtitle}',
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontSize: 10.5,
                     color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
@@ -644,9 +644,7 @@ class _AccountCard extends StatelessWidget {
     final name = loggedIn
         ? auth.user.name
         : (auth.isGuest ? '游客账号' : '未登录');
-    final status = loggedIn
-        ? '已登录 · 评分 / 收藏同步可用'
-        : (auth.isGuest ? '游客浏览 · 部分功能受限' : '匿名浏览 · 登录后可同步');
+    final endpoint = auth.serverUrl;
     final initial = loggedIn && auth.user.name.isNotEmpty
         ? auth.user.name.characters.first.toUpperCase()
         : null;
@@ -690,7 +688,7 @@ class _AccountCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  status,
+                  endpoint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(

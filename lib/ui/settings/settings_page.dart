@@ -498,28 +498,36 @@ class _SettingsPageState extends State<SettingsPage> {
       title: '外观',
       icon: Icons.palette_outlined,
       children: [
-        ListTile(
-          leading: const Icon(Icons.contrast_rounded),
-          title: const Text('主题模式'),
-          trailing: SegmentedButton<ThemeMode>(
-            showSelectedIcon: false,
-            style: _segmentedButtonStyle,
-            segments: const [
-              ButtonSegment(value: ThemeMode.system, label: Text('跟随系统')),
-              ButtonSegment(value: ThemeMode.light, label: Text('浅色')),
-              ButtonSegment(value: ThemeMode.dark, label: Text('深色')),
+        _stackedSettingRow(
+          context,
+          icon: Icons.contrast_rounded,
+          title: '主题模式',
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final mode in const <(ThemeMode, String)>[
+                (ThemeMode.system, '跟随系统'),
+                (ThemeMode.light, '浅色'),
+                (ThemeMode.dark, '深色'),
+              ])
+                ChoiceChip(
+                  key: ValueKey<String>('settings-theme-mode-${mode.$1.name}'),
+                  label: Text(mode.$2),
+                  selected: settings.themeMode == mode.$1,
+                  showCheckmark: false,
+                  onSelected: (_) => settings.themeMode = mode.$1,
+                ),
             ],
-            selected: {settings.themeMode},
-            onSelectionChanged: (selection) {
-              settings.themeMode = selection.first;
-            },
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.color_lens_outlined),
-          title: const Text('主题色'),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+        _stackedSettingRow(
+          context,
+          icon: Icons.color_lens_outlined,
+          title: '主题色',
+          child: Wrap(
+            spacing: 0,
+            runSpacing: 4,
             children: [
               for (final color in _themeColors)
                 _ColorChoice(
@@ -560,6 +568,43 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: (value) => settings.detailTitleShowOriginal = value,
         ),
       ],
+    );
+  }
+
+  /// 堆叠式设置行：标题单独一行，选项放在下一行并在窄屏自动换行。
+  ///
+  /// 「主题模式 / 主题色」的选项较宽，窄屏或大字体下放在 ListTile trailing
+  /// 容易把标题挤成竖列；统一改为上下布局，Wrap 负责自动换行。
+  Widget _stackedSettingRow(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required Widget child,
+  }) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(_rowInset, 8, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                title,
+                style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          child,
+        ],
+      ),
     );
   }
 

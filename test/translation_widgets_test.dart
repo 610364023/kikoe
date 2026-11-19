@@ -290,7 +290,7 @@ void main() {
       expect(find.text('LLM Endpoint'), findsOneWidget);
       expect(find.text('LLM API Key'), findsOneWidget);
       expect(find.text('Bing 免费通道'), findsOneWidget);
-      expect(find.text('哔哩哔哩免费通道'), findsOneWidget);
+      expect(find.text('Index 免费通道'), findsOneWidget);
       expect(find.text('模型尺寸'), findsOneWidget);
       expect(find.text('测试连接'), findsOneWidget);
       // 紧凑布局：不再显示逐项灰色说明文字。
@@ -325,7 +325,7 @@ void main() {
       controller.dispose();
     });
 
-    testWidgets('哔哩哔哩模型尺寸可切换，图片场景仅支持 B站 渠道', (tester) async {
+    testWidgets('Index 模型尺寸可切换，图片场景仅支持 B站 渠道', (tester) async {
       final controller = await _controller();
       await tester.pumpWidget(
         _wrap(
@@ -354,9 +354,9 @@ void main() {
       );
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
-      // 图片场景下拉只有 B站 一项（当前值 + 菜单项）。
-      expect(find.text('B站'), findsNWidgets(2));
-      await tester.tap(find.text('B站').last);
+      // 图片场景下拉只有 Index 一项（当前值 + 菜单项）。
+      expect(find.text('Index'), findsNWidgets(2));
+      await tester.tap(find.text('Index').last);
       await tester.pumpAndSettle();
       expect(
         controller.providerFor(TranslationScene.image),

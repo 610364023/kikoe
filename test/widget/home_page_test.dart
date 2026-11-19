@@ -57,7 +57,7 @@ void main() {
     expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-submit')), findsNothing);
-    expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
     // 热门 / 推荐已改为信息流数据源，不再有底部胶囊切换控件。
     expect(find.text('热门'), findsNothing);
     expect(find.text('推荐'), findsNothing);

@@ -92,8 +92,8 @@ enum TranslationProvider {
   /// 可选三档模型尺寸（2B / 9B / 35B-A3B）。
   bilibili(
     'bilibili',
-    '哔哩哔哩',
-    'B站 Index-Translate 免费接口，无需 Key，支持文本与图片',
+    'Index',
+    'Index 免费接口，无需 Key，支持文本与图片',
     requiresApiKey: false,
   );
 

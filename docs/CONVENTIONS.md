@@ -194,7 +194,14 @@
   加权单位，过短行应尽量合并；改动拆分规则时同步更新 `asr_line_splitter_test` 与
   `docs/QA.md`。
 - **设置 / 档案排版**：分区 = 图标标题 + 18dp 圆角卡片 + 细分割线，状态用行尾值/控件表达；
-  删除大段灰色说明文字，不再新增带 `subtitle` 的长句解释。
+  删除大段灰色说明文字，不再新增带 `subtitle` 的长句解释。宽选项（主题模式 / 主题色）
+  必须标题一行、选项另起一行并允许 Wrap，禁止塞进 ListTile trailing。
+- **API Key 输入**：LLM / ASR 等 API Key 弹窗使用普通文本输入（不要 `obscureText`），
+  保证可粘贴；只有用户登录密码可以使用密码框。渠道用户可见名称统一使用「Index」，
+  不再出现「哔哩哔哩 / B站」。
+- **版本号**：严格按 `docs/PROJECT_MANAGEMENT.md` 的 `MAJOR.MINOR.PATCH-alpha.N+BUILD`
+  同步 `pubspec.yaml` 与 `AppInfo.version`；档案页脚等 UI 使用标准短版本
+  `v<version>`，发布包名使用 `kikoe-<version>+<build>.apk`。
 
 ## 6. 测试
 

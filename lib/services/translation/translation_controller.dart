@@ -534,8 +534,8 @@ class TranslationController extends ChangeNotifier {
     bilibiliWatch.stop();
     messages.add(
       bilibiliOk
-          ? '哔哩哔哩免费通道正常 · ${bilibiliWatch.elapsedMilliseconds} ms'
-          : '哔哩哔哩免费通道连接失败（检查网络）',
+          ? 'Index 免费通道正常 · ${bilibiliWatch.elapsedMilliseconds} ms'
+          : 'Index 免费通道连接失败（检查网络）',
     );
     if (!bilibiliOk) ok = false;
     if (_disposed) return ok;

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show Size, SwitchListTile, ThemeMode;
+import 'package:flutter/material.dart' show Size, SwitchListTile, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
@@ -67,6 +67,30 @@ void main() {
     expect(find.text('翻译'), findsOneWidget);
     expect(find.text('翻译服务'), findsOneWidget);
     expect(find.textContaining('DeepSeek'), findsNothing);
+  });
+
+  testWidgets('窄屏 / 大字体下主题模式与主题色选项换行，不挤竖列', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    await tester.pumpWidget(harness.app(const SettingsPage()));
+    await pumpFrames(tester, count: 10);
+    await settleRealAsync(tester, ms: 200);
+
+    await tester.scrollUntilVisible(find.text('主题模式'), 200);
+    expect(find.text('主题模式'), findsOneWidget);
+    expect(find.text('主题色'), findsOneWidget);
+    for (final mode in ['跟随系统', '浅色', '深色']) {
+      expect(find.text(mode), findsOneWidget, reason: '主题模式选项 $mode');
+    }
+    expect(find.byKey(const ValueKey<String>('settings-theme-mode-system')),
+        findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('主题模式切换立即生效并持久化到设置', (tester) async {

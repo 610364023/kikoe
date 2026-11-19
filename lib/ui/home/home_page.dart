@@ -748,9 +748,7 @@ class _HomePageState extends State<HomePage> {
                         color: scheme.onSurface,
                       ),
                       decoration: InputDecoration(
-                        hintText: isSearching
-                            ? (_tokens.isEmpty ? '输入关键词或 RJ 号' : '继续输入…')
-                            : '搜索 RJ号 / 关键词 / 标签 / 声优',
+                        hintText: '搜索',
                         isDense: true,
                         filled: false,
                         border: InputBorder.none,

@@ -526,7 +526,7 @@ void main() {
       expect(controller.testOk, isTrue);
       expect(controller.testMessage, contains('LLM 连接成功'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
-      expect(controller.testMessage, contains('哔哩哔哩免费通道正常'));
+      expect(controller.testMessage, contains('Index 免费通道正常'));
       expect(deepseek.pingCalls, 1);
       expect(bing.pingCalls, 1);
       expect(bilibili.pingCalls, 1);
@@ -545,7 +545,7 @@ void main() {
       expect(await controller.testConnection(), isFalse);
       expect(controller.testMessage, contains('LLM 连接失败'));
       expect(controller.testMessage, contains('Bing 免费通道正常'));
-      expect(controller.testMessage, contains('哔哩哔哩免费通道正常'));
+      expect(controller.testMessage, contains('Index 免费通道正常'));
       controller.dispose();
     });
 
@@ -553,7 +553,7 @@ void main() {
       final bilibili = _FakeApi()..pingResult = false;
       final controller = await _build(bilibiliApi: bilibili);
       expect(await controller.testConnection(), isFalse);
-      expect(controller.testMessage, contains('哔哩哔哩免费通道连接失败'));
+      expect(controller.testMessage, contains('Index 免费通道连接失败'));
       controller.dispose();
     });
 

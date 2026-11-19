@@ -65,7 +65,7 @@ void main() {
     // 第四轮：搜索入口只在首页 AppBar，不再有 AppShell 顶部搜索栏。
     expect(find.byKey(const ValueKey('shell-search-entry')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-field')), findsOneWidget);
-    expect(find.text('搜索 RJ号 / 关键词 / 标签 / 声优'), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
     // 第十五轮：首页只保留「最新」信息流，热门/推荐与底部悬浮胶囊已移除。
     expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
     expect(find.text('最新'), findsNothing);

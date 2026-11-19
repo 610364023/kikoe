@@ -4,6 +4,22 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [0.1.0-alpha.11] - 2026-11-19
+
+### Changed
+- **API Key 输入**：LLM 与百炼 ASR 的 API Key 弹窗改为普通单行文本（去掉
+  `obscureText` 密码模式），支持长按粘贴；登录密码仍保持密码框。
+- **设置页外观布局**：「主题模式」「主题色」改为标题一行、选项下一行；
+  主题模式用可换行 ChoiceChip，主题色用 Wrap 色点，窄屏 / 大字体下不再把标题
+  挤成竖列。
+- **Index 通道命名**：用户可见的「哔哩哔哩 / B站」统一改为 **Index**（场景下拉、
+  设置分区、测试连接文案）；模型尺寸 chips 只显示 2B / 9B / 35B-A3B，去掉
+  「轻量 / 均衡 / 旗舰」说明。
+- **首页搜索**：搜索框提示语统一为「搜索」。
+- **档案页账号卡**：用户名下不再显示登录状态说明，改为显示当前服务器 Endpoint。
+- **版本号规范**：按 Alpha 版本规则推进到 `0.1.0-alpha.11+11`；档案页脚改用
+  标准短版本 `v0.1.0-alpha.11`；APK 命名改为 `kikoe-0.1.0-alpha.11+11.apk`。
+
 ## [Unreleased] - 2026-11-19（字幕整段翻译 / ASR 直链上传 / 详情状态图标）
 
 ### Changed

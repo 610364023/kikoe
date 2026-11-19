@@ -177,7 +177,7 @@ class TranslationSettingsSection extends StatelessWidget {
         const Divider(),
         const ListTile(
           leading: Icon(Icons.live_tv_rounded),
-          title: Text('哔哩哔哩免费通道'),
+          title: Text('Index 免费通道'),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 2),
@@ -200,7 +200,7 @@ class TranslationSettingsSection extends StatelessWidget {
               for (final size in BilibiliModelSize.values)
                 ChoiceChip(
                   key: Key('translation-bilibili-model-${size.name}'),
-                  label: Text('${size.label} · ${size.tag}'),
+                  label: Text(size.label),
                   selected: controller.bilibiliModel == size,
                   visualDensity: VisualDensity.compact,
                   materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -410,7 +410,6 @@ class TranslationSettingsSection extends StatelessWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
-          obscureText: true,
           autocorrect: false,
           enableSuggestions: false,
           decoration: InputDecoration(hintText: hint, helperText: helper),
@@ -503,7 +502,7 @@ class _SceneProviderTile extends StatelessWidget {
       switch (provider) {
         TranslationProvider.deepseek => 'LLM',
         TranslationProvider.bing => 'Bing',
-        TranslationProvider.bilibili => 'B站',
+        TranslationProvider.bilibili => 'Index',
       };
 
   IconData get _icon => switch (scene) {

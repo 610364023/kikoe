@@ -2,19 +2,19 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-18（资料库 / 收藏与歌单整理：首页排序合并升降序、热门推荐入信息流、收藏=我的评价、歌单=账号播放列表、卡片流统一、启动图标浅粉底）
+> 负责人：qa-verifier · 最后更新：2026-11-19（Alpha 0.1.0-alpha.11：API Key 可粘贴、设置主题选项换行、Index 通道文案、搜索提示、档案 Endpoint、版本号规范）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | --- | --- |
-| 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.10+10`，展示名由 `AppInfo.displayVersion` 统一） |
+| 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.11+11`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**745 / 745**，本轮新增 asmr.one 首页排序 / 热门推荐 / 搜索 DSL / 评价进度 / 资料库服务端列表相关回归，以及卡片元信息超大字号硬约束回归） |
+| `flutter test` | ✅ 全部通过（**887 / 887**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标，以及本轮设置、搜索、档案、版本回归） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **69 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-1.0.0-release.apk`（**67,891,450 bytes / 64.74 MB**，**2026-11-18 20:39:59** 构建，Gradle 151.2s，SHA256 `DF328E4A0CE8BDE8F80121C94D73D98E111A837A4C5F884795C40A21B7E2E9D4`）；3 个 ABI `libapp.so` 无真实 Key（`sk-` 仅为输入框占位提示）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.11+11.apk`（**69,244,690 bytes / 66.0 MB**，**2026-11-19 23:12:21** 构建，Gradle 247.7s，SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
@@ -212,6 +212,17 @@
 | 详情树 ASR 字幕图标 | 音频文件有已生成 ASR 字幕时，副信息行在合并字幕后显示 `graphic_eq` 小图标（Tooltip「已有 ASR 字幕」）；按主文件名共享；生效范围限制时只对包含的 trackKey 显示；字幕条目已加载时范围优先于 jobs 回退 | `detail_file_tree_test`（24：done job 显示、同作品其它曲目/其它作品不显示、scope 限制排除、条目删除后 job 回退） |
 | 详情树已下载图标 | 「已下载」`download_done` 小图标从行尾移入副信息行内联（字幕/ASR 图标之后，跟随文字换行，不贴右边缘）；下载中转圈、失败红叹号仍保留 | `detail_file_tree_test`（24：已下载图标 key、位于 meta Wrap 内、`vtt` 之后、不再贴行尾；未下载不显示） |
 
+### 1.19 设置 / 档案 / 搜索文案与版本号规范（2026-11-19，Alpha 0.1.0-alpha.11+11）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| API Key 可粘贴 | LLM API Key / 百炼 ASR API Key 输入框不再使用 `obscureText` 密码模式，改为普通单行文本框（保留关闭自动纠错/建议），可正常长按粘贴；服务端登录密码仍保持密码框 | 代码审查；`translation_widgets_test` / `widget/asr_settings_section_test` 编辑入口回归 |
+| 主题设置窄屏布局 | 「主题模式 / 主题色」改为**标题一行、选项下一行**：主题模式用可换行的 ChoiceChip（跟随系统 / 浅色 / 深色），主题色用 Wrap 色点；不再放在 ListTile trailing 被挤成竖列 | `widget/settings_page_test` 新增 320×640、1.8× 字体用例（选项齐全、无布局异常）；设备截图 `round26_02_settings_theme_stacked.png` |
+| Index 通道命名 | 用户可见渠道名「哔哩哔哩 / B站」统一改为 **Index**：场景渠道下拉、设置分区「Index 免费通道」、测试连接文案；模型尺寸 chips 只显示 **2B / 9B / 35B-A3B**，不再带「轻量 / 均衡 / 旗舰」说明 | `translation_widgets_test`、`translation_controller_test` 断言更新；截图 `round26_03_settings_index.png` |
+| 首页搜索提示 | 搜索框提示语统一为「搜索」，不再写「搜索 RJ号 / 关键词 / 标签 / 声优」或搜索态长句 | `widget/home_page_test`、`widget/app_shell_test` 断言；截图 `round26` 系列 |
+| 档案页账号卡 | 用户名下方不再显示「已登录 · 评分 / 收藏同步可用」等状态，改为显示当前服务器 **Endpoint**（`auth.serverUrl`） | `widget/profile_page_test` 改为断言 `harness.auth.serverUrl`；截图 `round26_01_profile_endpoint_version.png` |
+| 版本号规范 | 按 `docs/PROJECT_MANAGEMENT.md` 推进为 **`0.1.0-alpha.11+11`**（`pubspec` / `AppInfo.version` 同步）；档案页脚改为标准短版本 `v0.1.0-alpha.11`；APK 命名改为 `kikoe-0.1.0-alpha.11+11.apk` | `version_consistency_test`、`utils_test` 版本断言；构建记录 |
+
 ## 2. 测试矩阵
 
 ### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 653 用例）
@@ -254,7 +265,7 @@
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（27 个文件 / 233 用例）
+### 2.2 Widget 测试（27 个文件 / 234 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -271,7 +282,7 @@
 | `detail_album_test.dart` | 4 | **新增**：无命名列表时默认列表（编号条目、无标题/播放全部/菜单、点击播放默认列表）、有命名列表时默认列表置顶+卡片在下、默认/命名编号字号 15 灰色基线对齐、双空态保留 |
 | `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**收藏/播放列表/历史切换浮动常驻于页面底部（AppBar 无切换、滚动后位置不变、无阴影、始终 BackdropFilter 模糊 + 半透明着色、底部留白小于胶囊高度使内容可位于胶囊之后、内容底部留白防遮挡）** |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
-| `settings_page_test.dart` | 6 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式与详情页标题开关、存储与关于、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
+| `settings_page_test.dart` | 7 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式与详情页标题开关、存储与关于、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
 | `work_card_test.dart` | 8 | **新增**：卡片无阴影/淡描边 1px/圆角 12、封面无编号/日期徽章、**编号与日期同一行（编号左对齐、日期右对齐）**、标题 13sp、**社团灰字带组/社团小图标（非 pill）**、无评分/销量、日期缺失隐藏；**编号 + 日期元信息硬约束（2.5× / 3.0× 系统字号、120dp 窄卡片下不重叠 / 不截断 / 缩放封顶 1.2×）**；**暗色模式标签提亮 + 细描边、底色亮度高于卡片** |
 | `cloud_sync_status_icon_test.dart` | 2 | **新增**：未登录/同步成功不显示图标；已登录同步失败显示 `cloud_off` 离线图标（error 色），点击触发重试且失败后图标保留 |
 | `profile_page_test.dart` | 7 | **重做后**：紧凑账号卡（未登录/已登录 + 退出确认）、一行统计 4 项、我的内容（下载 / ASR 任务 / 本地内容 / 导出 / 导入）、数据（存储 / 清理缓存确认）、详细设置二级入口、360×640 无 overflow |
@@ -302,13 +313,13 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (886 / 886)
+All tests passed!   (887 / 887)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 69（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **886**（`flutter test` 统计 +886；其中 widget 233） |
+| 用例总数 | **887**（`flutter test` 统计 +887；其中 widget 234） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -365,6 +376,8 @@ All tests passed!   (886 / 886)
 | Android 真机运行（设置 / 档案重构 + 播放菜单 / 文档 / 文件树 / 图标 + ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 + 真实登录账号 / ASMR One 网络 | ✅ 设置页 / 档案页新布局目视通过（白色玻璃 AppBar、分区卡片、行尾值、无灰字段落）；睡眠模式与播放标记均为暗色玻璃底部弹层（标记不占满页面）；文档查看器无副信息行；详情页社团 / 声优 pill 点击跳搜索；RJ01606925 深目录展开 4 层时改相对缩进（每级 22.5dp，最深处仍约 90dp）。截图 `round25_30`~`round25_39`，见 §5 |
 | Android 真机运行（ASR 歌词行处理） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包（覆盖安装保留旧设置） | ✅ 升级后「设置 → ASR 歌词 → 单行最大长度」由旧默认 24 自动迁移为 **48 个单位**；弱标点断行/行末标点/短行合并/译文行清理由 `asr_line_splitter_test`（21）、`asr_translation_test`（8）、`asr_subtitle_management_test`（7）、`widget/asr_settings_section_test`（7）覆盖；旧字幕需在字幕管理页重新拆分后才应用新规则。截图 `round25_41_asr_line_settings.png` |
 | Android Release APK（字幕整段翻译 + ASR 直链上传 / 同主文件名 MP3 + 详情状态图标） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,244,690 bytes / 66.0 MB**，debug 签名；**2026-11-19 18:05:34** 构建，Gradle **97.9s**，SHA256 `62B960976E3507681CA8EEDCC8A40163AED77E05664BDD244B0264BCE047C4A0`）；已复制本地 `dist/kikoe-1.0.0-release.apk` |
+| Android Release APK（Alpha 0.1.0-alpha.11：设置 / 档案 / 搜索 / Index 文案 / 版本规范） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,244,690 bytes / 66.0 MB**，debug 签名；**2026-11-19 23:12:21** 构建，Gradle **247.7s**，SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091`）；复制为本地 `dist/kikoe-0.1.0-alpha.11+11.apk` |
+| Android 真机运行（Alpha 0.1.0-alpha.11 设置 / 档案 / Index / 搜索） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 设置页主题模式/主题色改为标题一行 + 选项下一行，窄屏不再把标题挤成竖列；渠道名显示 Index、模型 chips 仅 2B/9B/35B-A3B；首页搜索框提示为「搜索」；档案账号卡显示 `https://api.asmr.one` 服务器 Endpoint；版本号 `0.1.0-alpha.11+11`。截图 `round26_01`~`round26_03` |
 | Android 真机运行（字幕整段翻译 / ASR 直链 / 详情状态图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 升级安装后应用正常；ASR 设置/详情页无回归；公开直链实测 ASMR One `mediaDownloadUrl`（`raw.kiko-play-niptan.one`）无鉴权 HEAD 200，已作为百炼 `file_urls` 直传候选；Nailong 公开接口实测 200 返回等长 JSON 译文数组；详情树副行状态图标与下载图标由 `detail_file_tree_test`（24）覆盖（图标位置/生效范围/已下载内联） |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
@@ -411,6 +424,8 @@ All tests passed!   (886 / 886)
 首页随机刷新 + 底部浮动胶囊验收截图（本地、gitignored，不提交）：`round25_15_home_floating_pills.png`（首页底部左侧「发售日期 · 降序」、右侧「随心听」两个浮动玻璃胶囊）、`round25_24_random_1.png`（选择「随机排序」后的首屏）、`round25_25_random_2.png`（下拉刷新后的首屏，随机作品已变化）。
 
 设置 / 档案重构与播放 / 文档 / 文件树 / 图标验收截图（本地、gitignored，不提交）：`round25_30_profile_redesign.png`（档案页：紧凑账号卡 + 一行统计 + 我的内容 + 数据 + 详细设置）；`round25_31_settings_redesign.png`（设置页顶部：账号与服务器 / 外观，卡片 + 图标标题 + 无灰字说明）；`round25_32_settings_translation.png`（翻译分区：目标语言 chips、LLM 配置、B站模型尺寸 chips，均在设置中）；`round25_33_settings_storage.png`（ASR / 存储分区：开关与行尾值、刷新/清理按钮）；`round25_36_sleep_mode.png`（「睡眠模式」暗色玻璃弹层：预设时长 3 列 + 播完当前/关闭睡眠/淡出）；`round25_37_marker_sheet.png`（「播放标记」暗色玻璃底部弹层，不再独占页面）；`round25_39_deep_tree.png`（RJ01606925 深目录：4 层时改为相对缩进，每级 22.5dp，最深处绝对缩进仍约 90dp）、`round25_41_asr_line_settings.png`（ASR 设置：单行最大长度已迁移为 48 个单位）。
+
+Alpha 0.1.0-alpha.11 设置 / 档案 / Index 文案截图（本地、gitignored，不提交）：ound26_01_profile_endpoint_version.png（档案账号卡用户名下显示 https://api.asmr.one Endpoint，统计/内容布局保持）、ound26_02_settings_theme_stacked.png（主题模式 / 主题色：标题一行、选项下一行；ChoiceChip 与色点均不再挤竖列）、ound26_03_settings_index.png（Index 免费通道 + 模型尺寸仅 2B/9B/35B-A3B，无轻量/均衡/旗舰说明）。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -475,7 +490,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 886 / 886 全绿
+flutter test             # 887 / 887 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

@@ -559,7 +559,6 @@ class AsrSettingsSection extends StatelessWidget {
       title: isDashscope ? '百炼 API Key' : 'ASR API Key',
       initial: '',
       hint: isDashscope ? 'sk-...（阿里云百炼控制台 API-KEY）' : 'sk-...',
-      obscure: true,
     );
     if (value == null || !context.mounted) return;
     if (value.isEmpty) {
@@ -602,7 +601,6 @@ class AsrSettingsSection extends StatelessWidget {
     required String title,
     required String initial,
     String? hint,
-    bool obscure = false,
   }) async {
     final controller = TextEditingController(text: initial);
     final result = await showDialog<String>(
@@ -612,7 +610,6 @@ class AsrSettingsSection extends StatelessWidget {
         content: TextField(
           controller: controller,
           autofocus: true,
-          obscureText: obscure,
           autocorrect: false,
           enableSuggestions: false,
           keyboardType: TextInputType.url,
