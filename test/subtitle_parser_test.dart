@@ -20,9 +20,14 @@ void main() {
       expect(doc.format, SubtitleFormat.vtt);
       expect(doc.cues.length, 2);
       expect(
-          doc.cues.first.start, const Duration(seconds: 4, milliseconds: 548));
+        doc.cues.first.start,
+        const Duration(seconds: 4, milliseconds: 548),
+      );
       expect(doc.cues.first.text, '呐，我说你啊，差不多该起床了吧');
-      expect(doc.cues.last.start, const Duration(seconds: 8, milliseconds: 677));
+      expect(
+        doc.cues.last.start,
+        const Duration(seconds: 8, milliseconds: 677),
+      );
       expect(doc.isSynced, isTrue);
       expect(doc.lastEnd, const Duration(seconds: 11, milliseconds: 362));
     });
@@ -32,11 +37,15 @@ void main() {
       expect(doc.format, SubtitleFormat.vtt);
       expect(doc.cues.length, 105);
       expect(doc.isSynced, isTrue);
-      expect(doc.cues.first.start,
-          const Duration(seconds: 4, milliseconds: 548));
+      expect(
+        doc.cues.first.start,
+        const Duration(seconds: 4, milliseconds: 548),
+      );
       expect(doc.cues.first.text, '呐，我说你啊，差不多该起床了吧');
-      expect(doc.cues.last.end,
-          const Duration(minutes: 9, seconds: 25, milliseconds: 435));
+      expect(
+        doc.cues.last.end,
+        const Duration(minutes: 9, seconds: 25, milliseconds: 435),
+      );
       // 顺序严格递增。
       for (var i = 1; i < doc.cues.length; i++) {
         expect(doc.cues[i].start >= doc.cues[i - 1].start, isTrue);
@@ -44,11 +53,12 @@ void main() {
       // 所有 cue 的文本都非空。
       expect(doc.cues.every((c) => c.text.isNotEmpty), isTrue);
       // 具体位置可命中。
-      expect(doc.cueAt(const Duration(seconds: 5))?.text,
-          '呐，我说你啊，差不多该起床了吧');
+      expect(doc.cueAt(const Duration(seconds: 5))?.text, '呐，我说你啊，差不多该起床了吧');
       expect(doc.cueAt(const Duration(seconds: 30)), isNotNull);
-      expect(doc.cueAt(const Duration(seconds: 30, milliseconds: 1))?.text,
-          isNotNull);
+      expect(
+        doc.cueAt(const Duration(seconds: 30, milliseconds: 1))?.text,
+        isNotNull,
+      );
     });
 
     test('解析 SRT（逗号毫秒分隔）', () {
@@ -64,8 +74,7 @@ void main() {
       expect(doc.format, SubtitleFormat.vtt);
       expect(doc.cues.length, 2);
       expect(doc.cues.first.start, const Duration(seconds: 1));
-      expect(doc.cues.first.end,
-          const Duration(seconds: 2, milliseconds: 500));
+      expect(doc.cues.first.end, const Duration(seconds: 2, milliseconds: 500));
     });
 
     test('BOM / CRLF / 标签与实体清理', () {
@@ -100,11 +109,15 @@ void main() {
       expect(doc.format, SubtitleFormat.lrc);
       expect(doc.cues.length, 2);
       expect(
-          doc.cues.first.start, const Duration(seconds: 1, milliseconds: 500));
+        doc.cues.first.start,
+        const Duration(seconds: 1, milliseconds: 500),
+      );
       expect(doc.cues.first.end, const Duration(seconds: 5, milliseconds: 200));
-      expect(doc.cues.last.end,
-          const Duration(seconds: 5, milliseconds: 200) +
-              const Duration(seconds: 4));
+      expect(
+        doc.cues.last.end,
+        const Duration(seconds: 5, milliseconds: 200) +
+            const Duration(seconds: 4),
+      );
       expect(doc.isSynced, isTrue);
     });
 
@@ -124,8 +137,7 @@ void main() {
       final three = SubtitleDocument.parseLrc('[00:01.500]c');
       expect(one.single.start, const Duration(seconds: 1, milliseconds: 500));
       expect(two.single.start, const Duration(seconds: 1, milliseconds: 500));
-      expect(
-          three.single.start, const Duration(seconds: 1, milliseconds: 500));
+      expect(three.single.start, const Duration(seconds: 1, milliseconds: 500));
     });
 
     test('offset 元数据不影响解析，空文本行被忽略', () {
@@ -156,8 +168,10 @@ void main() {
       final reparsed = SubtitleDocument.parse(lrc);
       expect(reparsed.format, SubtitleFormat.lrc);
       expect(reparsed.cues.length, doc.cues.length);
-      expect(reparsed.cues.first.start.inMilliseconds,
-          closeTo(doc.cues.first.start.inMilliseconds, 10));
+      expect(
+        reparsed.cues.first.start.inMilliseconds,
+        closeTo(doc.cues.first.start.inMilliseconds, 10),
+      );
       expect(reparsed.cues.first.text, doc.cues.first.text);
     });
   });
@@ -205,10 +219,16 @@ C
       expect(doc.cueAt(const Duration(seconds: 2))?.text, 'A');
       expect(doc.cueAt(const Duration(seconds: 3))?.text, 'B');
       expect(doc.cueAt(const Duration(seconds: 4))?.text, 'B');
-      expect(doc.cueAt(const Duration(seconds: 5))?.text, 'B',
-          reason: '结束时间按闭区间处理');
-      expect(doc.cueAt(const Duration(seconds: 5, milliseconds: 500)), isNull,
-          reason: '5.5s 落在间隙中');
+      expect(
+        doc.cueAt(const Duration(seconds: 5))?.text,
+        'B',
+        reason: '结束时间按闭区间处理',
+      );
+      expect(
+        doc.cueAt(const Duration(seconds: 5, milliseconds: 500)),
+        isNull,
+        reason: '5.5s 落在间隙中',
+      );
       expect(doc.cueAt(const Duration(seconds: 9)), isNull);
       expect(doc.cueAt(Duration.zero), isNull);
       expect(doc.cueAt(const Duration(milliseconds: 1500)), isNotNull);
@@ -232,7 +252,9 @@ Hello
     final reparsed = SubtitleDocument.parse(lrc);
     expect(reparsed.cues.length, 1);
     expect(
-        reparsed.cues.first.start, const Duration(seconds: 1, milliseconds: 500));
+      reparsed.cues.first.start,
+      const Duration(seconds: 1, milliseconds: 500),
+    );
     expect(reparsed.cues.first.text, 'Hello');
 
     final vtt = doc.toVtt();
@@ -240,21 +262,29 @@ Hello
     expect(vtt, contains('00:00:01.500 --> 00:00:03.000'));
     final fromVtt = SubtitleDocument.parse(vtt);
     expect(fromVtt.format, SubtitleFormat.vtt);
-    expect(fromVtt.cues.single.start,
-        const Duration(seconds: 1, milliseconds: 500));
+    expect(
+      fromVtt.cues.single.start,
+      const Duration(seconds: 1, milliseconds: 500),
+    );
     expect(fromVtt.cues.single.text, 'Hello');
   });
 
   test('cue.duration 与 copyWith', () {
-    const cue =
-        SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 3), text: 'x');
+    const cue = SubtitleCue(
+      start: Duration(seconds: 1),
+      end: Duration(seconds: 3),
+      text: 'x',
+    );
     expect(cue.duration, const Duration(seconds: 2));
     expect(cue.contains(const Duration(seconds: 2)), isTrue);
     final copy = cue.copyWith(text: 'y');
     expect(copy.text, 'y');
     expect(copy.start, cue.start);
     const inverted = SubtitleCue(
-        start: Duration(seconds: 3), end: Duration(seconds: 1), text: 'z');
+      start: Duration(seconds: 3),
+      end: Duration(seconds: 1),
+      text: 'z',
+    );
     expect(inverted.duration, Duration.zero);
   });
 
@@ -266,13 +296,15 @@ Hello
     test('相同文本且间隙小于阈值时合并', () {
       final cues = SubtitleAssembler.merge(const [
         SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 2),
-            text: '你好'),
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 2),
+          text: '你好',
+        ),
         SubtitleCue(
-            start: Duration(seconds: 3),
-            end: Duration(seconds: 4),
-            text: '你好'),
+          start: Duration(seconds: 3),
+          end: Duration(seconds: 4),
+          text: '你好',
+        ),
       ]);
       expect(cues.length, 1);
       expect(cues.single.start, const Duration(seconds: 1));
@@ -282,13 +314,15 @@ Hello
     test('间隙超过阈值不合并', () {
       final cues = SubtitleAssembler.merge(const [
         SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 2),
-            text: '你好'),
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 2),
+          text: '你好',
+        ),
         SubtitleCue(
-            start: Duration(seconds: 6),
-            end: Duration(seconds: 7),
-            text: '你好'),
+          start: Duration(seconds: 6),
+          end: Duration(seconds: 7),
+          text: '你好',
+        ),
       ]);
       expect(cues.length, 2);
     });
@@ -296,53 +330,54 @@ Hello
     test('不同文本不合并', () {
       final cues = SubtitleAssembler.merge(const [
         SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration(seconds: 2),
-            text: '甲'),
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 2),
+          text: '甲',
+        ),
         SubtitleCue(
-            start: Duration(seconds: 2, milliseconds: 200),
-            end: Duration(seconds: 3),
-            text: '乙'),
+          start: Duration(seconds: 2, milliseconds: 200),
+          end: Duration(seconds: 3),
+          text: '乙',
+        ),
       ]);
       expect(cues.length, 2);
     });
 
     test('缺失结束时间时按下一句开始或最短时长补齐', () {
       final cues = SubtitleAssembler.merge(const [
-        SubtitleCue(
-            start: Duration(seconds: 1),
-            end: Duration.zero,
-            text: '甲'),
-        SubtitleCue(
-            start: Duration(seconds: 5),
-            end: Duration.zero,
-            text: '乙'),
+        SubtitleCue(start: Duration(seconds: 1), end: Duration.zero, text: '甲'),
+        SubtitleCue(start: Duration(seconds: 5), end: Duration.zero, text: '乙'),
       ]);
       expect(cues.length, 2);
       expect(cues[0].end, const Duration(seconds: 5));
-      expect(cues[1].end,
-          const Duration(seconds: 5) + const Duration(milliseconds: 400));
+      expect(
+        cues[1].end,
+        const Duration(seconds: 5) + const Duration(milliseconds: 400),
+      );
     });
 
     test('乱序输入按开始时间排序并保证最短时长', () {
-      final cues = SubtitleAssembler.merge(
-        const [
-          SubtitleCue(
-              start: Duration(seconds: 5),
-              end: Duration(seconds: 5, milliseconds: 100),
-              text: '乙'),
-          SubtitleCue(
-              start: Duration(seconds: 1),
-              end: Duration(seconds: 1, milliseconds: 100),
-              text: '甲'),
-        ],
-        minDuration: const Duration(milliseconds: 400),
-      );
+      final cues = SubtitleAssembler.merge(const [
+        SubtitleCue(
+          start: Duration(seconds: 5),
+          end: Duration(seconds: 5, milliseconds: 100),
+          text: '乙',
+        ),
+        SubtitleCue(
+          start: Duration(seconds: 1),
+          end: Duration(seconds: 1, milliseconds: 100),
+          text: '甲',
+        ),
+      ], minDuration: const Duration(milliseconds: 400));
       expect(cues.map((c) => c.text).toList(), ['甲', '乙']);
-      expect(cues[0].duration, greaterThanOrEqualTo(
-          const Duration(milliseconds: 400)));
-      expect(cues[1].duration, greaterThanOrEqualTo(
-          const Duration(milliseconds: 400)));
+      expect(
+        cues[0].duration,
+        greaterThanOrEqualTo(const Duration(milliseconds: 400)),
+      );
+      expect(
+        cues[1].duration,
+        greaterThanOrEqualTo(const Duration(milliseconds: 400)),
+      );
     });
   });
 }

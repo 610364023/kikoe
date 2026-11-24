@@ -120,7 +120,9 @@ class AppPaths {
     _audioCache = await _ensure(
       '${root.path}${Platform.pathSeparator}audio_cache',
     );
-    _downloads = await _ensure('${root.path}${Platform.pathSeparator}downloads');
+    _downloads = await _ensure(
+      '${root.path}${Platform.pathSeparator}downloads',
+    );
     _tmp = await _ensure('${root.path}${Platform.pathSeparator}tmp');
   }
 
@@ -147,7 +149,10 @@ class AppPaths {
     if (!await dir.exists()) return 0;
     var total = 0;
     try {
-      await for (final entity in dir.list(recursive: true, followLinks: false)) {
+      await for (final entity in dir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File) {
           try {
             total += await entity.length();

@@ -305,10 +305,16 @@ void main() {
       addTearDown(fresh.dispose);
       await reloadWith(fresh);
       final result = fresh.suggest('重名');
-      expect(result.where((e) => e.type == TagSuggestionType.tag).length, 1,
-          reason: '同类型同名去重');
-      expect(result.where((e) => e.type == TagSuggestionType.circle).length, 1,
-          reason: '跨类型同名保留');
+      expect(
+        result.where((e) => e.type == TagSuggestionType.tag).length,
+        1,
+        reason: '同类型同名去重',
+      );
+      expect(
+        result.where((e) => e.type == TagSuggestionType.circle).length,
+        1,
+        reason: '跨类型同名保留',
+      );
     });
 
     test('默认最多 8 条', () async {
@@ -332,11 +338,12 @@ void main() {
 
     test('按作品数降序且只包含标签', () {
       final top = catalog.topTags();
-      expect(top.map((e) => e.name).toList(),
-          ['ASMR', '睡眠', '耳かき', '淫語']);
+      expect(top.map((e) => e.name).toList(), ['ASMR', '睡眠', '耳かき', '淫語']);
       expect(top.every((e) => e.type == TagSuggestionType.tag), isTrue);
-      expect(catalog.topTags(limit: 2).map((e) => e.name).toList(),
-          ['ASMR', '睡眠']);
+      expect(catalog.topTags(limit: 2).map((e) => e.name).toList(), [
+        'ASMR',
+        '睡眠',
+      ]);
     });
   });
 

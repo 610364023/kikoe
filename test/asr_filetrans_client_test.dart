@@ -131,8 +131,16 @@ Map<String, dynamic> _wordsTranscriptionJson() => <String, dynamic>{
               'text': '今天',
               'punctuation': '，',
             },
-            <String, dynamic>{'begin_time': 1200, 'end_time': 1800, 'text': '天气'},
-            <String, dynamic>{'begin_time': 1900, 'end_time': 2600, 'text': '很'},
+            <String, dynamic>{
+              'begin_time': 1200,
+              'end_time': 1800,
+              'text': '天气',
+            },
+            <String, dynamic>{
+              'begin_time': 1900,
+              'end_time': 2600,
+              'text': '很',
+            },
             <String, dynamic>{
               'begin_time': 2700,
               'end_time': 3300,
@@ -764,10 +772,7 @@ void main() {
         options: const AsrSplitOptions(maxLineUnits: 8),
       );
       expect(split.cues.length, greaterThan(1));
-      expect(
-        split.cues.map((cue) => cue.text).join(),
-        contains('今天天气很好'),
-      );
+      expect(split.cues.map((cue) => cue.text).join(), contains('今天天气很好'));
       // 时间单调不重叠。
       for (var i = 1; i < split.cues.length; i++) {
         expect(
@@ -907,16 +912,26 @@ void main() {
     });
 
     test('轮询退避：指数增长并封顶 60 秒', () {
-      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 1),
-          const Duration(seconds: 2));
-      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 2),
-          const Duration(seconds: 4));
-      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 3),
-          const Duration(seconds: 8));
-      expect(AsrFiletransService.pollBackoff(const Duration(seconds: 2), 10),
-          const Duration(seconds: 60));
-      expect(AsrFiletransService.pollBackoff(Duration.zero, 1),
-          const Duration(seconds: 2));
+      expect(
+        AsrFiletransService.pollBackoff(const Duration(seconds: 2), 1),
+        const Duration(seconds: 2),
+      );
+      expect(
+        AsrFiletransService.pollBackoff(const Duration(seconds: 2), 2),
+        const Duration(seconds: 4),
+      );
+      expect(
+        AsrFiletransService.pollBackoff(const Duration(seconds: 2), 3),
+        const Duration(seconds: 8),
+      );
+      expect(
+        AsrFiletransService.pollBackoff(const Duration(seconds: 2), 10),
+        const Duration(seconds: 60),
+      );
+      expect(
+        AsrFiletransService.pollBackoff(Duration.zero, 1),
+        const Duration(seconds: 2),
+      );
     });
 
     test('轮询错误分类：网络/超时/5xx/限流可重试，鉴权与参数错误不重试', () {
@@ -1338,16 +1353,8 @@ void main() {
       );
       final nodes = <TrackNode>[
         TrackNode(type: 'folder', title: 'mp3', children: [mp3OtherFolder]),
-        TrackNode(
-          type: 'folder',
-          title: 'wav',
-          children: [wav, mp3SameFolder],
-        ),
-        TrackNode(
-          type: 'folder',
-          title: 'other',
-          children: [differentStem],
-        ),
+        TrackNode(type: 'folder', title: 'wav', children: [wav, mp3SameFolder]),
+        TrackNode(type: 'folder', title: 'other', children: [differentStem]),
       ];
       final match = AsrSiblingMp3.find(
         nodes,
@@ -1542,10 +1549,7 @@ void main() {
         harness.client.submittedUrls.single,
         startsWith('oss://fake-upload/'),
       );
-      expect(
-        messages.any((message) => message.contains('正在上传音频')),
-        isTrue,
-      );
+      expect(messages.any((message) => message.contains('正在上传音频')), isTrue);
     });
 
     test('同主文件名 MP3：上传源为 mp3，跳过 WAV 压缩', () async {
@@ -1592,10 +1596,7 @@ void main() {
         harness.client.submittedUrls.single,
         startsWith('oss://fake-upload/'),
       );
-      expect(
-        messages.any((message) => message.contains('同主文件名 MP3')),
-        isTrue,
-      );
+      expect(messages.any((message) => message.contains('同主文件名 MP3')), isTrue);
     });
 
     test('直链提交被立即拒绝：回退下载上传后用临时存储 URL 再次提交', () async {
@@ -1620,19 +1621,13 @@ void main() {
         onProgress: (update) => messages.add(update.message),
       );
       expect(harness.client.submittedUrls.length, 2);
-      expect(
-        harness.client.submittedUrls.first,
-        track.audio.mediaDownloadUrl,
-      );
+      expect(harness.client.submittedUrls.first, track.audio.mediaDownloadUrl);
       expect(
         harness.client.submittedUrls.last,
         startsWith('oss://fake-upload/'),
       );
       expect(harness.client.uploadedFiles, isNotEmpty);
-      expect(
-        messages.any((message) => message.contains('直链提交失败')),
-        isTrue,
-      );
+      expect(messages.any((message) => message.contains('直链提交失败')), isTrue);
       expect(result.taskId, 'task-test');
     });
 

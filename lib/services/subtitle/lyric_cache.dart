@@ -462,12 +462,7 @@ class LyricCache {
     String? language,
   }) async {
     if (asr) {
-      await writeAsr(
-        workId,
-        trackKey,
-        document,
-        language: language,
-      );
+      await writeAsr(workId, trackKey, document, language: language);
       return;
     }
     try {
@@ -615,11 +610,7 @@ class LyricCache {
     String? legacyKey,
   }) async {
     try {
-      final meta = await readAsrMeta(
-        workId,
-        lyricKey,
-        legacyKey: legacyKey,
-      );
+      final meta = await readAsrMeta(workId, lyricKey, legacyKey: legacyKey);
       if (meta != null && meta.sourceCode.isNotEmpty) {
         final candidate = await fileForAsrSrt(
           workId,
@@ -872,11 +863,7 @@ class LyricCache {
   }
 
   /// 删除某曲目的普通 LRC 与同主文件名的全部 ASR 变体（原文/译文/原始数据）。
-  Future<void> delete(
-    int workId,
-    String trackKey, {
-    String? legacyKey,
-  }) async {
+  Future<void> delete(int workId, String trackKey, {String? legacyKey}) async {
     try {
       final dir = await _workDir(workId);
       final prefixes = <String>{
@@ -898,7 +885,11 @@ class LyricCache {
   }
 
   /// 只删除 ASR 歌词文件（保留普通字幕缓存）。
-  Future<void> deleteAsr(int workId, String lyricKey, {String? legacyKey}) async {
+  Future<void> deleteAsr(
+    int workId,
+    String lyricKey, {
+    String? legacyKey,
+  }) async {
     try {
       final dir = await _workDir(workId);
       final prefixes = <String>{
@@ -938,11 +929,7 @@ class LyricCache {
   /// 曲目 hash 规则清洗，因此中文 / 空格 token 也能精确迁移。
   Future<bool> migrateAsrToken(int workId, String oldToken, String newToken) {
     if (oldToken == newToken) return Future<bool>.value(false);
-    return _migrateAsrBase(
-      workId,
-      '$workId-$oldToken',
-      '$workId-$newToken',
-    );
+    return _migrateAsrBase(workId, '$workId-$oldToken', '$workId-$newToken');
   }
 
   Future<bool> _migrateAsrBase(

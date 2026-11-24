@@ -144,9 +144,7 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  testWidgets('默认列表无序号且标题左对齐；命名列表保留序号（字号 15、灰色、基线对齐）', (
-    tester,
-  ) async {
+  testWidgets('默认列表无序号且标题左对齐；命名列表保留序号（字号 15、灰色、基线对齐）', (tester) async {
     final named = playlist();
     await pumpAlbum(tester, tracks: defaultTracks, playlists: [named]);
 
@@ -166,13 +164,8 @@ void main() {
     expect(defaultTitleLeft, cardTitleLeft);
 
     // 无序号行的行高与命名列表序号行一致（移除序号不改变行高）。
-    final namedRow = find.byKey(
-      ValueKey<String>('album-track-${named.id}-1'),
-    );
-    expect(
-      tester.getSize(defaultRow).height,
-      tester.getSize(namedRow).height,
-    );
+    final namedRow = find.byKey(ValueKey<String>('album-track-${named.id}-1'));
+    expect(tester.getSize(defaultRow).height, tester.getSize(namedRow).height);
 
     // 命名列表：序号样式与基线对齐保持原状。
     final numberFinder = find.descendant(

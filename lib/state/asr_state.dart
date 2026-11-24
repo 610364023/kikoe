@@ -113,12 +113,11 @@ class AsrState extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
 
-  AsrFiletransApi get _filetransRunner =>
-      _filetrans ??= AsrFiletransService(
-        services,
-        audioService: _legacy,
-        trackCache: _trackCache,
-      );
+  AsrFiletransApi get _filetransRunner => _filetrans ??= AsrFiletransService(
+    services,
+    audioService: _legacy,
+    trackCache: _trackCache,
+  );
 
   // ---------------------------------------------------------------------------
   // 主文件名 key
@@ -523,7 +522,10 @@ class AsrState extends ChangeNotifier {
   /// 重新计算任务指向的歌词文件路径（迁移后旧路径会失效）。
   Future<void> _refreshJobPaths(AsrJob job) async {
     try {
-      final lrc = await services.lyricCache.fileForAsr(job.workId, job.trackKey);
+      final lrc = await services.lyricCache.fileForAsr(
+        job.workId,
+        job.trackKey,
+      );
       if (await lrc.exists()) job.lrcPath = lrc.path;
       final meta = await services.lyricCache.readAsrMeta(
         job.workId,
@@ -697,10 +699,7 @@ class AsrState extends ChangeNotifier {
       if (cached != null && cached.cues.isNotEmpty) {
         final lrcFile = await _safeAsrFile(work.id, lyricKey);
         final srtFile = await _safeSrtFile(work.id, lyricKey);
-        final rawSaved = await services.lyricCache.hasAsrRaw(
-          work.id,
-          lyricKey,
-        );
+        final rawSaved = await services.lyricCache.hasAsrRaw(work.id, lyricKey);
         final job = AsrJob(
           workId: work.id,
           workTitle: work.title,
@@ -1385,11 +1384,7 @@ class AsrState extends ChangeNotifier {
             createdAt: DateTime.now(),
           ),
         );
-        await services.lyricCache.writeAsrMeta(
-          job.workId,
-          job.trackKey,
-          meta,
-        );
+        await services.lyricCache.writeAsrMeta(job.workId, job.trackKey, meta);
       } catch (_) {}
       if (_disposed) return false;
       job
@@ -1477,11 +1472,7 @@ class AsrState extends ChangeNotifier {
           !meta.allowsTrack(trackKey)) {
         return false;
       }
-      return services.lyricCache.hasAsr(
-        workId,
-        lyricKey,
-        legacyKey: legacyKey,
-      );
+      return services.lyricCache.hasAsr(workId, lyricKey, legacyKey: legacyKey);
     } catch (_) {
       return false;
     }
@@ -1646,8 +1637,7 @@ class AsrState extends ChangeNotifier {
         sentenceCount: document.cues.length,
         origin: meta?.origin ?? _lyricOriginOf(job?.origin),
         model: meta?.model ?? job?.model,
-        sourceLanguageCode:
-            meta?.sourceCode ?? job?.sourceLanguageCode ?? '',
+        sourceLanguageCode: meta?.sourceCode ?? job?.sourceLanguageCode ?? '',
         sourceLanguageLabel:
             meta?.sourceLabel ?? job?.sourceLanguageLabel ?? '',
         importedFrom: meta?.importedFrom ?? job?.importedFrom,
@@ -1676,16 +1666,12 @@ class AsrState extends ChangeNotifier {
   }
 
   /// 读取字幕正文。
-  Future<SubtitleDocument?> loadSubtitleDocument(
-    int workId,
-    String lyricKey,
-  ) => loadCachedAsr(workId, lyricKey);
+  Future<SubtitleDocument?> loadSubtitleDocument(int workId, String lyricKey) =>
+      loadCachedAsr(workId, lyricKey);
 
   /// 读取原始返回数据（未美化前的 Map）。
-  Future<Map<String, dynamic>?> readRawData(
-    int workId,
-    String lyricKey,
-  ) => services.lyricCache.readAsrRaw(workId, lyricKey);
+  Future<Map<String, dynamic>?> readRawData(int workId, String lyricKey) =>
+      services.lyricCache.readAsrRaw(workId, lyricKey);
 
   /// 读取原始返回数据的可编辑 JSON 文本。
   Future<String?> readRawDataText(int workId, String lyricKey) async {
@@ -1786,7 +1772,8 @@ class AsrState extends ChangeNotifier {
             trackTitle: meta?.trackTitle ?? key,
             sentenceCount: document.cues.length,
             languageLabel:
-                meta?.sourceLabel ?? AsrLanguageOptions.labelFor(
+                meta?.sourceLabel ??
+                AsrLanguageOptions.labelFor(
                   AsrLanguageOptions.detectLanguageCode(
                     document.cues.map((cue) => cue.text).join(''),
                   ),
@@ -1832,10 +1819,7 @@ class AsrState extends ChangeNotifier {
     if (document.cues.isEmpty) return null;
     final lyricKey = LyricKey.normalize(trackTitle);
     if (lyricKey.isEmpty) {
-      throw const AsrException(
-        '无法确定歌词归属的主文件名',
-        kind: AsrErrorKind.badResponse,
-      );
+      throw const AsrException('无法确定歌词归属的主文件名', kind: AsrErrorKind.badResponse);
     }
     final sourceCode = (languageCode?.trim().isNotEmpty ?? false)
         ? languageCode!.trim().toLowerCase()
@@ -1944,7 +1928,10 @@ class AsrState extends ChangeNotifier {
     if (document.cues.isEmpty) return false;
     final lyricKey = LyricKey.normalize(trackTitle);
     if (lyricKey.isEmpty) return false;
-    final existingMeta = await services.lyricCache.readAsrMeta(workId, lyricKey);
+    final existingMeta = await services.lyricCache.readAsrMeta(
+      workId,
+      lyricKey,
+    );
     final job = _jobs[lyricKey];
     final code = (sourceCode?.trim().isNotEmpty ?? false)
         ? sourceCode!.trim().toLowerCase()
@@ -2006,7 +1993,8 @@ class AsrState extends ChangeNotifier {
             editedAt: now,
           );
     await services.lyricCache.writeAsrMeta(workId, lyricKey, meta);
-    final updatedJob = job ??
+    final updatedJob =
+        job ??
         AsrJob(
           workId: workId,
           workTitle: workTitle,
@@ -2067,11 +2055,7 @@ class AsrState extends ChangeNotifier {
   }) async {
     final raw = await readRawData(workId, lyricKey);
     if (raw == null) return null;
-    return buildDocumentFromRaw(
-      raw,
-      trackTitle: lyricKey,
-      options: options,
-    );
+    return buildDocumentFromRaw(raw, trackTitle: lyricKey, options: options);
   }
 
   /// 把原始返回数据（API JSON）解析并拆分成字幕文档。
@@ -2102,10 +2086,7 @@ class AsrState extends ChangeNotifier {
     } on AsrException {
       rethrow;
     } catch (error) {
-      throw AsrException(
-        '原始数据格式无法解析：$error',
-        kind: AsrErrorKind.badResponse,
-      );
+      throw AsrException('原始数据格式无法解析：$error', kind: AsrErrorKind.badResponse);
     }
   }
 
@@ -2118,11 +2099,7 @@ class AsrState extends ChangeNotifier {
     AsrSplitOptions? options,
   }) async {
     final entry = await subtitleEntryFor(workId, lyricKey);
-    final document = await resplitFromRaw(
-      workId,
-      lyricKey,
-      options: options,
-    );
+    final document = await resplitFromRaw(workId, lyricKey, options: options);
     if (document == null) return false;
     return saveEditedLyrics(
       workId: workId,

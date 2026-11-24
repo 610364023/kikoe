@@ -37,8 +37,7 @@ class ServerPlaylist {
   final int? likedCount;
 
   /// 系统保留歌单（`__SYS_PLAYLIST_*`）。
-  bool get isSystem =>
-      id.startsWith('__SYS_') || name.startsWith('__SYS_');
+  bool get isSystem => id.startsWith('__SYS_') || name.startsWith('__SYS_');
 
   /// 展示名：系统歌单 `__SYS_PLAYLIST_MARKED/LIKED` 显示为「我标记的 / 我喜欢的」。
   String get displayName {
@@ -60,41 +59,39 @@ class ServerPlaylist {
     String? description,
     int? privacy,
     int? worksCount,
-  }) =>
-      ServerPlaylist(
-        id: id,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        privacy: privacy ?? this.privacy,
-        userName: userName,
-        worksCount: worksCount ?? this.worksCount,
-        latestWorkId: latestWorkId,
-        mainCoverUrl: mainCoverUrl,
-        createdAt: createdAt,
-        updatedAt: updatedAt,
-        liked: liked,
-        likedCount: likedCount,
-      );
+  }) => ServerPlaylist(
+    id: id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    privacy: privacy ?? this.privacy,
+    userName: userName,
+    worksCount: worksCount ?? this.worksCount,
+    latestWorkId: latestWorkId,
+    mainCoverUrl: mainCoverUrl,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    liked: liked,
+    likedCount: likedCount,
+  );
 
-  factory ServerPlaylist.fromJson(Map<String, dynamic> json) =>
-      ServerPlaylist(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-        description: (json['description'] ?? '').toString(),
-        privacy: _asInt(json['privacy']) ?? 0,
-        userName: (json['user_name'] ?? json['userName'] ?? '').toString(),
-        worksCount: _asInt(json['works_count'] ?? json['worksCount']) ?? 0,
-        latestWorkId: _asInt(
-          json['latestWorkID'] ?? json['latestWorkId'] ?? json['latest_work_id'],
-        ),
-        mainCoverUrl: json['mainCoverUrl']?.toString(),
-        createdAt: _asDate(json['created_at'] ?? json['createdAt']),
-        updatedAt: _asDate(
-          json['updated_at'] ?? json['updatedAt'] ?? json['marked_at'],
-        ),
-        liked: json['liked'] is bool ? json['liked'] as bool : null,
-        likedCount: _asInt(json['liked_count'] ?? json['likedCount']),
-      );
+  factory ServerPlaylist.fromJson(Map<String, dynamic> json) => ServerPlaylist(
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? '').toString(),
+    description: (json['description'] ?? '').toString(),
+    privacy: _asInt(json['privacy']) ?? 0,
+    userName: (json['user_name'] ?? json['userName'] ?? '').toString(),
+    worksCount: _asInt(json['works_count'] ?? json['worksCount']) ?? 0,
+    latestWorkId: _asInt(
+      json['latestWorkID'] ?? json['latestWorkId'] ?? json['latest_work_id'],
+    ),
+    mainCoverUrl: json['mainCoverUrl']?.toString(),
+    createdAt: _asDate(json['created_at'] ?? json['createdAt']),
+    updatedAt: _asDate(
+      json['updated_at'] ?? json['updatedAt'] ?? json['marked_at'],
+    ),
+    liked: json['liked'] is bool ? json['liked'] as bool : null,
+    likedCount: _asInt(json['liked_count'] ?? json['likedCount']),
+  );
 
   static int? _asInt(dynamic value) {
     if (value is int) return value;

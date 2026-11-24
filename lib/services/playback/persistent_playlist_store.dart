@@ -26,9 +26,7 @@ class PersistentPlaylistStore extends ChangeNotifier {
       final list = data['tracks'];
       if (list is List) {
         for (final item in list.whereType<Map>()) {
-          final track = PlaybackTrack.fromJson(
-            Map<String, dynamic>.from(item),
-          );
+          final track = PlaybackTrack.fromJson(Map<String, dynamic>.from(item));
           if (track.trackKey.isEmpty) continue;
           _tracks.add(track);
         }
@@ -69,10 +67,7 @@ class PersistentPlaylistStore extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
-    _store.write({
-      'tracks': _tracks.map((e) => e.toJson()).toList(),
-    });
+    _store.write({'tracks': _tracks.map((e) => e.toJson()).toList()});
     await _store.flush();
   }
 }
-

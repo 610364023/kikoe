@@ -306,7 +306,8 @@ class DownloadsState extends ChangeNotifier {
     }
   }
 
-  Future<void> _restoreQueue() async {    Map<String, dynamic> data;
+  Future<void> _restoreQueue() async {
+    Map<String, dynamic> data;
     try {
       data = await _indexStore.read();
     } catch (_) {
@@ -536,22 +537,21 @@ class DownloadsState extends ChangeNotifier {
     List<PlayableTrack> tracks,
   ) async {
     try {
-      final updated = await DownloadManifestStore.instance.update(
-        work.id,
-        (existing) async {
-          final pending = <String>{...?existing?.pendingTrackKeys};
-          for (final track in tracks) {
-            pending.add(track.key);
-          }
-          return DownloadedWork(
-            work: work,
-            tracks: existing?.tracks ?? const <DownloadedTrack>[],
-            downloadedAt: existing?.downloadedAt ?? DateTime.now(),
-            totalBytes: existing?.totalBytes ?? 0,
-            pendingTrackKeys: pending,
-          );
-        },
-      );
+      final updated = await DownloadManifestStore.instance.update(work.id, (
+        existing,
+      ) async {
+        final pending = <String>{...?existing?.pendingTrackKeys};
+        for (final track in tracks) {
+          pending.add(track.key);
+        }
+        return DownloadedWork(
+          work: work,
+          tracks: existing?.tracks ?? const <DownloadedTrack>[],
+          downloadedAt: existing?.downloadedAt ?? DateTime.now(),
+          totalBytes: existing?.totalBytes ?? 0,
+          pendingTrackKeys: pending,
+        );
+      });
       _manifests[work.id] = updated;
     } catch (error) {
       debugPrint('[downloads] 写入待下载清单失败: $error');
@@ -779,8 +779,9 @@ class DownloadsState extends ChangeNotifier {
         work.work.id,
         (current) async {
           if (current == null) return null;
-          final index =
-              current.tracks.indexWhere((track) => track.key == trackKey);
+          final index = current.tracks.indexWhere(
+            (track) => track.key == trackKey,
+          );
           if (index < 0) return current;
           final track = current.tracks[index];
           await _deleteFile(track.localPath);
@@ -794,8 +795,10 @@ class DownloadsState extends ChangeNotifier {
             ..remove(trackKey);
           return current.copyWith(
             tracks: tracks,
-            totalBytes:
-                tracks.fold<int>(0, (sum, item) => sum + item.sizeBytes),
+            totalBytes: tracks.fold<int>(
+              0,
+              (sum, item) => sum + item.sizeBytes,
+            ),
             pendingTrackKeys: pending,
           );
         },
@@ -962,41 +965,40 @@ class DownloadsState extends ChangeNotifier {
           subtitlePath = null;
         }
       }
-      final updated = await DownloadManifestStore.instance.update(
-        task.workId,
-        (manifest) async {
-          final work = manifest?.work ?? _fallbackWork(task);
-          final existingTracks =
-              manifest?.tracks ?? const <DownloadedTrack>[];
-          final downloadedTrack = DownloadedTrack(
-            key: task.trackKey,
-            title:
-                extras.rawTitle.isEmpty ? task.trackTitle : extras.rawTitle,
-            localPath: task.localPath,
-            sizeBytes: size,
-            durationSeconds: task.durationSeconds,
-            subtitlePath: subtitlePath,
-            subtitleUrl: extras.subtitleUrl,
-            index: extras.index,
-            groupPath: extras.groupPath,
-          );
-          final tracks =
-              existingTracks.where((track) => track.key != task.trackKey).toList()
-                ..add(downloadedTrack);
-          tracks.sort((a, b) => a.index.compareTo(b.index));
-          final pending = <String>{...?manifest?.pendingTrackKeys}
-            ..remove(task.trackKey);
-          final total =
-              tracks.fold<int>(0, (sum, track) => sum + track.sizeBytes);
-          return DownloadedWork(
-            work: work,
-            tracks: tracks,
-            downloadedAt: DateTime.now(),
-            totalBytes: total,
-            pendingTrackKeys: pending,
-          );
-        },
-      );
+      final updated = await DownloadManifestStore.instance.update(task.workId, (
+        manifest,
+      ) async {
+        final work = manifest?.work ?? _fallbackWork(task);
+        final existingTracks = manifest?.tracks ?? const <DownloadedTrack>[];
+        final downloadedTrack = DownloadedTrack(
+          key: task.trackKey,
+          title: extras.rawTitle.isEmpty ? task.trackTitle : extras.rawTitle,
+          localPath: task.localPath,
+          sizeBytes: size,
+          durationSeconds: task.durationSeconds,
+          subtitlePath: subtitlePath,
+          subtitleUrl: extras.subtitleUrl,
+          index: extras.index,
+          groupPath: extras.groupPath,
+        );
+        final tracks =
+            existingTracks.where((track) => track.key != task.trackKey).toList()
+              ..add(downloadedTrack);
+        tracks.sort((a, b) => a.index.compareTo(b.index));
+        final pending = <String>{...?manifest?.pendingTrackKeys}
+          ..remove(task.trackKey);
+        final total = tracks.fold<int>(
+          0,
+          (sum, track) => sum + track.sizeBytes,
+        );
+        return DownloadedWork(
+          work: work,
+          tracks: tracks,
+          downloadedAt: DateTime.now(),
+          totalBytes: total,
+          pendingTrackKeys: pending,
+        );
+      });
       if (_disposed) return;
       _manifests[task.workId] = updated;
       _extras.remove(task.id);

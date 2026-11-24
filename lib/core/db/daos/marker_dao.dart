@@ -40,22 +40,18 @@ class MarkerDao {
 
   Future<void> upsert(PlaybackMarker marker) async {
     final db = await _db.database;
-    await db.insert(
-      'markers',
-      <String, Object?>{
-        'id': marker.id,
-        'work_id': marker.workId,
-        'work_title': marker.workTitle,
-        'track_key': marker.trackKey,
-        'track_title': marker.trackTitle,
-        'kind': marker.kind.name,
-        'name': marker.name,
-        'start_ms': marker.start.inMilliseconds,
-        'end_ms': marker.end?.inMilliseconds,
-        'created_at': marker.createdAt.millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('markers', <String, Object?>{
+      'id': marker.id,
+      'work_id': marker.workId,
+      'work_title': marker.workTitle,
+      'track_key': marker.trackKey,
+      'track_title': marker.trackTitle,
+      'kind': marker.kind.name,
+      'name': marker.name,
+      'start_ms': marker.start.inMilliseconds,
+      'end_ms': marker.end?.inMilliseconds,
+      'created_at': marker.createdAt.millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> delete(String id) async {

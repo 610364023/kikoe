@@ -31,10 +31,8 @@ void main() {
     harness.dispose();
   });
 
-  RemoteReview review(int index, {String? progress}) => RemoteReview(
-    work: TestData.work(index),
-    progress: progress,
-  );
+  RemoteReview review(int index, {String? progress}) =>
+      RemoteReview(work: TestData.work(index), progress: progress);
 
   Future<void> pumpLibrary(WidgetTester tester) async {
     await setPhoneSurface(tester);
@@ -98,7 +96,9 @@ void main() {
     expect(find.byKey(const ValueKey('library-scope-local')), findsNothing);
     expect(find.text('全部收藏'), findsNothing);
     expect(
-      tester.getRect(find.byKey(const ValueKey('review-login-required'))).bottom,
+      tester
+          .getRect(find.byKey(const ValueKey('review-login-required')))
+          .bottom,
       lessThan(floatingRect.top),
     );
 
@@ -116,8 +116,14 @@ void main() {
     await tester.pumpAndSettle();
     // 收藏页范围：五个进度 + 同一行的「歌单」。
     expect(find.byKey(const ValueKey('library-scope-reviews')), findsOneWidget);
-    expect(find.byKey(const ValueKey('library-scope-playlists')), findsOneWidget);
-    expect(find.byKey(const ValueKey('library-scope-listening')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('library-scope-playlists')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('library-scope-listening')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('library-tab-2')));
     await pumpFrames(tester, count: 6);
@@ -142,16 +148,11 @@ void main() {
     await tester.tap(chip);
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester, ms: 40);
-    expect(
-      harness.api.fetchMyReviewsCallsDetailed.last.filter,
-      'listening',
-    );
+    expect(harness.api.fetchMyReviewsCallsDetailed.last.filter, 'listening');
     await finish(tester);
   });
 
-  testWidgets('账号歌单：收藏页「歌单」范围展示、切换与新建（沿用收藏页样式）', (
-    tester,
-  ) async {
+  testWidgets('账号歌单：收藏页「歌单」范围展示、切换与新建（沿用收藏页样式）', (tester) async {
     await login(tester);
     harness.api.serverPlaylists = [
       const ServerPlaylist(

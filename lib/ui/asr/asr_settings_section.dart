@@ -122,8 +122,7 @@ class AsrSettingsSection extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color:
-                        asr.apiKey == null || asr.apiKey!.trim().isEmpty
+                    color: asr.apiKey == null || asr.apiKey!.trim().isEmpty
                         ? theme.colorScheme.error
                         : theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,

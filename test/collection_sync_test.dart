@@ -16,13 +16,12 @@ RemoteReview _remote(
   int? rating,
   String? progress = 'marked',
   DateTime? updatedAt,
-}) =>
-    RemoteReview(
-      work: work,
-      rating: rating,
-      progress: progress,
-      updatedAt: updatedAt ?? DateTime(2026, 10, 30, 12),
-    );
+}) => RemoteReview(
+  work: work,
+  rating: rating,
+  progress: progress,
+  updatedAt: updatedAt ?? DateTime(2026, 10, 30, 12),
+);
 
 Future<void> _flushAsync() async {
   await Future<void>.delayed(Duration.zero);
@@ -83,9 +82,7 @@ void main() {
       final collection = await makeCollection();
       final work = TestData.work(0);
       final updated = DateTime(2026, 10, 29, 8, 30);
-      api.myReviews = [
-        _remote(work, rating: 5, updatedAt: updated),
-      ];
+      api.myReviews = [_remote(work, rating: 5, updatedAt: updated)];
 
       await collection.syncFavorites();
 
@@ -108,9 +105,7 @@ void main() {
       await _flushAsync();
       api.putReviewCalls.clear();
 
-      api.myReviews = [
-        _remote(work, rating: 4),
-      ];
+      api.myReviews = [_remote(work, rating: 4)];
       await collection.syncFavorites();
 
       expect(collection.favorites.length, 1);
@@ -236,11 +231,7 @@ void main() {
       final callsAfterSuccess = api.fetchMyReviewsCalls;
 
       await collection.autoSyncFavorites();
-      expect(
-        api.fetchMyReviewsCalls,
-        callsAfterSuccess,
-        reason: '冷却期内自动同步应跳过',
-      );
+      expect(api.fetchMyReviewsCalls, callsAfterSuccess, reason: '冷却期内自动同步应跳过');
 
       await collection.autoSyncFavorites(force: true);
       expect(api.fetchMyReviewsCalls, callsAfterSuccess + 1);
@@ -269,10 +260,7 @@ void main() {
       final work = TestData.work(0);
 
       await collection.toggleFavorite(work);
-      await waitUntil(
-        () => api.putReviewCalls.isNotEmpty,
-        reason: '收藏推送云端',
-      );
+      await waitUntil(() => api.putReviewCalls.isNotEmpty, reason: '收藏推送云端');
       expect(api.putReviewCalls.first.workId, work.id);
       expect(api.putReviewCalls.first.progress, 'marked');
       await _flushAsync();

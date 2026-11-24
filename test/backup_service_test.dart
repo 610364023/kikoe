@@ -17,16 +17,16 @@ Work _work(int id, String title) =>
     Work(id: id, title: title, sourceId: 'RJ${id.toString().padLeft(8, '0')}');
 
 PlaybackMarker _marker(String id, int workId) => PlaybackMarker(
-      id: id,
-      workId: workId,
-      workTitle: '作品$workId',
-      trackKey: '$workId/1',
-      trackTitle: '曲目',
-      kind: MarkerKind.point,
-      name: '标记',
-      start: const Duration(seconds: 12),
-      createdAt: DateTime(2026, 11, 4),
-    );
+  id: id,
+  workId: workId,
+  workTitle: '作品$workId',
+  trackKey: '$workId/1',
+  trackTitle: '曲目',
+  kind: MarkerKind.point,
+  name: '标记',
+  start: const Duration(seconds: 12),
+  createdAt: DateTime(2026, 11, 4),
+);
 
 void main() {
   late AppSettings settings;

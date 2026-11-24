@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart' show Size, SwitchListTile, ThemeMode, ValueKey;
+import 'package:flutter/material.dart'
+    show Size, SwitchListTile, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
@@ -88,8 +89,10 @@ void main() {
     for (final mode in ['跟随系统', '浅色', '深色']) {
       expect(find.text(mode), findsOneWidget, reason: '主题模式选项 $mode');
     }
-    expect(find.byKey(const ValueKey<String>('settings-theme-mode-system')),
-        findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('settings-theme-mode-system')),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 

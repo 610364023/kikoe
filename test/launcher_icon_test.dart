@@ -33,9 +33,7 @@ Future<ByteData> _pngPixels(String path) async {
   final descriptor = await ui.ImageDescriptor.encoded(buffer);
   final codec = await descriptor.instantiateCodec();
   final frame = await codec.getNextFrame();
-  final data = await frame.image.toByteData(
-    format: ui.ImageByteFormat.rawRgba,
-  );
+  final data = await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
   expect(data, isNotNull, reason: '$path 像素解码失败');
   return data!;
 }

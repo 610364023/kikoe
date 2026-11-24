@@ -20,7 +20,7 @@
 | 质量门禁 | `flutter analyze` 0 issue；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
-| 文档更新时间 | 2026-11-24（返回键层级修复 + Android 16 模拟器验收 / alpha.11 A/B 对照；CI 测试字体解耦与 ASR 主文件名点号修复） |
+| 文档更新时间 | 2026-11-25（`dart format` 全量格式化 lib/test；前一日返回键层级、ASR 主文件名与 CI 字体解耦） |
 
 ### 0.1 文档更新契约（强制）
 

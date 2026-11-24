@@ -111,10 +111,9 @@ class PlayerCoverImage extends StatelessWidget {
         ? placeholder
         : CachedNetworkImage(
             imageUrl: imageUrl,
-            httpHeaders: context
-                .read<AppServices>()
-                .api
-                .authHeadersFor(imageUrl),
+            httpHeaders: context.read<AppServices>().api.authHeadersFor(
+              imageUrl,
+            ),
             fit: fit,
             width: width,
             height: height,
@@ -395,10 +394,9 @@ class PlayerCoverStrip extends StatelessWidget {
             ? placeholder
             : CachedNetworkImage(
                 imageUrl: imageUrl,
-                httpHeaders: context
-                    .read<AppServices>()
-                    .api
-                    .authHeadersFor(imageUrl),
+                httpHeaders: context.read<AppServices>().api.authHeadersFor(
+                  imageUrl,
+                ),
                 fit: BoxFit.cover,
                 fadeInDuration: const Duration(milliseconds: 160),
                 placeholder: (_, __) => placeholder,

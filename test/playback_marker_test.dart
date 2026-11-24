@@ -19,19 +19,18 @@ PlaybackMarker _marker({
   Duration start = const Duration(seconds: 10),
   Duration? end,
   DateTime? createdAt,
-}) =>
-    PlaybackMarker(
-      id: id,
-      workId: workId,
-      workTitle: workTitle,
-      trackKey: trackKey,
-      trackTitle: trackTitle,
-      kind: kind,
-      name: name,
-      start: start,
-      end: end,
-      createdAt: createdAt ?? DateTime(2026, 1, 1, 12),
-    );
+}) => PlaybackMarker(
+  id: id,
+  workId: workId,
+  workTitle: workTitle,
+  trackKey: trackKey,
+  trackTitle: trackTitle,
+  kind: kind,
+  name: name,
+  start: start,
+  end: end,
+  createdAt: createdAt ?? DateTime(2026, 1, 1, 12),
+);
 
 void main() {
   group('PlaybackMarker 模型', () {
@@ -116,13 +115,12 @@ void main() {
       expect(PlaybackMarker.formatTime(Duration.zero), '00:00');
       expect(PlaybackMarker.formatTime(const Duration(seconds: 65)), '01:05');
       expect(
-        PlaybackMarker.formatTime(const Duration(hours: 1, minutes: 2, seconds: 3)),
+        PlaybackMarker.formatTime(
+          const Duration(hours: 1, minutes: 2, seconds: 3),
+        ),
         '1:02:03',
       );
-      expect(
-        PlaybackMarker.formatTime(const Duration(seconds: -65)),
-        '-01:05',
-      );
+      expect(PlaybackMarker.formatTime(const Duration(seconds: -65)), '-01:05');
       expect(MarkerKind.point.label, '标记点');
       expect(MarkerKind.segment.label, '标记时间段');
 
@@ -182,16 +180,12 @@ void main() {
     test('add / forTrack 按时间升序 / forWork 按曲目分组', () async {
       await store.add(_marker(id: 'b', start: const Duration(seconds: 30)));
       await store.add(_marker(id: 'a', start: const Duration(seconds: 10)));
-      await store.add(_marker(
-        id: 'c',
-        trackKey: 'mp3/02',
-        start: const Duration(seconds: 5),
-      ));
-      await store.add(_marker(
-        id: 'd',
-        workId: 2,
-        start: const Duration(seconds: 1),
-      ));
+      await store.add(
+        _marker(id: 'c', trackKey: 'mp3/02', start: const Duration(seconds: 5)),
+      );
+      await store.add(
+        _marker(id: 'd', workId: 2, start: const Duration(seconds: 1)),
+      );
 
       expect(store.all.length, 4);
       expect(store.forTrack(1, 'mp3/01').map((e) => e.id).toList(), ['a', 'b']);
@@ -204,7 +198,9 @@ void main() {
 
     test('update / rename / remove', () async {
       await store.add(_marker(id: 'a', name: '旧名'));
-      await store.update(_marker(id: 'a', name: '更新名', start: const Duration(seconds: 20)));
+      await store.update(
+        _marker(id: 'a', name: '更新名', start: const Duration(seconds: 20)),
+      );
       expect(store.byId('a')?.name, '更新名');
       expect(store.byId('a')?.start, const Duration(seconds: 20));
 
@@ -240,10 +236,7 @@ void main() {
       final onlyWork1 =
           jsonDecode(store.exportJson(workId: 1)) as Map<String, dynamic>;
       expect((onlyWork1['markers'] as List).length, 1);
-      expect(
-        ((onlyWork1['markers'] as List).single as Map)['workId'],
-        1,
-      );
+      expect(((onlyWork1['markers'] as List).single as Map)['workId'], 1);
     });
 
     test('exportToFile 写入应用目录，内容可解析', () async {

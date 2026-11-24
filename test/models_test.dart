@@ -11,20 +11,19 @@ import 'package:kikoe/data/models/work.dart';
 import 'helpers/fixtures.dart';
 
 String _makeJwt(Map<String, dynamic> payload) {
-  String enc(Object value) => base64Url
-      .encode(utf8.encode(jsonEncode(value)))
-      .replaceAll('=', '');
+  String enc(Object value) =>
+      base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
   return '${enc({'alg': 'HS256', 'typ': 'JWT'})}.${enc(payload)}.signature';
 }
 
 WorkPage _page(int page, int pageSize, int total, List<Work> works) => WorkPage(
-      works: works,
-      pagination: Pagination(
-        currentPage: page,
-        pageSize: pageSize,
-        totalCount: total,
-      ),
-    );
+  works: works,
+  pagination: Pagination(
+    currentPage: page,
+    pageSize: pageSize,
+    totalCount: total,
+  ),
+);
 
 void main() {
   group('Work.fromJson / toJson', () {
@@ -102,7 +101,10 @@ void main() {
       expect(restored.displayCircle, original.displayCircle);
       expect(restored.vas.length, original.vas.length);
       expect(restored.tags.length, original.tags.length);
-      expect(restored.languageEditions.length, original.languageEditions.length);
+      expect(
+        restored.languageEditions.length,
+        original.languageEditions.length,
+      );
       expect(restored.thumbnailCoverUrl, original.thumbnailCoverUrl);
       expect(restored.samCoverUrl, original.samCoverUrl);
       expect(restored.mainCoverUrl, original.mainCoverUrl);
@@ -124,12 +126,18 @@ void main() {
     });
 
     test('durationLabel 分档', () {
-      expect(const Work(id: 1, title: 'x', durationSeconds: 30).durationLabel,
-          '30 秒');
-      expect(const Work(id: 1, title: 'x', durationSeconds: 90).durationLabel,
-          '1 分钟');
-      expect(const Work(id: 1, title: 'x', durationSeconds: 3660).durationLabel,
-          '1 小时 1 分钟');
+      expect(
+        const Work(id: 1, title: 'x', durationSeconds: 30).durationLabel,
+        '30 秒',
+      );
+      expect(
+        const Work(id: 1, title: 'x', durationSeconds: 90).durationLabel,
+        '1 分钟',
+      );
+      expect(
+        const Work(id: 1, title: 'x', durationSeconds: 3660).durationLabel,
+        '1 小时 1 分钟',
+      );
     });
 
     test('copyWith', () {
@@ -186,7 +194,8 @@ void main() {
 
     test('Circle.fromJson', () {
       final circle = Circle.fromJson(
-          Fixtures.work2Json()['circle'] as Map<String, dynamic>);
+        Fixtures.work2Json()['circle'] as Map<String, dynamic>,
+      );
       expect(circle.id, 42470);
       expect(circle.name, '悪女名鑑(常世常闇所々)');
       expect(circle.sourceId, 'RG42470');
@@ -207,9 +216,13 @@ void main() {
       expect(restored.lang, edition.lang);
       expect(restored.workno, edition.workno);
       expect(
-          const LanguageEdition(lang: 'JPN', label: '日本語', workno: 'RJ1')
-              .isChinese,
-          isFalse);
+        const LanguageEdition(
+          lang: 'JPN',
+          label: '日本語',
+          workno: 'RJ1',
+        ).isChinese,
+        isFalse,
+      );
     });
   });
 
@@ -222,9 +235,13 @@ void main() {
       expect(last.hasMore, isFalse);
       expect(last.totalPages, 5);
       expect(
-          const Pagination(currentPage: 1, pageSize: 0, totalCount: 100)
-              .totalPages,
-          0);
+        const Pagination(
+          currentPage: 1,
+          pageSize: 0,
+          totalCount: 100,
+        ).totalPages,
+        0,
+      );
       expect(Pagination.empty.hasMore, isFalse);
     });
 
@@ -291,8 +308,11 @@ void main() {
       expect(audio.displayTitle, '视频1 第一次做爱');
       expect(audio.key, '1707990/1965687');
       expect(audio.playableUrl, contains('/media/stream/'));
-      expect(audio.lowQualityUrl, audio.playableUrl,
-          reason: 'streamLowQualityUrl 为空时回退原始地址');
+      expect(
+        audio.lowQualityUrl,
+        audio.playableUrl,
+        reason: 'streamLowQualityUrl 为空时回退原始地址',
+      );
     });
 
     test('toJson → fromJson 往返', () {
@@ -350,11 +370,16 @@ void main() {
       expect(tracks.first.rawTitle, 'Track1 青梅竹马与女友.mp3');
       expect(tracks.first.groupPath, ['复仇式绿奴play', 'mp3']);
       expect(tracks.first.groupLabel, '复仇式绿奴play / mp3');
-      expect(tracks.first.subtitleUrl,
-          startsWith('https://api.asmr.one/api/media/stream/1707990/'));
+      expect(
+        tracks.first.subtitleUrl,
+        startsWith('https://api.asmr.one/api/media/stream/1707990/'),
+      );
       expect(tracks.first.url, contains('raw.kiko-play-niptan.one'));
       expect(tracks.first.durationSeconds, 571.92);
-      expect(tracks.first.duration, const Duration(seconds: 571, milliseconds: 920));
+      expect(
+        tracks.first.duration,
+        const Duration(seconds: 571, milliseconds: 920),
+      );
       expect(tracks.first.work, same(work));
       for (var i = 0; i < tracks.length; i++) {
         expect(tracks[i].index, i);
@@ -380,8 +405,11 @@ void main() {
       ]);
       expect(tracks.length, 4);
       expect(tracks[0].subtitle?.title, '01.vtt');
-      expect(tracks[1].subtitle?.title, '02_zh.vtt',
-          reason: '标题不完全一致时按标题+时长相似度匹配');
+      expect(
+        tracks[1].subtitle?.title,
+        '02_zh.vtt',
+        reason: '标题不完全一致时按标题+时长相似度匹配',
+      );
       expect(tracks[2].subtitle?.title, '03.mp3.vtt');
       expect(tracks[3].hasSubtitle, isFalse, reason: '相似度不足不强行配对');
     });
@@ -416,61 +444,85 @@ void main() {
         TrackNode(type: 'audio', title: 'Track2.mp3'),
         TrackNode(type: 'audio', title: 'Track1.mp3'),
       ]);
-      expect(
-          tracks.map((t) => t.rawTitle).toList(),
-          ['Track1.mp3', 'Track2.mp3', 'Track10.mp3']);
+      expect(tracks.map((t) => t.rawTitle).toList(), [
+        'Track1.mp3',
+        'Track2.mp3',
+        'Track10.mp3',
+      ]);
       expect(tracks.map((t) => t.index), [0, 1, 2]);
     });
 
     test('dedupeVersions：默认保留压缩版，preferLossless 保留无损版', () {
       final tracks = TrackTreeParser.parse(work, const [
+        TrackNode(type: 'audio', title: 'Track1 A.mp3', durationSeconds: 100),
         TrackNode(
-            type: 'audio', title: 'Track1 A.mp3', durationSeconds: 100),
-        TrackNode(type: 'text', title: 'Track1 A.mp3.vtt', durationSeconds: 100),
+          type: 'text',
+          title: 'Track1 A.mp3.vtt',
+          durationSeconds: 100,
+        ),
+        TrackNode(type: 'audio', title: 'Track1 A.wav', durationSeconds: 100),
         TrackNode(
-            type: 'audio', title: 'Track1 A.wav', durationSeconds: 100),
-        TrackNode(type: 'text', title: 'Track1 A.wav.vtt', durationSeconds: 100),
-        TrackNode(
-            type: 'audio', title: 'Track2 B.mp3', durationSeconds: 200),
-        TrackNode(
-            type: 'audio', title: 'Track2 B.wav', durationSeconds: 200),
+          type: 'text',
+          title: 'Track1 A.wav.vtt',
+          durationSeconds: 100,
+        ),
+        TrackNode(type: 'audio', title: 'Track2 B.mp3', durationSeconds: 200),
+        TrackNode(type: 'audio', title: 'Track2 B.wav', durationSeconds: 200),
       ]);
       expect(tracks.length, 4);
       final deduped = TrackTreeParser.dedupeVersions(tracks);
       expect(deduped.length, 2);
-      expect(deduped.map((t) => t.rawTitle).toList(),
-          ['Track1 A.mp3', 'Track2 B.mp3']);
+      expect(deduped.map((t) => t.rawTitle).toList(), [
+        'Track1 A.mp3',
+        'Track2 B.mp3',
+      ]);
       expect(deduped.every((t) => t.rawTitle.endsWith('.mp3')), isTrue);
       expect(deduped.map((t) => t.index).toList(), [0, 1]);
       expect(deduped.first.hasSubtitle, isTrue);
-      final lossless =
-          TrackTreeParser.dedupeVersions(tracks, preferLossless: true);
+      final lossless = TrackTreeParser.dedupeVersions(
+        tracks,
+        preferLossless: true,
+      );
       expect(lossless.length, 2);
       expect(lossless.every((t) => t.rawTitle.endsWith('.wav')), isTrue);
       expect(lossless.first.index, 0);
       // 无重复版本时原样返回。
-      expect(identical(TrackTreeParser.dedupeVersions(deduped), deduped), isTrue);
+      expect(
+        identical(TrackTreeParser.dedupeVersions(deduped), deduped),
+        isTrue,
+      );
       expect(TrackTreeParser.dedupeVersions(const []), isEmpty);
     });
 
     test('文件夹递归与空树', () {
       final tracks = TrackTreeParser.parse(work, const [
-        TrackNode(type: 'folder', title: 'A', children: [
-          TrackNode(type: 'audio', title: 'a1.mp3'),
-        ]),
-        TrackNode(type: 'folder', title: 'B', children: [
-          TrackNode(type: 'folder', title: 'C', children: [
-            TrackNode(type: 'audio', title: 'c1.mp3'),
-          ]),
-        ]),
+        TrackNode(
+          type: 'folder',
+          title: 'A',
+          children: [TrackNode(type: 'audio', title: 'a1.mp3')],
+        ),
+        TrackNode(
+          type: 'folder',
+          title: 'B',
+          children: [
+            TrackNode(
+              type: 'folder',
+              title: 'C',
+              children: [TrackNode(type: 'audio', title: 'c1.mp3')],
+            ),
+          ],
+        ),
       ]);
       expect(tracks.length, 2);
       expect(tracks[0].groupLabel, 'A');
       expect(tracks[1].groupLabel, 'B / C');
       expect(TrackTreeParser.parse(work, const []), isEmpty);
-      expect(TrackTreeParser.parse(work, const [
-        TrackNode(type: 'image', title: 'x.jpg'),
-      ]), isEmpty);
+      expect(
+        TrackTreeParser.parse(work, const [
+          TrackNode(type: 'image', title: 'x.jpg'),
+        ]),
+        isEmpty,
+      );
     });
   });
 
@@ -706,8 +758,10 @@ void main() {
       expect(restoredTrack.subtitleUrl, track.subtitleUrl);
       expect(restoredTrack.index, 0);
       expect(restoredTrack.groupPath, 'mp3');
-      expect(const DownloadedTrack(key: '', title: '', localPath: '').hasLocalFile,
-          isFalse);
+      expect(
+        const DownloadedTrack(key: '', title: '', localPath: '').hasLocalFile,
+        isFalse,
+      );
 
       final downloadedAt = DateTime.parse('2026-02-03T04:05:06');
       final work2 = DownloadedWork(
@@ -741,8 +795,10 @@ void main() {
   group('CollectionState 数据模型', () {
     test('FavoriteEntry 往返', () {
       final work = Work.fromJson(Fixtures.workJson());
-      final entry =
-          FavoriteEntry(work: work, addedAt: DateTime.parse('2026-01-01T00:00:00'));
+      final entry = FavoriteEntry(
+        work: work,
+        addedAt: DateTime.parse('2026-01-01T00:00:00'),
+      );
       final restored = FavoriteEntry.fromJson(entry.toJson());
       expect(restored.work.id, work.id);
       expect(restored.work.title, work.title);
@@ -831,9 +887,8 @@ void main() {
 
   group('Auth 模型', () {
     test('AuthSession 解析 JWT 过期时间与用户', () {
-      final exp = DateTime.now()
-          .add(const Duration(hours: 2))
-          .millisecondsSinceEpoch ~/
+      final exp =
+          DateTime.now().add(const Duration(hours: 2)).millisecondsSinceEpoch ~/
           1000;
       final token = _makeJwt({'exp': exp, 'name': 'alice'});
       final session = AuthSession.fromJson({
@@ -851,11 +906,14 @@ void main() {
     });
 
     test('过期 token 与无 JWT 的纯 token', () {
-      final past = DateTime.now()
-          .subtract(const Duration(hours: 1))
-          .millisecondsSinceEpoch ~/
+      final past =
+          DateTime.now()
+              .subtract(const Duration(hours: 1))
+              .millisecondsSinceEpoch ~/
           1000;
-      final expired = AuthSession.fromJson({'token': _makeJwt({'exp': past})});
+      final expired = AuthSession.fromJson({
+        'token': _makeJwt({'exp': past}),
+      });
       expect(expired.isExpired, isTrue);
       final plain = AuthSession.fromJson({'token': 'plain-token'});
       expect(plain.expiresAt, isNull);
@@ -865,9 +923,8 @@ void main() {
     });
 
     test('toJson / fromStored 往返与非法输入', () {
-      final exp = DateTime.now()
-          .add(const Duration(hours: 1))
-          .millisecondsSinceEpoch ~/
+      final exp =
+          DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch ~/
           1000;
       final session = AuthSession.fromJson({
         'token': _makeJwt({'exp': exp}),
@@ -884,8 +941,10 @@ void main() {
       expect(AuthSession.fromStored(''), isNull);
       expect(AuthSession.fromStored('not-json'), isNull);
       expect(AuthSession.fromStored('{"token":""}'), isNull);
-      expect(AuthSession.fromStored('{"token":"t","user":{"name":"c"}}'),
-          isNotNull);
+      expect(
+        AuthSession.fromStored('{"token":"t","user":{"name":"c"}}'),
+        isNotNull,
+      );
       expect(AuthSession.fromStored('[]'), isNull);
     });
 

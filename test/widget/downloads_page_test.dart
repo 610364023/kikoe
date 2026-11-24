@@ -77,9 +77,7 @@ void main() {
 
   testWidgets('进行中任务支持暂停 / 取消操作', (tester) async {
     await setPhoneSurface(tester);
-    downloads.fakeTasks = [
-      TestData.downloadTask(),
-    ];
+    downloads.fakeTasks = [TestData.downloadTask()];
     await tester.pumpWidget(harness.app(const DownloadsPage()));
     await pumpFrames(tester, count: 8);
     await settleRealAsync(tester);

@@ -821,7 +821,9 @@ class AsrFiletransService implements AsrFiletransApi {
       AsrProgressUpdate(
         status: AsrJobStatus.finalizing,
         progress: finalizeProgress,
-        message: splitLongLines ? '正在生成并拆分 LRC / SRT 字幕…' : '正在生成 LRC / SRT 字幕…',
+        message: splitLongLines
+            ? '正在生成并拆分 LRC / SRT 字幕…'
+            : '正在生成 LRC / SRT 字幕…',
         taskId: taskId,
       ),
     );

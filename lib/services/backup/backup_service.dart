@@ -95,9 +95,7 @@ class BackupService {
     }
     final schema = int.tryParse('${data['schema'] ?? 1}') ?? 1;
     if (schema > schemaVersion) {
-      throw BackupException(
-        '备份版本过新（schema $schema），请先升级应用后再导入',
-      );
+      throw BackupException('备份版本过新（schema $schema），请先升级应用后再导入');
     }
     final favorites = _parseList(data['favorites'], FavoriteEntry.fromJson);
     final playlists = _parseList(data['playlists'], LocalPlaylist.fromJson);

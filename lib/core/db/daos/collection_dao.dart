@@ -132,7 +132,9 @@ class CollectionDao {
     final byPlaylist = <String, List<WorkJson>>{};
     for (final item in items) {
       final id = (item['playlist_id'] as String?) ?? '';
-      byPlaylist.putIfAbsent(id, () => <WorkJson>[]).add(
+      byPlaylist
+          .putIfAbsent(id, () => <WorkJson>[])
+          .add(
             WorkJson(
               position: (item['position'] as int?) ?? 0,
               json: (item['work_json'] as String?) ?? '{}',
@@ -146,8 +148,9 @@ class CollectionDao {
           name: (row['name'] as String?) ?? '',
           description: (row['description'] as String?) ?? '',
           works: <Work>[
-            for (final item in (byPlaylist[(row['id'] as String?) ?? ''] ??
-                const <WorkJson>[]))
+            for (final item
+                in (byPlaylist[(row['id'] as String?) ?? ''] ??
+                    const <WorkJson>[]))
               _workFromJson(item.json),
           ],
           createdAt: DateTime.fromMillisecondsSinceEpoch(
@@ -163,17 +166,13 @@ class CollectionDao {
   Future<void> savePlaylist(LocalPlaylist playlist) async {
     final db = await _db.database;
     await db.transaction((txn) async {
-      await txn.insert(
-        'playlists',
-        <String, Object?>{
-          'id': playlist.id,
-          'name': playlist.name,
-          'description': playlist.description,
-          'created_at': playlist.createdAt.millisecondsSinceEpoch,
-          'updated_at': playlist.updatedAt.millisecondsSinceEpoch,
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await txn.insert('playlists', <String, Object?>{
+        'id': playlist.id,
+        'name': playlist.name,
+        'description': playlist.description,
+        'created_at': playlist.createdAt.millisecondsSinceEpoch,
+        'updated_at': playlist.updatedAt.millisecondsSinceEpoch,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       await txn.delete(
         'playlist_items',
         where: 'playlist_id = ?',
@@ -182,16 +181,12 @@ class CollectionDao {
       final batch = txn.batch();
       for (var index = 0; index < playlist.works.length; index++) {
         final work = playlist.works[index];
-        batch.insert(
-          'playlist_items',
-          <String, Object?>{
-            'playlist_id': playlist.id,
-            'work_id': work.id,
-            'position': index,
-            'work_json': jsonEncode(work.toJson()),
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        batch.insert('playlist_items', <String, Object?>{
+          'playlist_id': playlist.id,
+          'work_id': work.id,
+          'position': index,
+          'work_json': jsonEncode(work.toJson()),
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await batch.commit(noResult: true);
     });
@@ -207,26 +202,26 @@ class CollectionDao {
   // ---------------------------------------------------------------------------
 
   Map<String, Object?> _favoriteRow(FavoriteEntry entry) => <String, Object?>{
-        'work_id': entry.work.id,
-        'work_json': jsonEncode(entry.work.toJson()),
-        'added_at': entry.addedAt.millisecondsSinceEpoch,
-        'cloud_rating': entry.cloudRating,
-        'cloud_progress': entry.cloudProgress,
-        'cloud_updated_at': entry.cloudUpdatedAt?.millisecondsSinceEpoch,
-        'cloud_synced': entry.cloudSynced ? 1 : 0,
-      };
+    'work_id': entry.work.id,
+    'work_json': jsonEncode(entry.work.toJson()),
+    'added_at': entry.addedAt.millisecondsSinceEpoch,
+    'cloud_rating': entry.cloudRating,
+    'cloud_progress': entry.cloudProgress,
+    'cloud_updated_at': entry.cloudUpdatedAt?.millisecondsSinceEpoch,
+    'cloud_synced': entry.cloudSynced ? 1 : 0,
+  };
 
   Map<String, Object?> _historyRow(HistoryEntry entry) => <String, Object?>{
-        'work_id': entry.work.id,
-        'work_json': jsonEncode(entry.work.toJson()),
-        'track_key': entry.trackKey,
-        'track_title': entry.trackTitle,
-        'track_index': entry.trackIndex,
-        'track_count': entry.trackCount,
-        'position_ms': entry.positionMs,
-        'duration_ms': entry.durationMs,
-        'updated_at': entry.updatedAt.millisecondsSinceEpoch,
-      };
+    'work_id': entry.work.id,
+    'work_json': jsonEncode(entry.work.toJson()),
+    'track_key': entry.trackKey,
+    'track_title': entry.trackTitle,
+    'track_index': entry.trackIndex,
+    'track_count': entry.trackCount,
+    'position_ms': entry.positionMs,
+    'duration_ms': entry.durationMs,
+    'updated_at': entry.updatedAt.millisecondsSinceEpoch,
+  };
 
   Work _workFromJson(Object? raw) {
     if (raw is String && raw.trim().isNotEmpty) {

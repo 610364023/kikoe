@@ -56,7 +56,10 @@ void main() {
         Scaffold(
           body: SingleChildScrollView(
             child: Center(
-              child: SizedBox(width: width, child: WorkCard(work: work)),
+              child: SizedBox(
+                width: width,
+                child: WorkCard(work: work),
+              ),
             ),
           ),
         ),
@@ -279,10 +282,16 @@ void main() {
     );
 
     // 编号 / 日期实际渲染字号一致，且基础 11sp 的放大幅度封顶 1.2×。
-    final workNoSize =
-        tester.renderObject<RenderParagraph>(workNoFinder).text.style?.fontSize;
-    final dateSize =
-        tester.renderObject<RenderParagraph>(dateFinder).text.style?.fontSize;
+    final workNoSize = tester
+        .renderObject<RenderParagraph>(workNoFinder)
+        .text
+        .style
+        ?.fontSize;
+    final dateSize = tester
+        .renderObject<RenderParagraph>(dateFinder)
+        .text
+        .style
+        ?.fontSize;
     expect(workNoSize, isNotNull);
     expect(dateSize, workNoSize);
     expect(workNoSize!, greaterThan(0));
@@ -309,10 +318,16 @@ void main() {
     expect(find.text(work.workNo), findsOneWidget);
     expect(find.text('2026-10-01'), findsOneWidget);
     // 窄卡片 + 超大字号下两侧仍共用同一个最终字号（一起缩小，不出现一大一小）。
-    final workNoSize =
-        tester.renderObject<RenderParagraph>(workNoFinder).text.style?.fontSize;
-    final dateSize =
-        tester.renderObject<RenderParagraph>(dateFinder).text.style?.fontSize;
+    final workNoSize = tester
+        .renderObject<RenderParagraph>(workNoFinder)
+        .text
+        .style
+        ?.fontSize;
+    final dateSize = tester
+        .renderObject<RenderParagraph>(dateFinder)
+        .text
+        .style
+        ?.fontSize;
     expect(workNoSize, dateSize);
     expect(workNoSize, greaterThan(0));
   });
@@ -334,9 +349,7 @@ void main() {
         width: item.width,
       );
       final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
-      final workNoFinder = find.byKey(
-        ValueKey('work-card-workno-${work.id}'),
-      );
+      final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
       final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
       expect(workNoFinder, findsOneWidget);
       expect(dateFinder, findsOneWidget);
@@ -352,10 +365,7 @@ void main() {
       expect(workNoText.style?.color, scheme.onSurfaceVariant);
       expect(dateText.style?.color, scheme.onSurfaceVariant);
       expect(workNoText.style!.fontSize!, greaterThan(0));
-      expect(
-        workNoText.style!.fontSize!,
-        lessThanOrEqualTo(11 * 1.2 + 0.01),
-      );
+      expect(workNoText.style!.fontSize!, lessThanOrEqualTo(11 * 1.2 + 0.01));
       expect(tester.takeException(), isNull);
     }
   });

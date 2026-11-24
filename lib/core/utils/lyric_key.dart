@@ -89,10 +89,7 @@ class LyricKey {
   static String normalize(String titleOrFileName) {
     final stem = stemOf(titleOrFileName);
     if (stem.isEmpty) return '';
-    return stem
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim()
-        .toLowerCase();
+    return stem.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
   }
 
   /// 取扩展名（小写，不含点）；没有扩展名返回空字符串。

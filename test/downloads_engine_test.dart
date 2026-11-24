@@ -346,10 +346,11 @@ void main() {
       refresh: true,
     );
     expect(manifest, isNotNull);
-    expect(
-      manifest!.tracks.map((track) => track.key).toSet(),
-      {'14006/1', '14006/2', '14006/3'},
-    );
+    expect(manifest!.tracks.map((track) => track.key).toSet(), {
+      '14006/1',
+      '14006/2',
+      '14006/3',
+    });
     for (final track in manifest.tracks) {
       expect(File(track.localPath).existsSync(), isTrue);
     }

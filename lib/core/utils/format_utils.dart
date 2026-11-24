@@ -18,7 +18,8 @@ class FormatUtils {
     if (hours > 0 && showHours) {
       return '$hours:${_two(minutes)}:${_two(seconds)}';
     }
-    return '${_two(minutes + hours * 60)}:${_two(seconds)}';  }
+    return '${_two(minutes + hours * 60)}:${_two(seconds)}';
+  }
 
   /// 秒（double/int）转时长文案。
   static String durationSeconds(num? seconds, {bool showHours = true}) {
@@ -134,14 +135,12 @@ class FormatUtils {
   }
 
   /// 进度百分比，0-100。
-  static int percent(double ratio) =>
-      (ratio.clamp(0.0, 1.0) * 100).round();
+  static int percent(double ratio) => (ratio.clamp(0.0, 1.0) * 100).round();
 
   static String percentText(double ratio) => '${percent(ratio)}%';
 
   static String _two(int value) => value.toString().padLeft(2, '0');
 
   /// 把秒数向下取整到最近的 5 秒（用于显示）。
-  static int floorSeconds(num seconds) =>
-      math.max(0, seconds.toInt());
+  static int floorSeconds(num seconds) => math.max(0, seconds.toInt());
 }

@@ -520,7 +520,8 @@ class _FinishedJobCard extends StatelessWidget {
     );
   }
 
-  Future<void> _openWork(BuildContext context) async {    final raw = job.workJson;
+  Future<void> _openWork(BuildContext context) async {
+    final raw = job.workJson;
     if (raw == null) return;
     try {
       final work = Work.fromJson(Map<String, dynamic>.from(raw));

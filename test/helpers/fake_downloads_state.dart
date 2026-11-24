@@ -28,17 +28,18 @@ class FakeDownloadsState extends DownloadsState {
       fakeTasks.where((t) => t.status.isActive).toList();
 
   @override
-  List<DownloadTask> get runningTasks => fakeTasks
-      .where((t) => t.status == DownloadStatus.downloading)
-      .toList();
+  List<DownloadTask> get runningTasks =>
+      fakeTasks.where((t) => t.status == DownloadStatus.downloading).toList();
 
   @override
   List<DownloadTask> get ongoingTasks => fakeTasks
-      .where((t) =>
-          t.status == DownloadStatus.queued ||
-          t.status == DownloadStatus.downloading ||
-          t.status == DownloadStatus.paused ||
-          t.status == DownloadStatus.failed)
+      .where(
+        (t) =>
+            t.status == DownloadStatus.queued ||
+            t.status == DownloadStatus.downloading ||
+            t.status == DownloadStatus.paused ||
+            t.status == DownloadStatus.failed,
+      )
       .toList();
 
   @override
@@ -79,8 +80,8 @@ class FakeDownloadsState extends DownloadsState {
       fakeTasks.any((t) => t.trackKey == trackKey && t.status.isActive);
 
   @override
-  bool isTrackDownloaded(String trackKey) => fakeDownloadedWorks
-      .any((w) => w.tracks.any((t) => t.key == trackKey));
+  bool isTrackDownloaded(String trackKey) =>
+      fakeDownloadedWorks.any((w) => w.tracks.any((t) => t.key == trackKey));
 
   @override
   bool isWorkDownloaded(int workId) =>

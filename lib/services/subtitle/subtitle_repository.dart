@@ -6,8 +6,8 @@ import 'lyric_cache.dart';
 /// 字幕仓库：网络获取 → 解析 → 缓存，供播放器 / ASR / 详情页共用。
 class SubtitleRepository {
   SubtitleRepository({required KikoeruApi api, required LyricCache cache})
-      : _api = api,
-        _cache = cache;
+    : _api = api,
+      _cache = cache;
 
   final KikoeruApi _api;
   final LyricCache _cache;

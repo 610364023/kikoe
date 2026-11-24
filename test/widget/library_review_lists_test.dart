@@ -1,6 +1,5 @@
 // 资料库收藏页：「我的评价 / 我的进度」服务端列表统一使用卡片流。
-import 'package:flutter/material.dart'
-    show Icons, ValueKey;
+import 'package:flutter/material.dart' show Icons, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/data/models/review.dart';
 import 'package:kikoe/ui/common/work_card.dart';

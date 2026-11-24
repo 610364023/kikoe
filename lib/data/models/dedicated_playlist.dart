@@ -125,7 +125,9 @@ class PlaylistEntry {
     subtitleUrl: json['subtitleUrl']?.toString(),
     coverUrl: json['coverUrl']?.toString(),
     localPath: json['localPath']?.toString(),
-    duration: Duration(milliseconds: int.tryParse('${json['durationMs']}') ?? 0),
+    duration: Duration(
+      milliseconds: int.tryParse('${json['durationMs']}') ?? 0,
+    ),
     groupPath: (json['groupPath'] ?? '').toString(),
     quality: (json['quality'] ?? 'high').toString(),
     trackIndex: int.tryParse('${json['trackIndex']}') ?? 0,

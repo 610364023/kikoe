@@ -458,9 +458,7 @@ void main() {
     addTearDown(asr.dispose);
     await pumpSheet(tester, asr);
 
-    final importButton = find.byKey(
-      const ValueKey<String>('asr-sheet-import'),
-    );
+    final importButton = find.byKey(const ValueKey<String>('asr-sheet-import'));
     expect(importButton, findsOneWidget);
     await tester.tap(importButton);
     await tester.pump();

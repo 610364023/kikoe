@@ -117,16 +117,24 @@ void main() {
       expect(cues.single.text, text);
       expectWellFormed(cues);
       expect(cues.single.start, Duration.zero);
-      expect(cues.single.end, Duration(milliseconds: sentence.words.last.endMs));
+      expect(
+        cues.single.end,
+        Duration(milliseconds: sentence.words.last.endMs),
+      );
 
-      final split = AsrLineSplitter.split(<AsrTimedSentence>[sentence],
-          options: const AsrSplitOptions(maxLineUnits: 20));
+      final split = AsrLineSplitter.split(<AsrTimedSentence>[
+        sentence,
+      ], options: const AsrSplitOptions(maxLineUnits: 20));
       expect(split.length, 2);
       expect(split.map((c) => c.text).join(), text);
       expectNoLineEndPunctuation(split);
       expectWellFormed(split);
       for (final cue in split) {
-        expect(units(cue.text), lessThanOrEqualTo(20 * 1.15 + 1e-9), reason: cue.text);
+        expect(
+          units(cue.text),
+          lessThanOrEqualTo(20 * 1.15 + 1e-9),
+          reason: cue.text,
+        );
       }
     });
 
@@ -208,8 +216,9 @@ void main() {
           AsrTimedWord(text: after, beginMs: 3000, endMs: 5000),
         ],
       );
-      final cues = AsrLineSplitter.split(<AsrTimedSentence>[sentence],
-          options: const AsrSplitOptions(maxLineUnits: 30));
+      final cues = AsrLineSplitter.split(<AsrTimedSentence>[
+        sentence,
+      ], options: const AsrSplitOptions(maxLineUnits: 30));
       expect(cues.length, 2);
       expect(cues.first.text, before);
       expect(cues.first.start, Duration.zero);
@@ -307,7 +316,8 @@ void main() {
       expectNoLineEndPunctuation(cues);
       final joined = cues.map((c) => c.text).join();
       // 行末标点会被去掉，行内标点保留：去掉标点后内容必须完整。
-      String withoutPunct(String value) => value.replaceAll(RegExp(r'[。、]'), '');
+      String withoutPunct(String value) =>
+          value.replaceAll(RegExp(r'[。、]'), '');
       expect(squeeze(withoutPunct(joined)), squeeze(withoutPunct(text)));
       // 每行都必须含有假名 / 汉字，不允许纯标点成行。
       final letters = RegExp(r'[ぁ-んァ-ヶ一-龠]');
@@ -374,26 +384,10 @@ void main() {
   group('时间规范化', () {
     test('负数 / end<=begin / 重叠输入被规范化为单调不重叠', () {
       final cues = AsrLineSplitter.split(<AsrTimedSentence>[
-        const AsrTimedSentence(
-          text: '这是第一句的完整内容',
-          beginMs: 0,
-          endMs: 500,
-        ),
-        const AsrTimedSentence(
-          text: '这是第二句的完整内容',
-          beginMs: 200,
-          endMs: 800,
-        ),
-        const AsrTimedSentence(
-          text: '这是第三句的完整内容',
-          beginMs: -300,
-          endMs: -200,
-        ),
-        const AsrTimedSentence(
-          text: '这是第四句的完整内容',
-          beginMs: 1000,
-          endMs: 1000,
-        ),
+        const AsrTimedSentence(text: '这是第一句的完整内容', beginMs: 0, endMs: 500),
+        const AsrTimedSentence(text: '这是第二句的完整内容', beginMs: 200, endMs: 800),
+        const AsrTimedSentence(text: '这是第三句的完整内容', beginMs: -300, endMs: -200),
+        const AsrTimedSentence(text: '这是第四句的完整内容', beginMs: 1000, endMs: 1000),
       ]);
       expectWellFormed(cues);
       expect(

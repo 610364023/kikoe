@@ -81,23 +81,91 @@ Map<String, dynamic> _rawJson() => <String, dynamic>{
           'words': <dynamic>[
             <String, dynamic>{'begin_time': 0, 'end_time': 300, 'text': '嗯'},
             <String, dynamic>{'begin_time': 500, 'end_time': 900, 'text': '今天'},
-            <String, dynamic>{'begin_time': 1000, 'end_time': 1300, 'text': '的'},
-            <String, dynamic>{'begin_time': 1400, 'end_time': 1900, 'text': '雨'},
-            <String, dynamic>{'begin_time': 2000, 'end_time': 2500, 'text': '很'},
-            <String, dynamic>{'begin_time': 2600, 'end_time': 3100, 'text': '大'},
-            <String, dynamic>{'begin_time': 3500, 'end_time': 4000, 'text': '我们'},
-            <String, dynamic>{'begin_time': 4100, 'end_time': 4500, 'text': '要不要'},
-            <String, dynamic>{'begin_time': 4600, 'end_time': 5100, 'text': '一起'},
-            <String, dynamic>{'begin_time': 5200, 'end_time': 5800, 'text': '听'},
-            <String, dynamic>{'begin_time': 5900, 'end_time': 6500, 'text': '点什么'},
-            <String, dynamic>{'begin_time': 7000, 'end_time': 7400, 'text': '如果'},
-            <String, dynamic>{'begin_time': 7500, 'end_time': 7900, 'text': '明天'},
-            <String, dynamic>{'begin_time': 8000, 'end_time': 8400, 'text': '还是'},
-            <String, dynamic>{'begin_time': 8500, 'end_time': 8900, 'text': '这样'},
-            <String, dynamic>{'begin_time': 9000, 'end_time': 9400, 'text': '我们'},
-            <String, dynamic>{'begin_time': 9500, 'end_time': 9900, 'text': '就在家'},
-            <String, dynamic>{'begin_time': 10000, 'end_time': 10400, 'text': '待着'},
-            <String, dynamic>{'begin_time': 10500, 'end_time': 11000, 'text': '吧'},
+            <String, dynamic>{
+              'begin_time': 1000,
+              'end_time': 1300,
+              'text': '的',
+            },
+            <String, dynamic>{
+              'begin_time': 1400,
+              'end_time': 1900,
+              'text': '雨',
+            },
+            <String, dynamic>{
+              'begin_time': 2000,
+              'end_time': 2500,
+              'text': '很',
+            },
+            <String, dynamic>{
+              'begin_time': 2600,
+              'end_time': 3100,
+              'text': '大',
+            },
+            <String, dynamic>{
+              'begin_time': 3500,
+              'end_time': 4000,
+              'text': '我们',
+            },
+            <String, dynamic>{
+              'begin_time': 4100,
+              'end_time': 4500,
+              'text': '要不要',
+            },
+            <String, dynamic>{
+              'begin_time': 4600,
+              'end_time': 5100,
+              'text': '一起',
+            },
+            <String, dynamic>{
+              'begin_time': 5200,
+              'end_time': 5800,
+              'text': '听',
+            },
+            <String, dynamic>{
+              'begin_time': 5900,
+              'end_time': 6500,
+              'text': '点什么',
+            },
+            <String, dynamic>{
+              'begin_time': 7000,
+              'end_time': 7400,
+              'text': '如果',
+            },
+            <String, dynamic>{
+              'begin_time': 7500,
+              'end_time': 7900,
+              'text': '明天',
+            },
+            <String, dynamic>{
+              'begin_time': 8000,
+              'end_time': 8400,
+              'text': '还是',
+            },
+            <String, dynamic>{
+              'begin_time': 8500,
+              'end_time': 8900,
+              'text': '这样',
+            },
+            <String, dynamic>{
+              'begin_time': 9000,
+              'end_time': 9400,
+              'text': '我们',
+            },
+            <String, dynamic>{
+              'begin_time': 9500,
+              'end_time': 9900,
+              'text': '就在家',
+            },
+            <String, dynamic>{
+              'begin_time': 10000,
+              'end_time': 10400,
+              'text': '待着',
+            },
+            <String, dynamic>{
+              'begin_time': 10500,
+              'end_time': 11000,
+              'text': '吧',
+            },
           ],
         },
       ],
@@ -225,10 +293,7 @@ void main() {
     expect(document.cues, isNotEmpty);
     // 原始一句长句会被自动拆成多行。
     expect(document.cues.length, greaterThan(1));
-    expect(
-      document.cues.map((cue) => cue.text).join(),
-      contains('今天的雨很大'),
-    );
+    expect(document.cues.map((cue) => cue.text).join(), contains('今天的雨很大'));
 
     final job = await state.importLyrics(
       workId: 502,
@@ -273,10 +338,7 @@ void main() {
 
   test('编辑保存：更新行数/文本与 edited 标记，原始数据保留', () async {
     final raw = _rawJson();
-    final document = state.buildDocumentFromRaw(
-      raw,
-      trackTitle: '03 编辑曲目',
-    );
+    final document = state.buildDocumentFromRaw(raw, trackTitle: '03 编辑曲目');
     await state.importLyrics(
       workId: 503,
       workTitle: '管理测试作品',
@@ -329,8 +391,11 @@ void main() {
       document: _document(<String>[longText], seconds: 12),
     );
     final key = LyricKey.normalize('04 拆分曲目');
-    final split = await state.resplitCurrent(504, key,
-        options: const AsrSplitOptions(maxLineUnits: 20));
+    final split = await state.resplitCurrent(
+      504,
+      key,
+      options: const AsrSplitOptions(maxLineUnits: 20),
+    );
     expect(split, isNotNull);
     expect(split!.cues.length, greaterThan(1));
     expect(split.cues.map((cue) => cue.text).join(), longText);
@@ -346,14 +411,8 @@ void main() {
     );
     final key = LyricKey.normalize('05 范围曲目');
     // 默认全部同名音频共享（同主文件名不同后缀共用元数据）。
-    expect(
-      await state.loadCachedAsr(505, key, trackKey: '505/1'),
-      isNotNull,
-    );
-    expect(
-      await state.loadCachedAsr(505, key, trackKey: '505/2'),
-      isNotNull,
-    );
+    expect(await state.loadCachedAsr(505, key, trackKey: '505/1'), isNotNull);
+    expect(await state.loadCachedAsr(505, key, trackKey: '505/2'), isNotNull);
 
     expect(
       await state.updateScope(
@@ -364,10 +423,7 @@ void main() {
       isTrue,
     );
     expect(await state.loadCachedAsr(505, key, trackKey: '505/1'), isNull);
-    expect(
-      await state.loadCachedAsr(505, key, trackKey: '505/2'),
-      isNotNull,
-    );
+    expect(await state.loadCachedAsr(505, key, trackKey: '505/2'), isNotNull);
     // 全部生效 = 空列表。
     await state.updateScope(
       workId: 505,
@@ -401,14 +457,13 @@ void main() {
     await state.deleteAsr(506, LyricKey.normalize('06 候选 A'));
     final entries = await state.refreshSubtitleEntries();
     expect(
-      entries.where((item) => item.workId == 506).map((item) => item.trackTitle),
+      entries
+          .where((item) => item.workId == 506)
+          .map((item) => item.trackTitle),
       isNot(contains('06 候选 A')),
     );
     expect(
-      await state.loadSubtitleDocument(
-        506,
-        LyricKey.normalize('06 候选 A'),
-      ),
+      await state.loadSubtitleDocument(506, LyricKey.normalize('06 候选 A')),
       isNull,
     );
   });

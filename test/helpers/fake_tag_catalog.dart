@@ -30,21 +30,9 @@ class FakeTagCatalog extends TagCatalog {
       displayName: '掏耳',
       aliases: ['掏耳'],
     ),
-    TagSuggestion(
-      name: 'ASMR',
-      type: TagSuggestionType.tag,
-      count: 10783,
-    ),
-    TagSuggestion(
-      name: '耳元工作室',
-      type: TagSuggestionType.circle,
-      count: 12,
-    ),
-    TagSuggestion(
-      name: '恋鈴桃歌',
-      type: TagSuggestionType.va,
-      count: 90,
-    ),
+    TagSuggestion(name: 'ASMR', type: TagSuggestionType.tag, count: 10783),
+    TagSuggestion(name: '耳元工作室', type: TagSuggestionType.circle, count: 12),
+    TagSuggestion(name: '恋鈴桃歌', type: TagSuggestionType.va, count: 90),
   ];
 
   @override
@@ -106,25 +94,25 @@ class FakeTagCatalog extends TagCatalog {
   List<TagSuggestion> suggest(String query, {int limit = 8}) {
     final q = _normalize(query);
     if (q.isEmpty) return const [];
-    final scored = <(TagSuggestion, int)>[
-      for (final item in _suggestions)
-        if (_score(item, q) < 3) (item, _score(item, q)),
-    ]..sort((a, b) {
-        final byScore = a.$2.compareTo(b.$2);
-        if (byScore != 0) return byScore;
-        final byCount = b.$1.count.compareTo(a.$1.count);
-        if (byCount != 0) return byCount;
-        return a.$1.title.compareTo(b.$1.title);
-      });
+    final scored =
+        <(TagSuggestion, int)>[
+          for (final item in _suggestions)
+            if (_score(item, q) < 3) (item, _score(item, q)),
+        ]..sort((a, b) {
+          final byScore = a.$2.compareTo(b.$2);
+          if (byScore != 0) return byScore;
+          final byCount = b.$1.count.compareTo(a.$1.count);
+          if (byCount != 0) return byCount;
+          return a.$1.title.compareTo(b.$1.title);
+        });
     return scored.take(limit).map((e) => e.$1).toList(growable: false);
   }
 
   @override
   List<TagSuggestion> topTags({int limit = 10}) {
-    final tags = _suggestions
-        .where((e) => e.type == TagSuggestionType.tag)
-        .toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
+    final tags =
+        _suggestions.where((e) => e.type == TagSuggestionType.tag).toList()
+          ..sort((a, b) => b.count.compareTo(a.count));
     return tags.take(limit).toList(growable: false);
   }
 

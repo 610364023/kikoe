@@ -260,8 +260,7 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
                 title: '评分下限',
                 options: _rateOptions,
                 selected: _minRate,
-                label: (value) =>
-                    '${AdvancedSearchResult._formatRate(value)}+',
+                label: (value) => '${AdvancedSearchResult._formatRate(value)}+',
                 onChanged: (value) => setState(() => _minRate = value),
               ),
               _buildChoiceSection<int>(

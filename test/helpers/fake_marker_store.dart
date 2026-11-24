@@ -35,10 +35,11 @@ class FakeMarkerStore extends MarkerStore {
 
   @override
   List<PlaybackMarker> forTrack(int workId, String trackKey) {
-    final list = _markers
-        .where((m) => m.workId == workId && m.trackKey == trackKey)
-        .toList()
-      ..sort((a, b) => a.start.compareTo(b.start));
+    final list =
+        _markers
+            .where((m) => m.workId == workId && m.trackKey == trackKey)
+            .toList()
+          ..sort((a, b) => a.start.compareTo(b.start));
     return List.unmodifiable(list);
   }
 

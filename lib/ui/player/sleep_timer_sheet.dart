@@ -87,8 +87,7 @@ class SleepTimerSheet extends StatelessWidget {
                               visualDensity: VisualDensity.compact,
                               selected:
                                   sleep.mode == SleepTimerMode.duration &&
-                                  (sleep.remaining?.inMinutes ?? -1) ==
-                                      minutes,
+                                  (sleep.remaining?.inMinutes ?? -1) == minutes,
                               onSelected: (_) => _selectDuration(
                                 context,
                                 controller,
@@ -328,8 +327,7 @@ class _SleepActionTile extends StatelessWidget {
                 ),
               ),
             ),
-            if (selected)
-              Icon(Icons.check_rounded, size: 18, color: color),
+            if (selected) Icon(Icons.check_rounded, size: 18, color: color),
           ],
         ),
       ),

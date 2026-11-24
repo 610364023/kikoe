@@ -767,7 +767,11 @@ class DashScopeFileTranscriptionClient {
             text: text,
             sentenceId: _asInt(sentence['sentence_id']),
             speakerId: _asInt(sentence['speaker_id']),
-            words: _parseWords(sentence['words'], sentenceBegin: begin, sentenceEnd: end),
+            words: _parseWords(
+              sentence['words'],
+              sentenceBegin: begin,
+              sentenceEnd: end,
+            ),
           ),
         );
       }

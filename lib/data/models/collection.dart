@@ -37,35 +37,35 @@ class FavoriteEntry {
     DateTime? cloudUpdatedAt,
     bool? cloudSynced,
     bool clearCloudRating = false,
-  }) =>
-      FavoriteEntry(
-        work: work ?? this.work,
-        addedAt: addedAt ?? this.addedAt,
-        cloudRating: clearCloudRating ? null : (cloudRating ?? this.cloudRating),
-        cloudProgress: cloudProgress ?? this.cloudProgress,
-        cloudUpdatedAt: cloudUpdatedAt ?? this.cloudUpdatedAt,
-        cloudSynced: cloudSynced ?? this.cloudSynced,
-      );
+  }) => FavoriteEntry(
+    work: work ?? this.work,
+    addedAt: addedAt ?? this.addedAt,
+    cloudRating: clearCloudRating ? null : (cloudRating ?? this.cloudRating),
+    cloudProgress: cloudProgress ?? this.cloudProgress,
+    cloudUpdatedAt: cloudUpdatedAt ?? this.cloudUpdatedAt,
+    cloudSynced: cloudSynced ?? this.cloudSynced,
+  );
 
   factory FavoriteEntry.fromJson(Map<String, dynamic> json) => FavoriteEntry(
-        work: Work.fromJson(
-            Map<String, dynamic>.from(json['work'] as Map? ?? const {})),
-        addedAt: DateTime.tryParse('${json['addedAt']}') ?? DateTime.now(),
-        cloudRating: int.tryParse('${json['cloudRating'] ?? ''}'),
-        cloudProgress: json['cloudProgress']?.toString(),
-        cloudUpdatedAt: DateTime.tryParse('${json['cloudUpdatedAt'] ?? ''}'),
-        cloudSynced: json['cloudSynced'] == true,
-      );
+    work: Work.fromJson(
+      Map<String, dynamic>.from(json['work'] as Map? ?? const {}),
+    ),
+    addedAt: DateTime.tryParse('${json['addedAt']}') ?? DateTime.now(),
+    cloudRating: int.tryParse('${json['cloudRating'] ?? ''}'),
+    cloudProgress: json['cloudProgress']?.toString(),
+    cloudUpdatedAt: DateTime.tryParse('${json['cloudUpdatedAt'] ?? ''}'),
+    cloudSynced: json['cloudSynced'] == true,
+  );
 
   Map<String, dynamic> toJson() => {
-        'work': work.toJson(),
-        'addedAt': addedAt.toIso8601String(),
-        if (cloudRating != null) 'cloudRating': cloudRating,
-        if (cloudProgress != null) 'cloudProgress': cloudProgress,
-        if (cloudUpdatedAt != null)
-          'cloudUpdatedAt': cloudUpdatedAt!.toIso8601String(),
-        'cloudSynced': cloudSynced,
-      };
+    'work': work.toJson(),
+    'addedAt': addedAt.toIso8601String(),
+    if (cloudRating != null) 'cloudRating': cloudRating,
+    if (cloudProgress != null) 'cloudProgress': cloudProgress,
+    if (cloudUpdatedAt != null)
+      'cloudUpdatedAt': cloudUpdatedAt!.toIso8601String(),
+    'cloudSynced': cloudSynced,
+  };
 }
 
 /// 本地歌单（收藏合集，非服务器歌单）。
@@ -93,37 +93,37 @@ class LocalPlaylist {
     String? description,
     List<Work>? works,
     DateTime? updatedAt,
-  }) =>
-      LocalPlaylist(
-        id: id,
-        name: name ?? this.name,
-        description: description ?? this.description,
-        works: works ?? this.works,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-      );
+  }) => LocalPlaylist(
+    id: id,
+    name: name ?? this.name,
+    description: description ?? this.description,
+    works: works ?? this.works,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
 
   factory LocalPlaylist.fromJson(Map<String, dynamic> json) => LocalPlaylist(
-        id: (json['id'] ?? '').toString(),
-        name: (json['name'] ?? '未命名歌单').toString(),
-        description: (json['description'] ?? '').toString(),
-        works: (json['works'] as List?)
-                ?.whereType<Map>()
-                .map((e) => Work.fromJson(Map<String, dynamic>.from(e)))
-                .toList() ??
-            const [],
-        createdAt: DateTime.tryParse('${json['createdAt']}') ?? DateTime.now(),
-        updatedAt: DateTime.tryParse('${json['updatedAt']}') ?? DateTime.now(),
-      );
+    id: (json['id'] ?? '').toString(),
+    name: (json['name'] ?? '未命名歌单').toString(),
+    description: (json['description'] ?? '').toString(),
+    works:
+        (json['works'] as List?)
+            ?.whereType<Map>()
+            .map((e) => Work.fromJson(Map<String, dynamic>.from(e)))
+            .toList() ??
+        const [],
+    createdAt: DateTime.tryParse('${json['createdAt']}') ?? DateTime.now(),
+    updatedAt: DateTime.tryParse('${json['updatedAt']}') ?? DateTime.now(),
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'description': description,
-        'works': works.map((e) => e.toJson()).toList(),
-        'createdAt': createdAt.toIso8601String(),
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'id': id,
+    'name': name,
+    'description': description,
+    'works': works.map((e) => e.toJson()).toList(),
+    'createdAt': createdAt.toIso8601String(),
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 }
 
 /// 播放历史（继续播放）。
@@ -155,27 +155,28 @@ class HistoryEntry {
   bool get isFinished => progressRatio >= 0.98;
 
   factory HistoryEntry.fromJson(Map<String, dynamic> json) => HistoryEntry(
-        work: Work.fromJson(
-            Map<String, dynamic>.from(json['work'] as Map? ?? const {})),
-        trackKey: (json['trackKey'] ?? '').toString(),
-        trackTitle: (json['trackTitle'] ?? '').toString(),
-        trackIndex: int.tryParse('${json['trackIndex']}') ?? 0,
-        trackCount: int.tryParse('${json['trackCount']}') ?? 0,
-        positionMs: int.tryParse('${json['positionMs']}') ?? 0,
-        durationMs: int.tryParse('${json['durationMs']}') ?? 0,
-        updatedAt: DateTime.tryParse('${json['updatedAt']}') ?? DateTime.now(),
-      );
+    work: Work.fromJson(
+      Map<String, dynamic>.from(json['work'] as Map? ?? const {}),
+    ),
+    trackKey: (json['trackKey'] ?? '').toString(),
+    trackTitle: (json['trackTitle'] ?? '').toString(),
+    trackIndex: int.tryParse('${json['trackIndex']}') ?? 0,
+    trackCount: int.tryParse('${json['trackCount']}') ?? 0,
+    positionMs: int.tryParse('${json['positionMs']}') ?? 0,
+    durationMs: int.tryParse('${json['durationMs']}') ?? 0,
+    updatedAt: DateTime.tryParse('${json['updatedAt']}') ?? DateTime.now(),
+  );
 
   Map<String, dynamic> toJson() => {
-        'work': work.toJson(),
-        'trackKey': trackKey,
-        'trackTitle': trackTitle,
-        'trackIndex': trackIndex,
-        'trackCount': trackCount,
-        'positionMs': positionMs,
-        'durationMs': durationMs,
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'work': work.toJson(),
+    'trackKey': trackKey,
+    'trackTitle': trackTitle,
+    'trackIndex': trackIndex,
+    'trackCount': trackCount,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 }
 
 /// 搜索历史。
@@ -200,8 +201,8 @@ class SearchHistoryEntry {
       );
 
   Map<String, dynamic> toJson() => {
-        'keyword': keyword,
-        'createdAt': createdAt.toIso8601String(),
-        'resultCount': resultCount,
-      };
+    'keyword': keyword,
+    'createdAt': createdAt.toIso8601String(),
+    'resultCount': resultCount,
+  };
 }

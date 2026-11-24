@@ -72,9 +72,7 @@ class TestData {
       ageCategoryString: nsfw ? 'adult' : 'general',
       sourceType: 'DLSITE',
       sourceId: 'RJ0${1707990 + index}',
-      vas: [
-        Va(id: 'va-$index', name: _vaNames[index % _vaNames.length]),
-      ],
+      vas: [Va(id: 'va-$index', name: _vaNames[index % _vaNames.length])],
       tags: [
         Tag(
           id: 100 + index,
@@ -90,7 +88,8 @@ class TestData {
         LanguageEdition(lang: 'CHI_HANS', label: '简体中文', workno: 'RJ01707990'),
         LanguageEdition(lang: 'JPN', label: '日本語', workno: 'RJ01699648'),
       ],
-      thumbnailCoverUrl: 'https://api.asmr.one/api/cover/$workId.jpg?type=240x240',
+      thumbnailCoverUrl:
+          'https://api.asmr.one/api/cover/$workId.jpg?type=240x240',
       samCoverUrl: 'https://api.asmr.one/api/cover/$workId.jpg?type=sam',
       mainCoverUrl: 'https://api.asmr.one/api/cover/$workId.jpg?type=main',
       circle: Circle(
@@ -103,13 +102,9 @@ class TestData {
 
   /// 首页等列表用的作品集合（含 NSFW 与无字幕条目）。
   static List<Work> works({int count = 12}) => List.generate(
-        count,
-        (i) => work(
-          i,
-          nsfw: i % 5 == 1,
-          hasSubtitle: i % 4 != 3,
-        ),
-      );
+    count,
+    (i) => work(i, nsfw: i % 5 == 1, hasSubtitle: i % 4 != 3),
+  );
 
   /// 列表响应，便于直接交给 FakeKikoeruApi。
   static WorkPage workPage({int count = 12, int page = 1, int pageSize = 24}) {
@@ -126,64 +121,64 @@ class TestData {
 
   /// 曲目文件树：mp3 / wav 两个版本 + 字幕 + 插画 + 台本。
   static List<TrackNode> trackNodes() => [
+    TrackNode(
+      type: 'folder',
+      title: '音频',
+      children: [
         TrackNode(
           type: 'folder',
-          title: '音频',
+          title: 'mp3',
+          children: [
+            for (var i = 1; i <= 3; i++) ...[
+              TrackNode(
+                type: 'audio',
+                hash: '1707990/${1000 + i}',
+                title: 'Track$i 第$i轨.mp3',
+                workId: 1707990,
+                workNo: 'RJ01707990',
+                workTitle: _titles[0],
+                mediaStreamUrl:
+                    'https://raw.kiko-play-niptan.one/media/stream/a$i.mp3',
+                mediaDownloadUrl:
+                    'https://raw.kiko-play-niptan.one/media/download/a$i.mp3',
+                streamLowQualityUrl:
+                    'https://fast.kiko-play-niptan.one/media/stream/a$i.m4a',
+                durationSeconds: 300.0 + i,
+                sizeBytes: 7200000 + i,
+              ),
+              TrackNode(
+                type: 'text',
+                hash: '1707990/${2000 + i}',
+                title: 'Track$i 第$i轨.mp3.vtt',
+                workId: 1707990,
+                workNo: 'RJ01707990',
+                workTitle: _titles[0],
+                mediaStreamUrl:
+                    'https://api.asmr.one/api/media/stream/1707990/${2000 + i}',
+                durationSeconds: 300.0 + i,
+                sizeBytes: 8000,
+              ),
+            ],
+          ],
+        ),
+        TrackNode(
+          type: 'folder',
+          title: '插画',
           children: [
             TrackNode(
-              type: 'folder',
-              title: 'mp3',
-              children: [
-                for (var i = 1; i <= 3; i++) ...[
-                  TrackNode(
-                    type: 'audio',
-                    hash: '1707990/${1000 + i}',
-                    title: 'Track$i 第$i轨.mp3',
-                    workId: 1707990,
-                    workNo: 'RJ01707990',
-                    workTitle: _titles[0],
-                    mediaStreamUrl:
-                        'https://raw.kiko-play-niptan.one/media/stream/a$i.mp3',
-                    mediaDownloadUrl:
-                        'https://raw.kiko-play-niptan.one/media/download/a$i.mp3',
-                    streamLowQualityUrl:
-                        'https://fast.kiko-play-niptan.one/media/stream/a$i.m4a',
-                    durationSeconds: 300.0 + i,
-                    sizeBytes: 7200000 + i,
-                  ),
-                  TrackNode(
-                    type: 'text',
-                    hash: '1707990/${2000 + i}',
-                    title: 'Track$i 第$i轨.mp3.vtt',
-                    workId: 1707990,
-                    workNo: 'RJ01707990',
-                    workTitle: _titles[0],
-                    mediaStreamUrl:
-                        'https://api.asmr.one/api/media/stream/1707990/${2000 + i}',
-                    durationSeconds: 300.0 + i,
-                    sizeBytes: 8000,
-                  ),
-                ],
-              ],
-            ),
-            TrackNode(
-              type: 'folder',
-              title: '插画',
-              children: [
-                TrackNode(
-                  type: 'image',
-                  hash: '1707990/3001',
-                  title: '封面.jpg',
-                  workId: 1707990,
-                  mediaStreamUrl:
-                      'https://api.asmr.one/api/media/stream/1707990/3001',
-                  sizeBytes: 1024000,
-                ),
-              ],
+              type: 'image',
+              hash: '1707990/3001',
+              title: '封面.jpg',
+              workId: 1707990,
+              mediaStreamUrl:
+                  'https://api.asmr.one/api/media/stream/1707990/3001',
+              sizeBytes: 1024000,
             ),
           ],
         ),
-      ];
+      ],
+    ),
+  ];
 
   /// 解析后的可播放曲目（3 条，均带字幕）。
   static List<PlayableTrack> playableTracks({Work? forWork}) {
@@ -196,25 +191,25 @@ class TestData {
     int index = 0,
     String? title,
     String? localPath,
-  }) =>
-      PlaybackTrack(
-        workId: 1707990,
-        workTitle: _titles[0],
-        workNo: 'RJ01707990',
-        trackKey: '1707990/${1000 + index}',
-        trackTitle: title ?? 'Track${index + 1} 第${index + 1}轨',
-        url: 'https://raw.kiko-play-niptan.one/media/stream/a${index + 1}.mp3',
-        lowQualityUrl:
-            'https://fast.kiko-play-niptan.one/media/stream/a${index + 1}.m4a',
-        subtitleUrl: 'https://api.asmr.one/api/media/stream/1707990/${2000 + index}',
-        coverUrl: 'https://api.asmr.one/api/cover/1707990.jpg?type=sam',
-        localPath: localPath,
-        duration: const Duration(minutes: 5, seconds: 13),
-        index: index,
-        trackCount: 3,
-        groupPath: 'mp3',
-        quality: 'high',
-      );
+  }) => PlaybackTrack(
+    workId: 1707990,
+    workTitle: _titles[0],
+    workNo: 'RJ01707990',
+    trackKey: '1707990/${1000 + index}',
+    trackTitle: title ?? 'Track${index + 1} 第${index + 1}轨',
+    url: 'https://raw.kiko-play-niptan.one/media/stream/a${index + 1}.mp3',
+    lowQualityUrl:
+        'https://fast.kiko-play-niptan.one/media/stream/a${index + 1}.m4a',
+    subtitleUrl:
+        'https://api.asmr.one/api/media/stream/1707990/${2000 + index}',
+    coverUrl: 'https://api.asmr.one/api/cover/1707990.jpg?type=sam',
+    localPath: localPath,
+    duration: const Duration(minutes: 5, seconds: 13),
+    index: index,
+    trackCount: 3,
+    groupPath: 'mp3',
+    quality: 'high',
+  );
 
   /// 队列（3 条）。
   static List<PlaybackTrack> playbackQueue() =>
@@ -264,6 +259,7 @@ class TestData {
     final millis = (value.inMilliseconds % 1000).toString().padLeft(3, '0');
     return '$hours:$minutes:$seconds.$millis';
   }
+
   /// 播放历史条目。
   static HistoryEntry historyEntry({Work? forWork, int positionMs = 60000}) {
     final work = forWork ?? TestData.work(0);
@@ -280,10 +276,8 @@ class TestData {
   }
 
   /// 收藏条目。
-  static FavoriteEntry favorite({int index = 0}) => FavoriteEntry(
-        work: work(index),
-        addedAt: DateTime(2026, 10, 29, 20, 0),
-      );
+  static FavoriteEntry favorite({int index = 0}) =>
+      FavoriteEntry(work: work(index), addedAt: DateTime(2026, 10, 29, 20, 0));
 
   /// 已下载作品（含两首曲目）。
   static DownloadedWork downloadedWork({int index = 2}) {

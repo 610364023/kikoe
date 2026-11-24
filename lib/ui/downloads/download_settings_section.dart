@@ -115,10 +115,7 @@ class DownloadSettingsSection extends StatelessWidget {
                 : 2048,
             items: [
               for (final value in _cacheLimitOptions)
-                DropdownMenuItem(
-                  value: value,
-                  child: Text(_limitLabel(value)),
-                ),
+                DropdownMenuItem(value: value, child: Text(_limitLabel(value))),
             ],
             onChanged: (value) {
               if (value == null) return;

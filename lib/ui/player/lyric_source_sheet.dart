@@ -138,10 +138,7 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
     final cache = context.read<AppServices>().lyricCache;
     try {
       final meta = await cache
-          .readAsrMeta(
-            track.workId,
-            AsrState.keyForTitle(track.trackTitle),
-          )
+          .readAsrMeta(track.workId, AsrState.keyForTitle(track.trackTitle))
           .timeout(const Duration(milliseconds: 250), onTimeout: () => null);
       if (!mounted) return;
       setState(() => _meta = meta);

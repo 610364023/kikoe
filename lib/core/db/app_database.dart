@@ -107,10 +107,7 @@ class AppDatabase {
   /// 整个数据库因此打不开（收藏同步等所有落库操作全部失败）。
   /// 这里对每个 PRAGMA 先 `execute`，失败再用 `rawQuery` 兜底；
   /// 仍失败只记录日志，不影响数据库可用性（PRAGMA 仅影响性能/约束）。
-  static Future<void> _applyPragma(
-    sqflite.Database db,
-    String sql,
-  ) async {
+  static Future<void> _applyPragma(sqflite.Database db, String sql) async {
     try {
       await db.execute(sql);
     } catch (error) {
@@ -143,8 +140,9 @@ class AppDatabase {
     // widget 测试运行在 fake async 时钟里，后台 isolate 的响应无法被 pump 到，
     // 会表现为「测试挂起」。测试环境改用同 isolate 实现（IO 同步、API 仍异步）。
     final runningInTest = Platform.environment['FLUTTER_TEST'] == 'true';
-    databaseFactory =
-        runningInTest ? databaseFactoryFfiNoIsolate : databaseFactoryFfi;
+    databaseFactory = runningInTest
+        ? databaseFactoryFfiNoIsolate
+        : databaseFactoryFfi;
   }
 
   // ---------------------------------------------------------------------------
@@ -175,15 +173,11 @@ class AppDatabase {
 
   Future<void> writeDocument(String scope, Map<String, dynamic> data) async {
     final db = await database;
-    await db.insert(
-      'documents',
-      <String, Object?>{
-        'scope': scope,
-        'json': jsonEncode(data),
-        'updated_at': DateTime.now().millisecondsSinceEpoch,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('documents', <String, Object?>{
+      'scope': scope,
+      'json': jsonEncode(data),
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> deleteDocument(String scope) async {

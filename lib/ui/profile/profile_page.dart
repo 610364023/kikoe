@@ -641,9 +641,7 @@ class _AccountCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final loggedIn = auth.isLoggedIn;
-    final name = loggedIn
-        ? auth.user.name
-        : (auth.isGuest ? '游客账号' : '未登录');
+    final name = loggedIn ? auth.user.name : (auth.isGuest ? '游客账号' : '未登录');
     final endpoint = auth.serverUrl;
     final initial = loggedIn && auth.user.name.isNotEmpty
         ? auth.user.name.characters.first.toUpperCase()

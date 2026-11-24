@@ -622,9 +622,7 @@ class DownloadEngine {
     if (url.isEmpty) {
       throw const _TransferError('下载地址为空', retryable: false);
     }
-    final headers = <String, String>{
-      ...services.api.authHeadersFor(url),
-    };
+    final headers = <String, String>{...services.api.authHeadersFor(url)};
     if (received > 0) {
       headers['Range'] = 'bytes=$received-';
     }
@@ -687,10 +685,7 @@ class DownloadEngine {
           try {
             if (await part.exists()) await part.delete();
           } catch (_) {}
-          throw const _TransferError(
-            '断点位置不一致，已清理缓存并重新下载',
-            retryable: true,
-          );
+          throw const _TransferError('断点位置不一致，已清理缓存并重新下载', retryable: true);
         }
       }
     }

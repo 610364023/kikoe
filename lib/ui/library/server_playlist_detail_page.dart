@@ -68,10 +68,10 @@ class _ServerPlaylistDetailPageState extends State<ServerPlaylistDetailPage> {
       });
     }
     try {
-      final page = await context
-          .read<AppServices>()
-          .api
-          .fetchPlaylistWorks(_playlistId, page: 1);
+      final page = await context.read<AppServices>().api.fetchPlaylistWorks(
+        _playlistId,
+        page: 1,
+      );
       if (!mounted || token != _requestToken) return;
       setState(() {
         _works = page.works;
@@ -99,10 +99,7 @@ class _ServerPlaylistDetailPageState extends State<ServerPlaylistDetailPage> {
       if (!mounted || token != _requestToken) return;
       final ids = _works.map((work) => work.id).toSet();
       setState(() {
-        _works = [
-          ..._works,
-          ...page.works.where((work) => ids.add(work.id)),
-        ];
+        _works = [..._works, ...page.works.where((work) => ids.add(work.id))];
         _pagination = page.pagination;
         _loadingMore = false;
       });
@@ -160,7 +157,11 @@ class _ServerPlaylistDetailPageState extends State<ServerPlaylistDetailPage> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.playlist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(
+              widget.playlist.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             Text(
               '${widget.playlist.worksCount} 个作品 · ${widget.playlist.privacyLabel}',
               style: Theme.of(context).textTheme.labelSmall?.copyWith(

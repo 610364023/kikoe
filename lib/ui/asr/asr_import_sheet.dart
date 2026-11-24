@@ -133,10 +133,7 @@ class _AsrImportSheetState extends State<_AsrImportSheet> {
               ),
               if (widget.hasExisting) ...[
                 const SizedBox(height: 8),
-                _notice(
-                  ctx: context,
-                  text: '该曲目已有歌词，导入会覆盖现有字幕（原始数据会按来源保留或清除）',
-                ),
+                _notice(ctx: context, text: '该曲目已有歌词，导入会覆盖现有字幕（原始数据会按来源保留或清除）'),
               ],
               const SizedBox(height: 12),
               Row(
@@ -371,11 +368,7 @@ class _AsrImportSheetState extends State<_AsrImportSheet> {
       final picked = await _files.pickTextFile();
       if (!mounted) return;
       if (picked == null) return;
-      await _importContent(
-        picked.content,
-        picked.name,
-        '文件 ${picked.name}',
-      );
+      await _importContent(picked.content, picked.name, '文件 ${picked.name}');
     } on FileTransferException catch (error) {
       if (!mounted) return;
       showSnack(context, error.message, error: true);

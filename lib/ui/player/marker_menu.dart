@@ -484,9 +484,8 @@ class _MarkerTile extends StatelessWidget {
                 key: Key('marker-item-action-rename-${marker.id}'),
                 leading: const Icon(Icons.edit_outlined, size: 20),
                 title: const Text('重命名'),
-                onTap: () => Navigator.of(
-                  sheetContext,
-                ).pop(_MarkerItemAction.rename),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_MarkerItemAction.rename),
               ),
               ListTile(
                 key: Key('marker-item-action-delete-${marker.id}'),
@@ -496,9 +495,8 @@ class _MarkerTile extends StatelessWidget {
                   color: Colors.white70,
                 ),
                 title: const Text('删除'),
-                onTap: () => Navigator.of(
-                  sheetContext,
-                ).pop(_MarkerItemAction.delete),
+                onTap: () =>
+                    Navigator.of(sheetContext).pop(_MarkerItemAction.delete),
               ),
               const SizedBox(height: 8),
             ],

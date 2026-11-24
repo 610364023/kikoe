@@ -640,11 +640,7 @@ class KikoPlaybackController extends PlaybackController
         _reportHistory(removedTrack, removedPosition);
       }
       final nextIndex = index.clamp(0, _queue.length - 1);
-      await _startTrack(
-        nextIndex,
-        autoPlay: wasPlaying,
-        reportPrevious: false,
-      );
+      await _startTrack(nextIndex, autoPlay: wasPlaying, reportPrevious: false);
     } else {
       if (index < _currentIndex) _currentIndex -= 1;
       _afterQueueMutation();

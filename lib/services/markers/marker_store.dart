@@ -35,10 +35,11 @@ class MarkerStore extends ChangeNotifier {
 
   /// 某曲目的标记（按时间升序）。
   List<PlaybackMarker> forTrack(int workId, String trackKey) {
-    final list = _markers
-        .where((m) => m.workId == workId && m.trackKey == trackKey)
-        .toList()
-      ..sort((a, b) => a.start.compareTo(b.start));
+    final list =
+        _markers
+            .where((m) => m.workId == workId && m.trackKey == trackKey)
+            .toList()
+          ..sort((a, b) => a.start.compareTo(b.start));
     return List.unmodifiable(list);
   }
 
@@ -85,9 +86,7 @@ class MarkerStore extends ChangeNotifier {
     final marker = byId(id);
     if (marker == null) return;
     await update(
-      marker.copyWith(
-        name: name.trim().isEmpty ? marker.name : name.trim(),
-      ),
+      marker.copyWith(name: name.trim().isEmpty ? marker.name : name.trim()),
     );
   }
 

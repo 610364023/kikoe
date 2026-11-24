@@ -77,10 +77,7 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
         widget.workId,
         widget.lyricKey,
       );
-      final entry = await _asr.subtitleEntryFor(
-        widget.workId,
-        widget.lyricKey,
-      );
+      final entry = await _asr.subtitleEntryFor(widget.workId, widget.lyricKey);
       if (!mounted) return;
       _replaceCues(document?.cues ?? const <SubtitleCue>[]);
       setState(() {
@@ -107,11 +104,7 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
       ..clear()
       ..addAll(
         cues.map(
-          (cue) => _EditableCue(
-            start: cue.start,
-            end: cue.end,
-            text: cue.text,
-          ),
+          (cue) => _EditableCue(start: cue.start, end: cue.end, text: cue.text),
         ),
       );
   }
@@ -140,9 +133,7 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
           IconButton(
             key: const ValueKey<String>('asr-editor-save'),
             tooltip: '保存字幕',
-            onPressed: _loading || _saving || _loadError != null
-                ? null
-                : _save,
+            onPressed: _loading || _saving || _loadError != null ? null : _save,
             icon: _saving
                 ? const SizedBox(
                     width: 18,
@@ -427,7 +418,8 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
       setState(() {
         current
           ..end = next.end
-          ..controller.text = '${current.controller.text}${next.controller.text}';
+          ..controller.text =
+              '${current.controller.text}${next.controller.text}';
       });
       next.dispose();
     }
@@ -631,7 +623,8 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
     final minutes = value.inMinutes % 60;
     final seconds = value.inSeconds % 60;
     final millis = value.inMilliseconds % 1000;
-    final base = '${_two(minutes)}:${_two(seconds)}.'
+    final base =
+        '${_two(minutes)}:${_two(seconds)}.'
         '${millis.toString().padLeft(3, '0')}';
     return hours > 0 ? '$hours:$base' : base;
   }
@@ -639,9 +632,7 @@ class _AsrSubtitleEditorPageState extends State<AsrSubtitleEditorPage> {
   static String _secondsText(Duration value) {
     final seconds = value.inMilliseconds / 1000.0;
     final text = seconds.toStringAsFixed(3);
-    return text.endsWith('.000')
-        ? text.substring(0, text.length - 4)
-        : text;
+    return text.endsWith('.000') ? text.substring(0, text.length - 4) : text;
   }
 
   static Duration? _parseSeconds(String raw) {

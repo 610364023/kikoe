@@ -389,10 +389,10 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
       });
     }
     try {
-      final page = await context
-          .read<AppServices>()
-          .api
-          .fetchPlaylistWorks(playlistId, page: 1);
+      final page = await context.read<AppServices>().api.fetchPlaylistWorks(
+        playlistId,
+        page: 1,
+      );
       if (!mounted || token != _requestToken) return;
       setState(() {
         _works = page.works;
@@ -600,12 +600,7 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
     }
     return WorkGrid(
       works: _works,
-      padding: const EdgeInsets.fromLTRB(
-        12,
-        4,
-        12,
-        _kFloatingTabsBottomInset,
-      ),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, _kFloatingTabsBottomInset),
       onTapWork: (work) => AppRoutes.openWork(context, work),
       onRefresh: () {
         final id = _selectedId;
@@ -841,8 +836,7 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 240),
         reverseTransitionDuration: const Duration(milliseconds: 200),
-        pageBuilder: (_, _, _) =>
-            PlaylistDetailPage(playlistId: playlist.id),
+        pageBuilder: (_, _, _) => PlaylistDetailPage(playlistId: playlist.id),
         transitionsBuilder: (context, animation, _, child) {
           final curved = CurvedAnimation(
             parent: animation,
@@ -1062,7 +1056,6 @@ class _PlaylistCard extends StatelessWidget {
     );
   }
 }
-
 
 class _DownloadsEntryButton extends StatelessWidget {
   const _DownloadsEntryButton();

@@ -42,7 +42,8 @@ class PlaybackTrack {
 
   String get displayTitle => trackTitle;
 
-  String get subtitle => groupPath.isEmpty ? workTitle : '$workTitle · $groupPath';
+  String get subtitle =>
+      groupPath.isEmpty ? workTitle : '$workTitle · $groupPath';
 
   Duration get effectiveDuration =>
       duration > Duration.zero ? duration : const Duration(minutes: 10);
@@ -57,61 +58,61 @@ class PlaybackTrack {
     String? quality,
     int? index,
     int? trackCount,
-  }) =>
-      PlaybackTrack(
-        workId: workId,
-        workTitle: workTitle,
-        workNo: workNo,
-        trackKey: trackKey,
-        trackTitle: trackTitle,
-        url: url ?? this.url,
-        lowQualityUrl: lowQualityUrl ?? this.lowQualityUrl,
-        subtitleUrl: subtitleUrl ?? this.subtitleUrl,
-        coverUrl: coverUrl ?? this.coverUrl,
-        localPath: localPath ?? this.localPath,
-        duration: duration ?? this.duration,
-        index: index ?? this.index,
-        trackCount: trackCount ?? this.trackCount,
-        groupPath: groupPath,
-        quality: quality ?? this.quality,
-      );
+  }) => PlaybackTrack(
+    workId: workId,
+    workTitle: workTitle,
+    workNo: workNo,
+    trackKey: trackKey,
+    trackTitle: trackTitle,
+    url: url ?? this.url,
+    lowQualityUrl: lowQualityUrl ?? this.lowQualityUrl,
+    subtitleUrl: subtitleUrl ?? this.subtitleUrl,
+    coverUrl: coverUrl ?? this.coverUrl,
+    localPath: localPath ?? this.localPath,
+    duration: duration ?? this.duration,
+    index: index ?? this.index,
+    trackCount: trackCount ?? this.trackCount,
+    groupPath: groupPath,
+    quality: quality ?? this.quality,
+  );
 
   factory PlaybackTrack.fromJson(Map<String, dynamic> json) => PlaybackTrack(
-        workId: int.tryParse('${json['workId']}') ?? 0,
-        workTitle: (json['workTitle'] ?? '').toString(),
-        workNo: (json['workNo'] ?? '').toString(),
-        trackKey: (json['trackKey'] ?? '').toString(),
-        trackTitle: (json['trackTitle'] ?? '').toString(),
-        url: (json['url'] ?? '').toString(),
-        lowQualityUrl: json['lowQualityUrl']?.toString(),
-        subtitleUrl: json['subtitleUrl']?.toString(),
-        coverUrl: json['coverUrl']?.toString(),
-        localPath: json['localPath']?.toString(),
-        duration: Duration(
-            milliseconds: int.tryParse('${json['durationMs']}') ?? 0),
-        index: int.tryParse('${json['index']}') ?? 0,
-        trackCount: int.tryParse('${json['trackCount']}') ?? 0,
-        groupPath: (json['groupPath'] ?? '').toString(),
-        quality: (json['quality'] ?? 'high').toString(),
-      );
+    workId: int.tryParse('${json['workId']}') ?? 0,
+    workTitle: (json['workTitle'] ?? '').toString(),
+    workNo: (json['workNo'] ?? '').toString(),
+    trackKey: (json['trackKey'] ?? '').toString(),
+    trackTitle: (json['trackTitle'] ?? '').toString(),
+    url: (json['url'] ?? '').toString(),
+    lowQualityUrl: json['lowQualityUrl']?.toString(),
+    subtitleUrl: json['subtitleUrl']?.toString(),
+    coverUrl: json['coverUrl']?.toString(),
+    localPath: json['localPath']?.toString(),
+    duration: Duration(
+      milliseconds: int.tryParse('${json['durationMs']}') ?? 0,
+    ),
+    index: int.tryParse('${json['index']}') ?? 0,
+    trackCount: int.tryParse('${json['trackCount']}') ?? 0,
+    groupPath: (json['groupPath'] ?? '').toString(),
+    quality: (json['quality'] ?? 'high').toString(),
+  );
 
   Map<String, dynamic> toJson() => {
-        'workId': workId,
-        'workTitle': workTitle,
-        'workNo': workNo,
-        'trackKey': trackKey,
-        'trackTitle': trackTitle,
-        'url': url,
-        'lowQualityUrl': lowQualityUrl,
-        'subtitleUrl': subtitleUrl,
-        'coverUrl': coverUrl,
-        'localPath': localPath,
-        'durationMs': duration.inMilliseconds,
-        'index': index,
-        'trackCount': trackCount,
-        'groupPath': groupPath,
-        'quality': quality,
-      };
+    'workId': workId,
+    'workTitle': workTitle,
+    'workNo': workNo,
+    'trackKey': trackKey,
+    'trackTitle': trackTitle,
+    'url': url,
+    'lowQualityUrl': lowQualityUrl,
+    'subtitleUrl': subtitleUrl,
+    'coverUrl': coverUrl,
+    'localPath': localPath,
+    'durationMs': duration.inMilliseconds,
+    'index': index,
+    'trackCount': trackCount,
+    'groupPath': groupPath,
+    'quality': quality,
+  };
 }
 
 /// 从可播放曲目构建播放队列条目。

@@ -337,27 +337,18 @@ class _SubtitleEntryTile extends StatelessWidget {
                     tooltip: '字幕操作',
                     onSelected: (value) => _handleMenu(context, value),
                     itemBuilder: (context) => [
-                      const PopupMenuItem(
-                        value: 'export',
-                        child: Text('导出歌词'),
-                      ),
+                      const PopupMenuItem(value: 'export', child: Text('导出歌词')),
                       const PopupMenuItem(value: 'edit', child: Text('编辑字幕')),
                       const PopupMenuItem(
                         value: 'scope',
                         child: Text('生效音频范围'),
                       ),
-                      const PopupMenuItem(
-                        value: 'import',
-                        child: Text('导入替换'),
-                      ),
+                      const PopupMenuItem(value: 'import', child: Text('导入替换')),
                       const PopupMenuItem(
                         value: 'openWork',
                         child: Text('打开作品'),
                       ),
-                      const PopupMenuItem(
-                        value: 'delete',
-                        child: Text('删除字幕'),
-                      ),
+                      const PopupMenuItem(value: 'delete', child: Text('删除字幕')),
                     ],
                   ),
                 ],
@@ -388,10 +379,7 @@ class _SubtitleEntryTile extends StatelessWidget {
                       color: colors?.success ?? scheme.primary,
                     ),
                   if (entry.edited)
-                    _MetaChip(
-                      label: '已编辑',
-                      color: scheme.tertiary,
-                    ),
+                    _MetaChip(label: '已编辑', color: scheme.tertiary),
                   if (entry.scopeLimited)
                     _MetaChip(
                       label: '范围 ${entry.scopeTrackKeys.length} 个音频',

@@ -57,24 +57,25 @@ class TagSuggestion {
   String get dslQuery => '${type.dslPrefix}$name\$';
 
   Map<String, dynamic> toJson() => {
-        'n': name,
-        if (displayName != null && displayName != name) 'd': displayName,
-        't': type.name,
-        'c': count,
-        if (aliases.isNotEmpty) 'a': aliases,
-      };
+    'n': name,
+    if (displayName != null && displayName != name) 'd': displayName,
+    't': type.name,
+    'c': count,
+    if (aliases.isNotEmpty) 'a': aliases,
+  };
 
   factory TagSuggestion.fromJson(Map<String, dynamic> json) => TagSuggestion(
-        name: (json['n'] ?? '').toString(),
-        displayName: json['d']?.toString(),
-        type: TagSuggestionType.fromName(json['t']?.toString()),
-        count: int.tryParse('${json['c']}') ?? 0,
-        aliases: (json['a'] as List?)
-                ?.map((e) => e.toString())
-                .where((e) => e.isNotEmpty)
-                .toList() ??
-            const [],
-      );
+    name: (json['n'] ?? '').toString(),
+    displayName: json['d']?.toString(),
+    type: TagSuggestionType.fromName(json['t']?.toString()),
+    count: int.tryParse('${json['c']}') ?? 0,
+    aliases:
+        (json['a'] as List?)
+            ?.map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const [],
+  );
 }
 
 /// 标签 / 社团 / 声优联想目录。
@@ -190,9 +191,7 @@ class TagCatalog extends ChangeNotifier {
 
   /// 热门标签（按作品数）。
   List<TagSuggestion> topTags({int limit = 10}) {
-    final tags = _items
-        .where((e) => e.type == TagSuggestionType.tag)
-        .toList()
+    final tags = _items.where((e) => e.type == TagSuggestionType.tag).toList()
       ..sort((a, b) => b.count.compareTo(a.count));
     return tags.take(limit).toList();
   }
@@ -443,15 +442,14 @@ class _ScoredSuggestion {
 /// 兼容：把标签列表转换为联想项的便捷扩展。
 extension TagToSuggestion on Tag {
   TagSuggestion toSuggestion() => TagSuggestion(
-        name: name,
-        displayName: localizedName('zh'),
-        type: TagSuggestionType.tag,
-        count: count ?? 0,
-        aliases: i18n.values
-            .whereType<Map>()
-            .map((e) => (e['name'] ?? '').toString())
-            .where((e) => e.isNotEmpty && e != name)
-            .toList(),
-      );
+    name: name,
+    displayName: localizedName('zh'),
+    type: TagSuggestionType.tag,
+    count: count ?? 0,
+    aliases: i18n.values
+        .whereType<Map>()
+        .map((e) => (e['name'] ?? '').toString())
+        .where((e) => e.isNotEmpty && e != name)
+        .toList(),
+  );
 }
-

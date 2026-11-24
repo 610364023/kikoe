@@ -29,7 +29,10 @@ void main() {
       expect(LyricKey.normalize('foo.bar.mp3'), 'foo.bar');
       expect(LyricKey.normalize('foo.bar'), 'foo.bar');
       // 同主文件名不同后缀共享同一 key。
-      expect(LyricKey.normalize('Foo.Bar.mp3'), LyricKey.normalize('foo.bar.wav'));
+      expect(
+        LyricKey.normalize('Foo.Bar.mp3'),
+        LyricKey.normalize('foo.bar.wav'),
+      );
       expect(LyricKey.normalize('foo.bar.vtt'), 'foo.bar');
       // 非扩展名的点号后缀原样保留。
       expect(LyricKey.stemOf('01. トラック'), '01. トラック');

@@ -27,10 +27,9 @@ class PlayerBackground extends StatelessWidget {
             imageFilter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
             child: CachedNetworkImage(
               imageUrl: cover,
-              httpHeaders: context
-                  .read<AppServices>()
-                  .api
-                  .authHeadersFor(cover),
+              httpHeaders: context.read<AppServices>().api.authHeadersFor(
+                cover,
+              ),
               fit: BoxFit.cover,
               placeholder: (_, __) => placeholder,
               errorWidget: (_, __, ___) => placeholder,
@@ -122,10 +121,7 @@ class _CoverImage extends StatelessWidget {
     if (imageUrl == null || imageUrl.isEmpty) return placeholder;
     return CachedNetworkImage(
       imageUrl: imageUrl,
-      httpHeaders: context
-          .read<AppServices>()
-          .api
-          .authHeadersFor(imageUrl),
+      httpHeaders: context.read<AppServices>().api.authHeadersFor(imageUrl),
       fit: BoxFit.cover,
       fadeInDuration: const Duration(milliseconds: 180),
       placeholder: (_, __) => placeholder,

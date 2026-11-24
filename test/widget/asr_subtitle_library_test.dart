@@ -43,7 +43,11 @@ void main() {
     harness.dispose();
   });
 
-  Future<void> drain(WidgetTester tester, {int rounds = 30, int ms = 35}) async {
+  Future<void> drain(
+    WidgetTester tester, {
+    int rounds = 30,
+    int ms = 35,
+  }) async {
     for (var i = 0; i < rounds; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(Duration(milliseconds: ms)),

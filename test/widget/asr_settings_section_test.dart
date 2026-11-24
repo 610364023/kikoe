@@ -120,9 +120,7 @@ void main() {
     harness.asr.setProvider(AsrProvider.dashscope);
     await pumpSection(tester);
 
-    final splitSwitch = find.byKey(
-      const ValueKey<String>('asr-setting-split'),
-    );
+    final splitSwitch = find.byKey(const ValueKey<String>('asr-setting-split'));
     await tester.scrollUntilVisible(
       splitSwitch,
       200,
@@ -146,9 +144,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
     expect(harness.asr.splitLongLines, isTrue);
-    final maxLine = find.byKey(
-      const ValueKey<String>('asr-setting-max-line'),
-    );
+    final maxLine = find.byKey(const ValueKey<String>('asr-setting-max-line'));
     await tester.scrollUntilVisible(
       maxLine,
       200,
@@ -165,9 +161,7 @@ void main() {
     await pumpFrames(tester, count: 8);
     expect(harness.asr.maxLineChars, 56);
 
-    final compress = find.byKey(
-      const ValueKey<String>('asr-setting-compress'),
-    );
+    final compress = find.byKey(const ValueKey<String>('asr-setting-compress'));
     await tester.scrollUntilVisible(
       compress,
       200,

@@ -36,7 +36,12 @@ const double _sectionGap = 16;
 const EdgeInsets _sectionHeaderPadding = EdgeInsets.fromLTRB(4, 0, 4, 8);
 
 /// 卡片内操作按钮行的内边距。
-const EdgeInsets _actionPadding = EdgeInsets.fromLTRB(_rowInset, 8, _rowInset, 12);
+const EdgeInsets _actionPadding = EdgeInsets.fromLTRB(
+  _rowInset,
+  8,
+  _rowInset,
+  12,
+);
 
 /// 行尾值的最大宽度：避免服务器地址 / Key 等长文本挤压标题。
 const double _trailingValueMaxWidth = 150;
@@ -452,10 +457,7 @@ class _SettingsPageState extends State<SettingsPage> {
           trailing: auth.isLoggedIn
               ? TextButton(
                   onPressed: () => _confirmLogout(auth),
-                  child: Text(
-                    '退出登录',
-                    style: TextStyle(color: scheme.error),
-                  ),
+                  child: Text('退出登录', style: TextStyle(color: scheme.error)),
                 )
               : TextButton(
                   onPressed: _openServerSetup,
@@ -589,11 +591,7 @@ class _SettingsPageState extends State<SettingsPage> {
         children: [
           Row(
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
               const SizedBox(width: 10),
               Text(
                 title,

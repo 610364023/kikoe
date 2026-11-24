@@ -97,7 +97,10 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
     if (error != null) {
       showSnack(context, error, error: true);
     } else {
-      showSnack(context, member ? '已加入「${playlist.name}」' : '已移出「${playlist.name}」');
+      showSnack(
+        context,
+        member ? '已加入「${playlist.name}」' : '已移出「${playlist.name}」',
+      );
     }
   }
 
@@ -201,7 +204,10 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
             if (!loggedIn)
               ListTile(
                 key: const ValueKey<String>('work-playlist-login'),
-                leading: Icon(Icons.lock_outline_rounded, color: scheme.outline),
+                leading: Icon(
+                  Icons.lock_outline_rounded,
+                  color: scheme.outline,
+                ),
                 title: const Text('登录后可加入账号播放列表'),
                 subtitle: const Text('本地歌单仍可使用'),
               )
@@ -229,9 +235,7 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
                 ),
               for (final playlist in server.playlists)
                 CheckboxListTile(
-                  key: ValueKey<String>(
-                    'work-playlist-server-${playlist.id}',
-                  ),
+                  key: ValueKey<String>('work-playlist-server-${playlist.id}'),
                   value: _memberIds.contains(playlist.id),
                   onChanged: _busy
                       ? null
@@ -280,9 +284,7 @@ class _WorkPlaylistSheetState extends State<_WorkPlaylistSheet> {
             else
               for (final playlist in localPlaylists)
                 ListTile(
-                  key: ValueKey<String>(
-                    'work-playlist-local-${playlist.id}',
-                  ),
+                  key: ValueKey<String>('work-playlist-local-${playlist.id}'),
                   leading: const Icon(Icons.playlist_add_rounded),
                   title: Text(
                     playlist.name,

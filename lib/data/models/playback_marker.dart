@@ -10,9 +10,9 @@ enum MarkerKind {
   final String label;
 
   static MarkerKind fromName(String? name) => MarkerKind.values.firstWhere(
-        (e) => e.name == name,
-        orElse: () => MarkerKind.point,
-      );
+    (e) => e.name == name,
+    orElse: () => MarkerKind.point,
+  );
 }
 
 /// 用户标记（本地、按作品 + 曲目持久化）。
@@ -72,48 +72,46 @@ class PlaybackMarker {
     String? trackTitle,
     Duration? start,
     Duration? end,
-  }) =>
-      PlaybackMarker(
-        id: id,
-        workId: workId,
-        workTitle: workTitle,
-        trackKey: trackKey,
-        trackTitle: trackTitle ?? this.trackTitle,
-        kind: kind,
-        name: name ?? this.name,
-        start: start ?? this.start,
-        end: end ?? this.end,
-        createdAt: createdAt,
-      );
+  }) => PlaybackMarker(
+    id: id,
+    workId: workId,
+    workTitle: workTitle,
+    trackKey: trackKey,
+    trackTitle: trackTitle ?? this.trackTitle,
+    kind: kind,
+    name: name ?? this.name,
+    start: start ?? this.start,
+    end: end ?? this.end,
+    createdAt: createdAt,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'workId': workId,
-        'workTitle': workTitle,
-        'trackKey': trackKey,
-        'trackTitle': trackTitle,
-        'kind': kind.name,
-        'name': name,
-        'startMs': start.inMilliseconds,
-        if (end != null) 'endMs': end!.inMilliseconds,
-        'createdAt': createdAt.toIso8601String(),
-      };
+    'id': id,
+    'workId': workId,
+    'workTitle': workTitle,
+    'trackKey': trackKey,
+    'trackTitle': trackTitle,
+    'kind': kind.name,
+    'name': name,
+    'startMs': start.inMilliseconds,
+    if (end != null) 'endMs': end!.inMilliseconds,
+    'createdAt': createdAt.toIso8601String(),
+  };
 
   factory PlaybackMarker.fromJson(Map<String, dynamic> json) => PlaybackMarker(
-        id: (json['id'] ?? '').toString(),
-        workId: int.tryParse('${json['workId']}') ?? 0,
-        workTitle: (json['workTitle'] ?? '').toString(),
-        trackKey: (json['trackKey'] ?? '').toString(),
-        trackTitle: (json['trackTitle'] ?? '').toString(),
-        kind: MarkerKind.fromName(json['kind']?.toString()),
-        name: (json['name'] ?? '未命名标记').toString(),
-        start: Duration(milliseconds: int.tryParse('${json['startMs']}') ?? 0),
-        end: json['endMs'] == null
-            ? null
-            : Duration(milliseconds: int.tryParse('${json['endMs']}') ?? 0),
-        createdAt:
-            DateTime.tryParse('${json['createdAt']}') ?? DateTime.now(),
-      );
+    id: (json['id'] ?? '').toString(),
+    workId: int.tryParse('${json['workId']}') ?? 0,
+    workTitle: (json['workTitle'] ?? '').toString(),
+    trackKey: (json['trackKey'] ?? '').toString(),
+    trackTitle: (json['trackTitle'] ?? '').toString(),
+    kind: MarkerKind.fromName(json['kind']?.toString()),
+    name: (json['name'] ?? '未命名标记').toString(),
+    start: Duration(milliseconds: int.tryParse('${json['startMs']}') ?? 0),
+    end: json['endMs'] == null
+        ? null
+        : Duration(milliseconds: int.tryParse('${json['endMs']}') ?? 0),
+    createdAt: DateTime.tryParse('${json['createdAt']}') ?? DateTime.now(),
+  );
 
   String toJsonString() => jsonEncode(toJson());
 }

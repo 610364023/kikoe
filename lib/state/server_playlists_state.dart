@@ -12,8 +12,8 @@ import 'auth_state.dart';
 /// 仍由 `PlaylistState` 管理，两者在资料库中并列展示。
 class ServerPlaylistsState extends ChangeNotifier {
   ServerPlaylistsState({required KikoeruApi api, required AuthState auth})
-      : _api = api,
-        _auth = auth {
+    : _api = api,
+      _auth = auth {
     _auth.addListener(_onAuthChanged);
   }
 

@@ -37,7 +37,8 @@ void main() {
     expect(
       violations,
       isEmpty,
-      reason: '设计规范要求全部 UI 图标使用 Google Material Icons：\n'
+      reason:
+          '设计规范要求全部 UI 图标使用 Google Material Icons：\n'
           '${violations.join('\n')}',
     );
   });

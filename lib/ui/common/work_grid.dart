@@ -286,11 +286,7 @@ class WorkRail extends StatelessWidget {
 /// 兼容旧代码：轨道骨架。
 @Deprecated('仅保留卡片流')
 class WorkRailSkeleton extends StatelessWidget {
-  const WorkRailSkeleton({
-    super.key,
-    this.height = 320,
-    this.itemWidth = 180,
-  });
+  const WorkRailSkeleton({super.key, this.height = 320, this.itemWidth = 180});
 
   final double height;
   final double itemWidth;
@@ -316,5 +312,3 @@ class WorkRailSkeleton extends StatelessWidget {
     );
   }
 }
-
-

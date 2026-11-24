@@ -196,7 +196,9 @@ class AsrLineSplitter {
     for (final line in mergedLines) {
       final text = trimLineEndPunctuation(line.text);
       if (text.isEmpty) continue;
-      rawCues.add(_RawCue(text: text, startMs: line.beginMs, endMs: line.endMs));
+      rawCues.add(
+        _RawCue(text: text, startMs: line.beginMs, endMs: line.endMs),
+      );
     }
     return _normalizeCues(rawCues, options);
   }
@@ -238,9 +240,7 @@ class AsrLineSplitter {
   static String trimLineEndPunctuation(String text) {
     var value = text.trimRight();
     while (value.isNotEmpty &&
-        lineEndTrimPunctuation.contains(
-          value.substring(value.length - 1),
-        )) {
+        lineEndTrimPunctuation.contains(value.substring(value.length - 1))) {
       value = value.substring(0, value.length - 1).trimRight();
     }
     return value;
@@ -547,9 +547,7 @@ class AsrLineSplitter {
     AsrSplitOptions options,
   ) {
     if (lines.length < 2) return lines;
-    final maxUnits = (options.maxLineUnits < 1
-            ? 1
-            : options.maxLineUnits)
+    final maxUnits = (options.maxLineUnits < 1 ? 1 : options.maxLineUnits)
         .toDouble();
     final minUnits = options.minLineUnits < 0
         ? 0.0
@@ -588,6 +586,7 @@ class AsrLineSplitter {
     }
     return '$left$right';
   }
+
   /// 把 `[start, end]` 区间的 token 拼成一行。
   static _Line _buildLine(List<_Token> tokens, int start, int end) {
     final buffer = StringBuffer();

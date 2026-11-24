@@ -214,9 +214,7 @@ class AsrService {
     final dioCancel = CancelToken();
     cancelToken?.register(dioCancel);
     try {
-      final headers = <String, String>{
-        ...services.api.authHeadersFor(url),
-      };
+      final headers = <String, String>{...services.api.authHeadersFor(url)};
       if (received > 0) headers['Range'] = 'bytes=$received-';
       Response<ResponseBody> response;
       try {
@@ -335,8 +333,7 @@ class AsrService {
       // 极小/低采样率 WAV 压成 MP3 可能反而更大：不划算就删掉并上传原文件。
       try {
         final sourceLength = await source.length();
-        if (result.outputBytes <= 0 ||
-            result.outputBytes >= sourceLength) {
+        if (result.outputBytes <= 0 || result.outputBytes >= sourceLength) {
           try {
             await output.delete();
           } catch (_) {}
@@ -351,7 +348,8 @@ class AsrService {
   }
 
   /// 清理 ASR 临时音频/分段文件。
-  Future<void> clearTempFiles() async {    try {
+  Future<void> clearTempFiles() async {
+    try {
       final dir = await _asrTempDir();
       await AppPaths.clearDirectory(dir);
     } catch (_) {}

@@ -77,9 +77,8 @@ class AppSurfaces {
   }
 
   /// 标签细描边：仅暗色模式返回颜色，浅色模式保持无描边。
-  static Color? pillBorder(ColorScheme scheme) => _isDark(scheme)
-      ? scheme.outlineVariant.withValues(alpha: 0.55)
-      : null;
+  static Color? pillBorder(ColorScheme scheme) =>
+      _isDark(scheme) ? scheme.outlineVariant.withValues(alpha: 0.55) : null;
 
   /// 高斯模糊层上的半透明着色（支持模糊时使用）。
   static Color glassTint(ColorScheme scheme) => _isDark(scheme)

@@ -494,12 +494,7 @@ void main() {
       );
       final lyricKey = LyricKey.normalize(track.trackTitle);
       await cache.write(track.workId, lyricKey, original, asr: true);
-      await cache.writeAsrVariant(
-        track.workId,
-        lyricKey,
-        translated,
-        'zh',
-      );
+      await cache.writeAsrVariant(track.workId, lyricKey, translated, 'zh');
       await cache.writeAsrMeta(
         track.workId,
         lyricKey,
@@ -511,14 +506,8 @@ void main() {
       );
       // 先确认缓存层本身可读。
       expect(await cache.readAsr(track.workId, lyricKey), isNotNull);
-      expect(
-        await cache.readAsrTranslated(track.workId, lyricKey),
-        isNotNull,
-      );
-      expect(
-        await cache.hasAsrTranslation(track.workId, lyricKey),
-        isTrue,
-      );
+      expect(await cache.readAsrTranslated(track.workId, lyricKey), isNotNull);
+      expect(await cache.hasAsrTranslation(track.workId, lyricKey), isTrue);
 
       final controller = createPlaybackController(
         services,
@@ -547,56 +536,53 @@ void main() {
     },
   );
 
-  test(
-    'PlayerController：主文件名含点号时仍能加载 ASR 歌词（foo.bar.mp3 → foo.bar）',
-    () async {
-      final services = harness.services;
-      final cache = services.lyricCache;
-      final base = TestData.playbackTrack();
-      // 播放页标题已去掉扩展名，但主文件名本身含点号。
-      final track = PlaybackTrack(
-        workId: base.workId,
-        workTitle: base.workTitle,
-        workNo: base.workNo,
-        trackKey: base.trackKey,
-        trackTitle: 'foo.bar',
-        url: base.url,
-        duration: base.duration,
-        index: base.index,
-        trackCount: base.trackCount,
-        groupPath: base.groupPath,
-      );
-      final document = SubtitleDocument.parse(
-        'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n点号主文件名歌词\n',
-      );
-      // ASR 侧按原始文件名（含扩展名）归属歌词，必须与播放页的 key 一致。
-      final asrKey = LyricKey.normalize('foo.bar.mp3');
-      expect(asrKey, 'foo.bar');
-      await cache.write(track.workId, asrKey, document, asr: true);
-      await cache.writeAsrMeta(
-        track.workId,
-        asrKey,
-        AsrLyricMeta(sourceCode: 'ja', sourceLabel: '日语'),
-      );
+  test('PlayerController：主文件名含点号时仍能加载 ASR 歌词（foo.bar.mp3 → foo.bar）', () async {
+    final services = harness.services;
+    final cache = services.lyricCache;
+    final base = TestData.playbackTrack();
+    // 播放页标题已去掉扩展名，但主文件名本身含点号。
+    final track = PlaybackTrack(
+      workId: base.workId,
+      workTitle: base.workTitle,
+      workNo: base.workNo,
+      trackKey: base.trackKey,
+      trackTitle: 'foo.bar',
+      url: base.url,
+      duration: base.duration,
+      index: base.index,
+      trackCount: base.trackCount,
+      groupPath: base.groupPath,
+    );
+    final document = SubtitleDocument.parse(
+      'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n点号主文件名歌词\n',
+    );
+    // ASR 侧按原始文件名（含扩展名）归属歌词，必须与播放页的 key 一致。
+    final asrKey = LyricKey.normalize('foo.bar.mp3');
+    expect(asrKey, 'foo.bar');
+    await cache.write(track.workId, asrKey, document, asr: true);
+    await cache.writeAsrMeta(
+      track.workId,
+      asrKey,
+      AsrLyricMeta(sourceCode: 'ja', sourceLabel: '日语'),
+    );
 
-      final controller = createPlaybackController(
-        services,
-        mediaResolver: harness.mediaResolver,
+    final controller = createPlaybackController(
+      services,
+      mediaResolver: harness.mediaResolver,
+    );
+    try {
+      await controller.playQueue([track]);
+      await controller.reloadLyric();
+      expect(
+        await controller.availableLyricSources(),
+        contains(LyricSource.asr),
       );
-      try {
-        await controller.playQueue([track]);
-        await controller.reloadLyric();
-        expect(
-          await controller.availableLyricSources(),
-          contains(LyricSource.asr),
-        );
-        expect(controller.lyricSource, LyricSource.asr);
-        expect(controller.lyric!.cues.first.text, '点号主文件名歌词');
-      } finally {
-        controller.dispose();
-      }
-    },
-  );
+      expect(controller.lyricSource, LyricSource.asr);
+      expect(controller.lyric!.cues.first.text, '点号主文件名歌词');
+    } finally {
+      controller.dispose();
+    }
+  });
 
   test(
     'PlayerController.move：ReorderableListView 索引语义（向下减 1），当前曲目不变',

@@ -173,10 +173,7 @@ void main() {
     }
     expect(find.text('播完当前曲目'), findsWidgets);
     expect(find.text('关闭睡眠'), findsOneWidget);
-    expect(
-      find.byKey(const Key('sleep-timer-end-of-track')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('sleep-timer-end-of-track')), findsOneWidget);
     expect(find.byKey(const Key('sleep-timer-off')), findsOneWidget);
 
     // 淡出开关保持 AppSettings.sleepFadeOut 行为。

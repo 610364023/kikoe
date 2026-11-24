@@ -127,9 +127,7 @@ class FileTransfer {
         content: content,
       );
     } on MissingPluginException {
-      throw const FileTransferException(
-        '当前平台不支持选择文件，可改用「从剪贴板导入」',
-      );
+      throw const FileTransferException('当前平台不支持选择文件，可改用「从剪贴板导入」');
     } on PlatformException catch (error) {
       throw FileTransferException(error.message ?? '读取文件失败');
     }
@@ -159,7 +157,9 @@ class FileTransfer {
 
   Future<SavedTextFile> _saveToAppExports(String name, String content) async {
     try {
-      final dir = Directory('${AppPaths.root.path}${Platform.pathSeparator}exports');
+      final dir = Directory(
+        '${AppPaths.root.path}${Platform.pathSeparator}exports',
+      );
       if (!await dir.exists()) await dir.create(recursive: true);
       var fileName = name.trim().isEmpty ? 'lyrics.txt' : name.trim();
       var file = File('${dir.path}${Platform.pathSeparator}$fileName');

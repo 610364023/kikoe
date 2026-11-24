@@ -13,8 +13,8 @@ import 'app_settings.dart';
 /// 服务器 / 账号状态。
 class AuthState extends ChangeNotifier {
   AuthState({required KikoeruApi api, required AppSettings settings})
-      : _api = api,
-        _settings = settings {
+    : _api = api,
+      _settings = settings {
     _api.onUnauthorized = _handleUnauthorized;
   }
 
@@ -65,8 +65,9 @@ class AuthState extends ChangeNotifier {
     if (session != null && !session.isExpired) {
       _session = session;
       _api.setToken(session.token);
-      _status =
-          session.user.isGuest ? AuthStatus.guest : AuthStatus.authenticated;
+      _status = session.user.isGuest
+          ? AuthStatus.guest
+          : AuthStatus.authenticated;
     } else {
       _session = null;
       _api.setToken(null);
@@ -148,7 +149,9 @@ class AuthState extends ChangeNotifier {
 
   Future<bool> _silentRelogin() async {
     final name = await SecureStore.instance.read(StorageKeys.secureUserName);
-    final password = await SecureStore.instance.read(StorageKeys.securePassword);
+    final password = await SecureStore.instance.read(
+      StorageKeys.securePassword,
+    );
     if (name == null || password == null || name.isEmpty) return false;
     if (name.toLowerCase() == ApiDefaults.guestName &&
         password == ApiDefaults.guestPassword) {
@@ -196,15 +199,15 @@ class AuthState extends ChangeNotifier {
     _setBusy(true);
     try {
       final session = await _api.guestLogin();
-      await _applySession(
-        session,
-        rememberPassword: false,
-        guest: true,
+      await _applySession(session, rememberPassword: false, guest: true);
+      await SecureStore.instance.write(
+        StorageKeys.secureUserName,
+        ApiDefaults.guestName,
       );
       await SecureStore.instance.write(
-          StorageKeys.secureUserName, ApiDefaults.guestName);
-      await SecureStore.instance.write(
-          StorageKeys.securePassword, ApiDefaults.guestPassword);
+        StorageKeys.securePassword,
+        ApiDefaults.guestPassword,
+      );
       return true;
     } on ApiException catch (e) {
       if (showError) _error = e.friendlyMessage;
@@ -233,7 +236,11 @@ class AuthState extends ChangeNotifier {
   }
 
   /// 切换服务器：保存地址并重新登录。
-  Future<bool> changeServer(String url, {String? name, String? password}) async {
+  Future<bool> changeServer(
+    String url, {
+    String? name,
+    String? password,
+  }) async {
     final normalized = KikoeruApi.normalizeBaseUrl(url);
     if (normalized == _serverUrl) {
       if (name != null && password != null) {
@@ -253,7 +260,8 @@ class AuthState extends ChangeNotifier {
     if (name != null && password != null && name.isNotEmpty) {
       return login(name, password);
     }
-    if (_settings.autoGuestLogin && ServerKind.detect(normalized) == ServerKind.asmrOne) {
+    if (_settings.autoGuestLogin &&
+        ServerKind.detect(normalized) == ServerKind.asmrOne) {
       return continueAsGuest(showError: false);
     }
     _status = AuthStatus.unauthenticated;
@@ -276,12 +284,13 @@ class AuthState extends ChangeNotifier {
       StorageKeys.secureToken,
       _sessionToStoredString(session),
     );
-    await SecureStore.instance.write(
-        StorageKeys.secureServerUrl, _serverUrl);
+    await SecureStore.instance.write(StorageKeys.secureServerUrl, _serverUrl);
     if (rememberPassword && !guest) {
       // 用户主动登录时保存用户名/密码用于静默续期
       await SecureStore.instance.write(
-          StorageKeys.secureUserName, session.user.name);
+        StorageKeys.secureUserName,
+        session.user.name,
+      );
     }
     notifyListeners();
   }

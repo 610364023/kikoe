@@ -82,8 +82,9 @@ void main() {
     await store.save(jobs);
     await store.flush();
 
-    final decoded =
-        await AppDatabase.instance.readDocument(AsrTaskStore.storeName);
+    final decoded = await AppDatabase.instance.readDocument(
+      AsrTaskStore.storeName,
+    );
     expect(decoded, isNotNull);
     final raw = jsonEncode(decoded);
     expect(decoded!['version'], 1);

@@ -59,8 +59,8 @@ class TrackNode {
   /// 低码率音频地址。
   String? get lowQualityUrl =>
       (streamLowQualityUrl != null && streamLowQualityUrl!.isNotEmpty)
-          ? streamLowQualityUrl
-          : mediaStreamUrl;
+      ? streamLowQualityUrl
+      : mediaStreamUrl;
 
   String get extension {
     final index = title.lastIndexOf('.');
@@ -93,27 +93,28 @@ class TrackNode {
       sizeBytes: json['size'] == null ? null : int.tryParse('${json['size']}'),
       children: childrenJson is List
           ? childrenJson
-              .whereType<Map>()
-              .map((e) => TrackNode.fromJson(Map<String, dynamic>.from(e)))
-              .toList()
+                .whereType<Map>()
+                .map((e) => TrackNode.fromJson(Map<String, dynamic>.from(e)))
+                .toList()
           : const [],
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'type': type,
-        if (hash != null) 'hash': hash,
-        'title': title,
-        if (workId != null) 'work': {'id': workId, if (workNo != null) 'source_id': workNo},
-        if (workTitle != null) 'workTitle': workTitle,
-        if (mediaStreamUrl != null) 'mediaStreamUrl': mediaStreamUrl,
-        if (mediaDownloadUrl != null) 'mediaDownloadUrl': mediaDownloadUrl,
-        if (streamLowQualityUrl != null) 'streamLowQualityUrl': streamLowQualityUrl,
-        if (durationSeconds != null) 'duration': durationSeconds,
-        if (sizeBytes != null) 'size': sizeBytes,
-        if (children.isNotEmpty)
-          'children': children.map((e) => e.toJson()).toList(),
-      };
+    'type': type,
+    if (hash != null) 'hash': hash,
+    'title': title,
+    if (workId != null)
+      'work': {'id': workId, if (workNo != null) 'source_id': workNo},
+    if (workTitle != null) 'workTitle': workTitle,
+    if (mediaStreamUrl != null) 'mediaStreamUrl': mediaStreamUrl,
+    if (mediaDownloadUrl != null) 'mediaDownloadUrl': mediaDownloadUrl,
+    if (streamLowQualityUrl != null) 'streamLowQualityUrl': streamLowQualityUrl,
+    if (durationSeconds != null) 'duration': durationSeconds,
+    if (sizeBytes != null) 'size': sizeBytes,
+    if (children.isNotEmpty)
+      'children': children.map((e) => e.toJson()).toList(),
+  };
 
   /// 深度优先展开全部节点。
   List<TrackNode> flatten() {
@@ -130,12 +131,10 @@ class TrackNode {
   }
 
   /// 仅音频节点。
-  List<TrackNode> audioTracks() =>
-      flatten().where((n) => n.isAudio).toList();
+  List<TrackNode> audioTracks() => flatten().where((n) => n.isAudio).toList();
 
   /// 文本节点（字幕/台本）。
-  List<TrackNode> textTracks() =>
-      flatten().where((n) => n.isText).toList();
+  List<TrackNode> textTracks() => flatten().where((n) => n.isText).toList();
 
   /// 图片节点（插画）。
   List<TrackNode> images() => flatten().where((n) => n.isImage).toList();
@@ -258,8 +257,9 @@ class TrackTreeParser {
     }
 
     // 第二轮：全局评分兜底（处理字幕改名 / 语言后缀 / 时长接近的情况）
-    final unmatched =
-        audios.where((e) => !pairedAudioKeys.contains(e.node.key)).toList();
+    final unmatched = audios
+        .where((e) => !pairedAudioKeys.contains(e.node.key))
+        .toList();
     for (final entry in unmatched) {
       TrackNode? bestSubtitle;
       var bestScore = 0.55;
@@ -289,13 +289,15 @@ class TrackTreeParser {
     final result = <PlayableTrack>[];
     for (var i = 0; i < audios.length; i++) {
       final entry = audios[i];
-      result.add(PlayableTrack(
-        work: work,
-        audio: entry.node,
-        subtitle: subtitleByAudioKey[entry.node.key],
-        groupPath: entry.path,
-        index: i,
-      ));
+      result.add(
+        PlayableTrack(
+          work: work,
+          audio: entry.node,
+          subtitle: subtitleByAudioKey[entry.node.key],
+          groupPath: entry.path,
+          index: i,
+        ),
+      );
     }
     return result;
   }

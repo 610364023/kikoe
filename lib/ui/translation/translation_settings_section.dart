@@ -278,11 +278,7 @@ class TranslationSettingsSection extends StatelessWidget {
     return host.isEmpty ? baseUrl : host;
   }
 
-  static Widget _valueText(
-    BuildContext context,
-    String value, {
-    Color? color,
-  }) {
+  static Widget _valueText(BuildContext context, String value, {Color? color}) {
     final scheme = Theme.of(context).colorScheme;
     return Text(
       value,
@@ -594,10 +590,7 @@ class _ThinkingFieldState extends State<_ThinkingField> {
         hintText: 'none / low / high',
         errorText: _error,
         errorMaxLines: 2,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 12,
-          vertical: 8,
-        ),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ),
     );
   }

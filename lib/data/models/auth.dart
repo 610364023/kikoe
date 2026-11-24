@@ -21,25 +21,22 @@ class AuthUser {
   bool get isAdmin => group == 'admin' || group == 'owner';
 
   factory AuthUser.fromJson(Map<String, dynamic> json) => AuthUser(
-        name: (json['name'] ?? '').toString(),
-        group: (json['group'] ?? 'user').toString(),
-        email: json['email']?.toString(),
-        recommenderUuid: json['recommenderUuid']?.toString(),
-        loggedIn: json['loggedIn'] != false,
-      );
+    name: (json['name'] ?? '').toString(),
+    group: (json['group'] ?? 'user').toString(),
+    email: json['email']?.toString(),
+    recommenderUuid: json['recommenderUuid']?.toString(),
+    loggedIn: json['loggedIn'] != false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'group': group,
-        'email': email,
-        'recommenderUuid': recommenderUuid,
-        'loggedIn': loggedIn,
-      };
+    'name': name,
+    'group': group,
+    'email': email,
+    'recommenderUuid': recommenderUuid,
+    'loggedIn': loggedIn,
+  };
 
-  static const AuthUser anonymous = AuthUser(
-    name: '未登录',
-    loggedIn: false,
-  );
+  static const AuthUser anonymous = AuthUser(name: '未登录', loggedIn: false);
 }
 
 /// 登录会话（token + 用户）。
@@ -76,10 +73,10 @@ class AuthSession {
   }
 
   Map<String, dynamic> toJson() => {
-        'token': token,
-        'user': user.toJson(),
-        'expiresAt': expiresAt?.toIso8601String(),
-      };
+    'token': token,
+    'user': user.toJson(),
+    'expiresAt': expiresAt?.toIso8601String(),
+  };
 
   static AuthSession? fromStored(String? raw) {
     if (raw == null || raw.isEmpty) return null;
@@ -108,8 +105,9 @@ class AuthSession {
     try {
       final parts = token.split('.');
       if (parts.length < 3) return null;
-      final payload =
-          utf8.decode(base64Url.decode(base64Url.normalize(parts[1])));
+      final payload = utf8.decode(
+        base64Url.decode(base64Url.normalize(parts[1])),
+      );
       final json = jsonDecode(payload);
       if (json is Map && json['exp'] is num) {
         return DateTime.fromMillisecondsSinceEpoch(
@@ -123,12 +121,7 @@ class AuthSession {
 }
 
 /// 登录状态机。
-enum AuthStatus {
-  initializing,
-  authenticated,
-  guest,
-  unauthenticated,
-}
+enum AuthStatus { initializing, authenticated, guest, unauthenticated }
 
 /// 服务器配置。
 class ServerConfig {

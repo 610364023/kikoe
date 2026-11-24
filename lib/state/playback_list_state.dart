@@ -27,4 +27,3 @@ class PlaybackListState extends ChangeNotifier {
 
   Future<void> clear() => _store.clear();
 }
-

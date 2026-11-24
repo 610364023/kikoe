@@ -36,15 +36,11 @@ class SearchHistoryDao {
       await txn.delete('search_history');
       final batch = txn.batch();
       for (final entry in entries) {
-        batch.insert(
-          'search_history',
-          <String, Object?>{
-            'keyword': entry.keyword,
-            'created_at': entry.createdAt.millisecondsSinceEpoch,
-            'result_count': entry.resultCount,
-          },
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        batch.insert('search_history', <String, Object?>{
+          'keyword': entry.keyword,
+          'created_at': entry.createdAt.millisecondsSinceEpoch,
+          'result_count': entry.resultCount,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await batch.commit(noResult: true);
     });

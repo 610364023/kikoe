@@ -26,18 +26,17 @@ PlaybackTrack _track({
   String url = '/api/media/stream/1/2',
   String? lowQualityUrl = '/api/media/stream/1/3',
   String? localPath,
-}) =>
-    PlaybackTrack(
-      workId: 1,
-      workTitle: '作品',
-      workNo: 'RJ00000001',
-      trackKey: '1/2',
-      trackTitle: '曲目',
-      url: url,
-      lowQualityUrl: lowQualityUrl,
-      localPath: localPath,
-      duration: const Duration(seconds: 60),
-    );
+}) => PlaybackTrack(
+  workId: 1,
+  workTitle: '作品',
+  workNo: 'RJ00000001',
+  trackKey: '1/2',
+  trackTitle: '曲目',
+  url: url,
+  lowQualityUrl: lowQualityUrl,
+  localPath: localPath,
+  duration: const Duration(seconds: 60),
+);
 
 void main() {
   late FakeKikoeruApi api;
@@ -86,7 +85,8 @@ void main() {
   group('MediaResolver', () {
     test('优先使用本地已下载文件', () async {
       final file = File(
-          '${AppPaths.tmp.path}${Platform.pathSeparator}local_track.mp3');
+        '${AppPaths.tmp.path}${Platform.pathSeparator}local_track.mp3',
+      );
       await file.writeAsBytes([1, 2, 3]);
       final resolved = await resolver.resolve(_track(localPath: file.path));
       expect(resolved.isLocal, isTrue);
@@ -98,7 +98,8 @@ void main() {
 
     test('本地文件不存在时回退网络流', () async {
       final resolved = await resolver.resolve(
-          _track(localPath: '/definitely/not/exist.mp3'));
+        _track(localPath: '/definitely/not/exist.mp3'),
+      );
       expect(resolved.isLocal, isFalse);
       expect(resolved.localPath, isNull);
       // 默认 preferLowQuality=true，回退到低码率地址。
@@ -108,10 +109,13 @@ void main() {
 
     test('allowLocal=false 时即使文件存在也走网络', () async {
       final file = File(
-          '${AppPaths.tmp.path}${Platform.pathSeparator}local_track2.mp3');
+        '${AppPaths.tmp.path}${Platform.pathSeparator}local_track2.mp3',
+      );
       await file.writeAsBytes([1]);
-      final resolved =
-          await resolver.resolve(_track(localPath: file.path), allowLocal: false);
+      final resolved = await resolver.resolve(
+        _track(localPath: file.path),
+        allowLocal: false,
+      );
       expect(resolved.isLocal, isFalse);
       expect(resolved.url, isNotEmpty);
     });
@@ -128,11 +132,15 @@ void main() {
       final lossless = await resolver.resolve(_track());
       expect(lossless.url, contains('/api/media/stream/1/2'));
 
-      final compressed =
-          await resolver.resolve(_track(), quality: AudioQuality.compressed);
+      final compressed = await resolver.resolve(
+        _track(),
+        quality: AudioQuality.compressed,
+      );
       expect(compressed.url, contains('/api/media/stream/1/3'));
-      final losslessOverride =
-          await resolver.resolve(_track(), quality: AudioQuality.lossless);
+      final losslessOverride = await resolver.resolve(
+        _track(),
+        quality: AudioQuality.lossless,
+      );
       expect(losslessOverride.url, contains('/api/media/stream/1/2'));
     });
 
@@ -150,10 +158,14 @@ void main() {
 
   group('LyricCache', () {
     test('fileNameFor 文件名清洗', () {
-      expect(LyricCache.fileNameFor(7, '1707990/1965671'),
-          '7-1707990-1965671.lrc');
-      expect(LyricCache.fileNameFor(7, '1707990/1965671', asr: true),
-          '7-1707990_1965671.asr.lrc');
+      expect(
+        LyricCache.fileNameFor(7, '1707990/1965671'),
+        '7-1707990-1965671.lrc',
+      );
+      expect(
+        LyricCache.fileNameFor(7, '1707990/1965671', asr: true),
+        '7-1707990_1965671.asr.lrc',
+      );
       expect(LyricCache.fileNameFor(1, 'a/b c@d#e'), '1-a-b-c-d-e.lrc');
       expect(LyricCache.fileNameFor(1, 'k.m4a'), '1-k.m4a.lrc');
     });
@@ -290,7 +302,8 @@ ASR 结果
       final restored = await cache.readAsrRaw(33, 'RAW KEY.wav');
       expect(restored?['transcripts'], isA<List>());
       final sentence =
-          ((restored!['transcripts'] as List).first as Map)['sentences'] as List;
+          ((restored!['transcripts'] as List).first as Map)['sentences']
+              as List;
       expect((sentence.first as Map)['words'], isA<List>());
       expect(await cache.readAsrRaw(33, 'missing'), isNull);
     });
@@ -315,10 +328,7 @@ ASR 结果
         await cache.readAsr(34, 'scope track', trackKey: '34/1'),
         isNotNull,
       );
-      expect(
-        await cache.readAsr(34, 'scope track', trackKey: '34/2'),
-        isNull,
-      );
+      expect(await cache.readAsr(34, 'scope track', trackKey: '34/2'), isNull);
       // 未指定 trackKey 时不做范围限制（管理页/编辑页用）。
       expect(await cache.readAsr(34, 'scope track'), isNotNull);
     });
@@ -352,23 +362,13 @@ ASR 结果
         }),
       );
 
-      final migrated = await cache.migrateLegacyAsr(
-        workId,
-        legacyKey,
-        newKey,
-      );
+      final migrated = await cache.migrateLegacyAsr(workId, legacyKey, newKey);
       expect(migrated, isTrue);
       expect(await oldLrc.exists(), isFalse);
       expect(await oldMeta.exists(), isFalse);
       final newBase = LyricCache.asrBaseNameFor(workId, newKey);
-      expect(
-        await File('${dir.path}$sep$newBase.asr.lrc').exists(),
-        isTrue,
-      );
-      expect(
-        await File('${dir.path}$sep$newBase.asr.ja.srt').exists(),
-        isTrue,
-      );
+      expect(await File('${dir.path}$sep$newBase.asr.lrc').exists(), isTrue);
+      expect(await File('${dir.path}$sep$newBase.asr.ja.srt').exists(), isTrue);
       final meta = await cache.readAsrMeta(workId, newKey);
       expect(meta?.sourceCode, 'ja');
       expect(meta?.translations.single.lrcFile, contains(newBase));
@@ -403,8 +403,11 @@ ASR 结果
 00:00:01.000 --> 00:00:03.000
 你好
 ''';
-      final first =
-          await subtitles.load(workId: 21, trackKey: 'k', subtitleUrl: url);
+      final first = await subtitles.load(
+        workId: 21,
+        trackKey: 'k',
+        subtitleUrl: url,
+      );
       expect(first, isNotNull);
       expect(first!.cues.single.text, '你好');
       expect(api.textCalls, [url]);
@@ -415,8 +418,11 @@ ASR 结果
 00:00:01.000 --> 00:00:03.000
 已变更
 ''';
-      final second =
-          await subtitles.load(workId: 21, trackKey: 'k', subtitleUrl: url);
+      final second = await subtitles.load(
+        workId: 21,
+        trackKey: 'k',
+        subtitleUrl: url,
+      );
       expect(second!.cues.single.text, '你好', reason: '缓存优先');
       expect(api.textCalls.length, 1);
 
@@ -455,16 +461,11 @@ ASR 结果
     });
 
     test('parseAndCache asr 标记写入 ASR 缓存', () async {
-      final doc = await subtitles.parseAndCache(
-        25,
-        'k',
-        '''WEBVTT
+      final doc = await subtitles.parseAndCache(25, 'k', '''WEBVTT
 
 00:00:02.000 --> 00:00:04.000
 识别结果
-''',
-        asr: true,
-      );
+''', asr: true);
       expect(doc!.sourceLabel, 'ASR 生成');
       final cached = await cache.readAsr(25, 'k');
       expect(cached!.cues.single.text, '识别结果');

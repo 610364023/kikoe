@@ -94,7 +94,10 @@ void main() {
 
   test('曲目播完自动进入下一首并保持播放', () async {
     final work = Work(id: 1, title: '作品', sourceId: 'RJ00000001');
-    final first = buildPlaybackTrack(work: work, playableTrack: _track(work, 'a', 1));
+    final first = buildPlaybackTrack(
+      work: work,
+      playableTrack: _track(work, 'a', 1),
+    );
     final second = buildPlaybackTrack(
       work: work,
       playableTrack: _track(work, 'b', 30),

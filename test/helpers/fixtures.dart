@@ -16,8 +16,7 @@ class Fixtures {
     var dir = Directory.current;
     for (var i = 0; i < 10; i++) {
       final sep = Platform.pathSeparator;
-      final hasPubspec =
-          File('${dir.path}${sep}pubspec.yaml').existsSync();
+      final hasPubspec = File('${dir.path}${sep}pubspec.yaml').existsSync();
       final hasDocs = Directory('${dir.path}${sep}docs').existsSync();
       if (hasPubspec && hasDocs) {
         _root = dir;
@@ -31,9 +30,10 @@ class Fixtures {
     return _root!;
   }
 
-  static File file(String name) =>
-      File('${root.path}${Platform.pathSeparator}docs'
-          '${Platform.pathSeparator}$name');
+  static File file(String name) => File(
+    '${root.path}${Platform.pathSeparator}docs'
+    '${Platform.pathSeparator}$name',
+  );
 
   static String text(String name) => file(name).readAsStringSync();
 

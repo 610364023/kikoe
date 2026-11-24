@@ -42,13 +42,13 @@ void main() {
   }
 
   AspectRatio aspectOf(WidgetTester tester) => tester.widget<AspectRatio>(
-        find
-            .descendant(
-              of: find.byType(WorkCover),
-              matching: find.byType(AspectRatio),
-            )
-            .first,
-      );
+    find
+        .descendant(
+          of: find.byType(WorkCover),
+          matching: find.byType(AspectRatio),
+        )
+        .first,
+  );
 
   group('WorkCover 比例与兜底', () {
     testWidgets('封面提供图片语义标签', (tester) async {
@@ -118,11 +118,7 @@ void main() {
 
   group('WorkCover 徽章', () {
     testWidgets('默认显示 RJ 编号 / 发售日期徽章，封面不显示字幕徽章', (tester) async {
-      final work = TestData.work(
-        0,
-        hasSubtitle: true,
-        id: 1707990,
-      );
+      final work = TestData.work(0, hasSubtitle: true, id: 1707990);
       await pumpCover(tester, WorkCover(work: work, width: 200));
 
       expect(find.text(work.workNo), findsOneWidget);
@@ -148,11 +144,7 @@ void main() {
     });
 
     testWidgets('无发售日期时不显示日期徽章', (tester) async {
-      final work = Work(
-        id: 1,
-        title: '无日期作品',
-        hasSubtitle: true,
-      );
+      final work = Work(id: 1, title: '无日期作品', hasSubtitle: true);
       await pumpCover(tester, WorkCover(work: work, width: 200));
       expect(find.text('2026-10-01'), findsNothing);
       expect(tester.takeException(), isNull);

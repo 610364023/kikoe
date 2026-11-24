@@ -4,6 +4,13 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-25（全量代码格式化）
+
+### Changed
+- **代码格式**：使用 Flutter 3.32.5 / Dart 3.8.1 的 `dart format` 统一格式化
+  `lib/` 与 `test/`（95 个文件，仅空白 / 换行 / 尾随逗号调整，无行为变化）；
+  `dart format --set-exit-if-changed` 现在通过，`flutter analyze` 0 issue。
+
 ## [Unreleased] - 2026-11-24（CI 测试可移植性 / 文档弹层错误态）
 
 ### Fixed

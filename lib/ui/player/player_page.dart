@@ -1094,7 +1094,8 @@ class _PlayerPageState extends State<PlayerPage>
         children: [
           _SecondaryActionsRow(
             controller: controller,
-            onOpenMarkers: () => unawaited(showMarkerManagerSheet(context, controller)),
+            onOpenMarkers: () =>
+                unawaited(showMarkerManagerSheet(context, controller)),
           ),
           SizedBox(height: compact ? 2 : 6),
           _ProgressRow(controller: controller),

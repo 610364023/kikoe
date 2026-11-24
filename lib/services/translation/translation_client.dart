@@ -467,7 +467,10 @@ class TranslationClient implements TranslationApi, WholeSegmentTranslationApi {
       }
     }
     if (texts.isEmpty) return result;
-    final translated = await _translateBatch(texts, systemPrompt: _wholeSegmentSystemPrompt());
+    final translated = await _translateBatch(
+      texts,
+      systemPrompt: _wholeSegmentSystemPrompt(),
+    );
     for (var i = 0; i < texts.length; i++) {
       result[indices[i]] = i < translated.length ? translated[i] : texts[i];
     }
@@ -698,6 +701,7 @@ class TranslationClient implements TranslationApi, WholeSegmentTranslationApi {
         '3. 不要合并、拆分或省略任何一行；空字符串返回空字符串，原文已是目标语言时原样返回；\n'
         '4. 完整翻译所有内容，不要遗漏、概括或添加内容。';
   }
+
   String _batchSystemPrompt() {
     return '你是专业的翻译引擎。用户会给出一个 JSON 字符串数组，请逐条翻译成'
         '${targetLanguage.promptName}。\n'

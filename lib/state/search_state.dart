@@ -17,8 +17,8 @@ import 'work_list_controller.dart';
 /// 搜索状态：关键词、历史、结果列表。
 class SearchState extends ChangeNotifier {
   SearchState({required KikoeruApi api, required int historyLimit})
-      : _api = api,
-        _historyLimit = historyLimit {
+    : _api = api,
+      _historyLimit = historyLimit {
     _loadHistory();
   }
 
@@ -207,9 +207,9 @@ class SearchState extends ChangeNotifier {
 /// 落库失败不会回滚内存，但会打印日志；云端同步以内存为准整体收敛。
 class CollectionState extends ChangeNotifier {
   CollectionState({KikoeruApi? api, AuthState? auth, CollectionDao? dao})
-      : _api = api,
-        _auth = auth,
-        _dao = dao ?? CollectionDao() {
+    : _api = api,
+      _auth = auth,
+      _dao = dao ?? CollectionDao() {
     _loadFuture = _load();
   }
 
@@ -230,8 +230,7 @@ class CollectionState extends ChangeNotifier {
   bool get loaded => _loaded;
 
   /// 是否有可用的登录态用于云端收藏同步。
-  bool get canSyncFavorites =>
-      _api != null && (_auth?.isLoggedIn ?? false);
+  bool get canSyncFavorites => _api != null && (_auth?.isLoggedIn ?? false);
 
   bool get isSyncingFavorites => _syncingFavorites;
 
@@ -340,9 +339,7 @@ class CollectionState extends ChangeNotifier {
       } else {
         final existing = _playlists[index];
         final missing = playlist.works
-            .where(
-              (work) => !existing.works.any((item) => item.id == work.id),
-            )
+            .where((work) => !existing.works.any((item) => item.id == work.id))
             .toList();
         if (missing.isEmpty) continue;
         final merged = existing.copyWith(
@@ -387,8 +384,7 @@ class CollectionState extends ChangeNotifier {
   // 收藏
   // ---------------------------------------------------------------------------
 
-  bool isFavorite(int workId) =>
-      _favorites.any((e) => e.work.id == workId);
+  bool isFavorite(int workId) => _favorites.any((e) => e.work.id == workId);
 
   Future<bool> toggleFavorite(Work work) async {
     final index = _favorites.indexWhere((e) => e.work.id == work.id);
@@ -399,10 +395,7 @@ class CollectionState extends ChangeNotifier {
       _deleteFavoriteFromCloud(work.id);
       return false;
     }
-    _favorites.insert(
-      0,
-      FavoriteEntry(work: work, addedAt: DateTime.now()),
-    );
+    _favorites.insert(0, FavoriteEntry(work: work, addedAt: DateTime.now()));
     unawaited(_persist(() => _dao.upsertFavorite(_favorites.first)));
     notifyListeners();
     _pushFavoriteToCloud(work);
@@ -509,9 +502,7 @@ class CollectionState extends ChangeNotifier {
           final progress = review.progress;
           // 服务端不支持 filter 时可能仍返回全部进度，这里再兜底过滤；
           // progress 缺失（部分自建服务器）时保守视为收藏。
-          if (progress != null &&
-              progress.isNotEmpty &&
-              progress != 'marked') {
+          if (progress != null && progress.isNotEmpty && progress != 'marked') {
             continue;
           }
           remote[review.work.id] = review;
@@ -523,8 +514,7 @@ class CollectionState extends ChangeNotifier {
       final remoteIds = remote.keys.toSet();
       // 云端 → 本地
       for (final review in remote.values) {
-        final index =
-            _favorites.indexWhere((e) => e.work.id == review.work.id);
+        final index = _favorites.indexWhere((e) => e.work.id == review.work.id);
         if (index >= 0) {
           _favorites[index] = _favorites[index].copyWith(
             work: review.work,
@@ -534,14 +524,16 @@ class CollectionState extends ChangeNotifier {
             cloudSynced: true,
           );
         } else {
-          _favorites.add(FavoriteEntry(
-            work: review.work,
-            addedAt: review.updatedAt ?? now,
-            cloudRating: review.rating,
-            cloudProgress: review.progress,
-            cloudUpdatedAt: review.updatedAt,
-            cloudSynced: true,
-          ));
+          _favorites.add(
+            FavoriteEntry(
+              work: review.work,
+              addedAt: review.updatedAt ?? now,
+              cloudRating: review.rating,
+              cloudProgress: review.progress,
+              cloudUpdatedAt: review.updatedAt,
+              cloudSynced: true,
+            ),
+          );
         }
       }
       // 云端已删除 → 移除本地已同步项
@@ -557,8 +549,9 @@ class CollectionState extends ChangeNotifier {
             rating: entry.cloudRating,
             progress: entry.cloudProgress ?? 'marked',
           );
-          final index =
-              _favorites.indexWhere((e) => e.work.id == entry.work.id);
+          final index = _favorites.indexWhere(
+            (e) => e.work.id == entry.work.id,
+          );
           if (index >= 0) {
             _favorites[index] = _favorites[index].copyWith(
               cloudProgress: entry.cloudProgress ?? 'marked',
@@ -609,8 +602,10 @@ class CollectionState extends ChangeNotifier {
   Future<void> renamePlaylist(String id, String name) async {
     final index = _playlists.indexWhere((e) => e.id == id);
     if (index < 0) return;
-    _playlists[index] = _playlists[index]
-        .copyWith(name: name, updatedAt: DateTime.now());
+    _playlists[index] = _playlists[index].copyWith(
+      name: name,
+      updatedAt: DateTime.now(),
+    );
     unawaited(_persist(() => _dao.savePlaylist(_playlists[index])));
     notifyListeners();
   }
@@ -623,9 +618,9 @@ class CollectionState extends ChangeNotifier {
 
   bool isInPlaylist(String playlistId, int workId) {
     final playlist = _playlists.cast<LocalPlaylist?>().firstWhere(
-          (p) => p?.id == playlistId,
-          orElse: () => null,
-        );
+      (p) => p?.id == playlistId,
+      orElse: () => null,
+    );
     return playlist?.works.any((w) => w.id == workId) ?? false;
   }
 
@@ -687,5 +682,3 @@ class CollectionState extends ChangeNotifier {
     notifyListeners();
   }
 }
-
-

@@ -93,10 +93,7 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(FileTransfer.channel, (call) async => null);
     expect(
-      await const FileTransfer().saveText(
-        suggestedName: 'a.lrc',
-        content: 'x',
-      ),
+      await const FileTransfer().saveText(suggestedName: 'a.lrc', content: 'x'),
       isNull,
     );
   });

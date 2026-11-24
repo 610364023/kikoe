@@ -65,15 +65,15 @@ class ApiException implements Exception {
     final type = switch (e.type) {
       DioExceptionType.connectionTimeout ||
       DioExceptionType.sendTimeout ||
-      DioExceptionType.receiveTimeout =>
-        ApiErrorType.timeout,
+      DioExceptionType.receiveTimeout => ApiErrorType.timeout,
       DioExceptionType.cancel => ApiErrorType.canceled,
       DioExceptionType.connectionError => ApiErrorType.network,
       DioExceptionType.badCertificate => ApiErrorType.network,
       _ => _typeForStatus(status),
     };
     final serverMessage = _extractServerMessage(e.response?.data);
-    final message = serverMessage ??
+    final message =
+        serverMessage ??
         switch (type) {
           ApiErrorType.timeout => 'timeout',
           ApiErrorType.network => 'network',
