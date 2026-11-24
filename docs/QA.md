@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回动画；同日 CI 测试字体解耦与 ASR 主文件名点号修复）
+> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回动画；Android 16 / API 36 模拟器设备验收与 alpha.11 A/B 对照完成；同日 CI 测试字体解耦与 ASR 主文件名点号修复）
 
 ## 1. 结论摘要
 
@@ -17,7 +17,7 @@
 | 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / DB_SCHEMA / CONVENTIONS / PROJECT_MANAGEMENT / ROADMAP 本轮已同步；每轮实时更新为硬性 DoD |
-| 已知问题 | 见 §6（本轮新增：预测式返回动画临时禁用、无 Android 16 设备实机复验） |
+| 已知问题 | 见 §6（本轮新增：预测式返回动画临时禁用及其恢复条件）；Android 16 模拟器设备验收与 alpha.11 A/B 对照见 §1.20 / §4 |
 
 ### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
 
@@ -268,11 +268,12 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 | 预测式返回动画临时禁用 | `AndroidManifest.xml` 显式 `android:enableOnBackInvokedCallback="false"`；`AppTheme` Android 过渡由 `PredictiveBackPageTransitionsBuilder` 改回 `ZoomPageTransitionsBuilder`；两者需同时恢复 | `back_navigation_test` 配置守卫 2 用例（清单开关 + 过渡构建器）；release 合并清单 `merged_manifests/release/processReleaseManifest/AndroidManifest.xml` 已确认包含该属性 |
 | 手势事件兜底 | 即使框架收到预测式返回手势事件（start / update / commit），也只会关闭根 Navigator 顶层页面（播放页），不会弹出下方详情页 | `back_navigation_test`「即使收到预测式返回手势事件，也只关闭根 Navigator 顶层页面」 |
 | 版本 / 构建 | 版本推进为 **`0.1.0-alpha.12+12`**；`flutter analyze` 0 issue；`flutter test` **903 / 903**；Release APK 69,211,954 bytes，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` | `version_consistency_test`、全量门禁、§4 构建记录 |
+| **Android 16 设备验收（模拟器）** | AVD `Medium_Phone_API_36.1`（Android 16 / API 36，1080×2400，density 420，手势导航 mode=2，targetSdk 36）。在**真实系统返回手势**（`input swipe` 左缘滑动）下逐级验证：① 详情页 → 播放页 → 返回：**播放页关闭、详情页保留**；② 播放页队列页 → 返回：收起队列、播放页保留；③ 播放页封面 → 返回：播放页关闭、详情页保留；④ 详情页 → 返回：回首页；⑤ 首页根 → 返回：退出到桌面（launcher 前台）；⑥ 详情 → 插画图集 → 返回：**图集关闭、详情页保留**。手势进行中只有系统返回箭头，**无预测式/渐进式页面缩放预览** | 截图 `round27_01~16`（本地 gitignored）；`dumpsys activity` 确认首页返回后 launcher 前台；semantics dump 确认页面层级 |
+| **alpha.11 A/B 对照（bug 复现）** | 在同一 Android 16 模拟器安装旧版 `kikoe-0.1.0-alpha.11+11.apk`（无 Manifest opt-out、Android 预测式过渡）：详情页 → 播放页 → 手势返回 #1 后**播放页仍在**（下方详情页被弹出）；返回 #2 落到**首页**（跳过详情页）——完整复现用户报告的「先处理播放页下面页面、最后才关播放页」。重新安装 alpha.12 后同一操作序列表现正确 | 截图 `round27_21~23`（旧版）、`round27_14`（新版同位置对照）；旧版返回 #2 后首页可见、详情页不再存在 |
 
-**限制**：本轮无 Android 16 真机 / 模拟器在线（仅 Windows / Edge 设备），预测式
-返回的**系统级手势行为**需在 Android 16（API 36）设备安装
-`dist/kikoe-0.1.0-alpha.12+12.apk` 后复验（桌面返回键与 widget 测试已覆盖 Dart
-侧层级）；合并清单已确认 opt-out 生效。
+**结论**：Android 16（API 36）系统返回手势在 alpha.12 上只作用于当前最上层页面，
+预测式返回动画已禁用；alpha.11 可稳定复现原问题，A/B 对照成立。后续恢复预测式
+动画仍需实现嵌套 Navigator 的手势目标路由处理（见 §6 / ROADMAP）。
 
 ## 2. 测试矩阵
 
@@ -435,7 +436,8 @@ All tests passed!   (903 / 903)
 | Android 真机运行（Alpha 0.1.0-alpha.11 设置 / 档案 / Index / 搜索） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 设置页主题模式/主题色改为标题一行 + 选项下一行，窄屏不再把标题挤成竖列；渠道名显示 Index、模型 chips 仅 2B/9B/35B-A3B；首页搜索框提示为「搜索」；档案账号卡显示 `https://api.asmr.one` 服务器 Endpoint；版本号 `0.1.0-alpha.11+11`。截图 `round26_01`~`round26_03` |
 | Android 真机运行（字幕整段翻译 / ASR 直链 / 详情状态图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 升级安装后应用正常；ASR 设置/详情页无回归；公开直链实测 ASMR One `mediaDownloadUrl`（`raw.kiko-play-niptan.one`）无鉴权 HEAD 200，已作为百炼 `file_urls` 直传候选；Nailong 公开接口实测 200 返回等长 JSON 译文数组；详情树副行状态图标与下载图标由 `detail_file_tree_test`（24）覆盖（图标位置/生效范围/已下载内联） |
 | Android Release APK（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,211,954 bytes / 66.0 MB**，debug 签名；**2026-11-24 13:01:59** 构建，Gradle **178.6s**（首次增量含 Kotlin 缓存迁移告警，构建 0 退出码），SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；复制为本地 `dist/kikoe-0.1.0-alpha.12+12.apk`；**合并清单校验** `merged_manifests/release/processReleaseManifest/AndroidManifest.xml` 含 `android:enableOnBackInvokedCallback="false"` |
-| Android 真机运行（Alpha 0.1.0-alpha.12 返回键） | ⚠️ 本轮无在线 Android 设备 / 模拟器（`flutter devices` 仅 Windows / Edge） | ⚠️ 未做设备端手势复验：Dart 侧返回层级由 `test/widget/back_navigation_test.dart`（10）覆盖，Manifest opt-out 由合并清单校验；**待 Android 16（API 36）设备安装上述 APK 后复验**播放页 / 图片预览 / 内部页面 / 标签 / 退出五级返回。未生成新截图 |
+| Android 16 模拟器设备验收（Alpha 0.1.0-alpha.12 返回键层级） | AVD `Medium_Phone_API_36.1`（Android 16 / API 36，1080×2400，density 420，手势导航 mode=2）+ release 包 `dist/kikoe-0.1.0-alpha.12+12.apk`（targetSdk 36）+ ASMR One 真实网络 | ✅ 系统返回手势逐级验证：详情页上压播放页 → 返回关闭播放页、详情保留；播放页队列页 → 返回收起队列、播放页保留；播放页 → 返回详情保留；详情 → 返回首页；首页 → 返回退出到桌面；图集 → 返回图集关闭、详情保留。手势中无预测式页面缩放预览（仅系统返回箭头）。截图 `round27_00~16`（本地 gitignored） |
+| Android 16 模拟器 A/B 对照（alpha.11 旧版复现 bug） | 同一 AVD + `kikoe-0.1.0-alpha.11+11.apk`（`adb uninstall` 后安装；targetSdk 36、无 Manifest opt-out） | ✅ 详情页 → 播放页 → 手势返回 #1：播放页仍在（下方详情页被弹出）；返回 #2：落到首页（详情页被跳过）——复现「先处理播放页下页面、最后才关播放页」。安装 alpha.12 后同序列正确。截图 `round27_21~23`（本地 gitignored） |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -484,11 +486,25 @@ All tests passed!   (903 / 903)
 
 Alpha 0.1.0-alpha.11 设置 / 档案 / Index 文案截图（本地、gitignored，不提交）：ound26_01_profile_endpoint_version.png（档案账号卡用户名下显示 https://api.asmr.one Endpoint，统计/内容布局保持）、ound26_02_settings_theme_stacked.png（主题模式 / 主题色：标题一行、选项下一行；ChoiceChip 与色点均不再挤竖列）、ound26_03_settings_index.png（Index 免费通道 + 模型尺寸仅 2B/9B/35B-A3B，无轻量/均衡/旗舰说明）。
 
-Alpha 0.1.0-alpha.12 返回键修复（2026-11-24）：**本轮无新截图**——修复为
-Navigator / 返回键行为，视觉无变化；且本轮无在线 Android 设备，无法生成设备
-手势截图。Dart 侧返回层级与配置守卫由 `test/widget/back_navigation_test.dart`
-（10 用例）覆盖，构建产物合并清单已校验。Android 16 设备复验后需补：
-播放页返回（含队列/歌词内层）、图片预览返回、详情逐级返回、标签回首页、首页退出。
+Alpha 0.1.0-alpha.12 返回键层级设备验收截图（本地、gitignored，不提交；
+Android 16 / API 36 模拟器 `Medium_Phone_API_36.1`，1080×2400）：
+`round27_00_home.png`（首页）、`round27_01_detail.png`（详情页）、
+`round27_02_player.png`（详情页上压播放页）、`round27_03_back_gesture_during.png`
+（系统返回手势进行中：仅返回箭头、无预测式缩放预览）、
+`round27_04_after_gesture_back.png`（返回后关闭播放页、详情保留）、
+`round27_05/06/07_images_*.png`（详情插画目录与图片行）、
+`round27_08_image_gallery.png`（全屏图集）、`round27_10_after_gallery_back.png`
+（返回后图集关闭、详情保留）、`round27_12_player_queue.png`（播放页队列）、
+`round27_13_after_back_queue.png`（返回收起队列、播放页保留）、
+`round27_14_after_back_player.png`（再返回关闭播放页、详情保留）、
+`round27_15_after_back_detail.png`（详情返回首页）、
+`round27_16_after_back_home_exit.png`（首页返回退出到桌面）、
+`round27_24_fixed_restored.png`（重装修复版后正常运行）。
+A/B 对照（旧版 alpha.11）：`round27_17_old_home.png`、`round27_19_old_detail_playing.png`、
+`round27_20_old_player.png`、`round27_21_old_back1_during.png`、
+`round27_22_old_back1_after.png`（手势返回 #1 后播放页仍在 = bug 复现）、
+`round27_23_old_back2_after.png`（返回 #2 落到首页，详情页被跳过）。
+Dart 侧返回层级与配置守卫仍由 `test/widget/back_navigation_test.dart`（10 用例）覆盖。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -547,7 +563,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 中 | 原始数据编辑限百炼结构 | 「查看/编辑原始数据」按百炼文件转写返回结构（`transcripts[].sentences[].words[]`）解析；导入其它服务商的 JSON 或手改成别的结构会提示无法解析 |
 | 低 | WAV 压缩仅覆盖 `.wav` | 仅 `.wav` 在本地压缩为 MP3；flac/opus 等仍按原格式上传。极小或低采样率 WAV 压缩后体积不划算时会自动回退上传原文件 |
 | 低 | 文件导入导出依赖系统选择器 | Android 走 SAF（无需权限）；部分定制 ROM / 桌面平台没有 SAF 时，导出退化为应用 `exports/` 目录、导入改用剪贴板 |
-| 中 | 预测式（渐进式）返回动画临时禁用 | Android 16 + targetSdk 36 默认开启预测式返回；Flutter 嵌套 Navigator 下预测式手势按 observer 注册顺序派发，内部 Navigator 页面会抢走根 Navigator 顶层页面的手势（本轮已复现并修复返回层级）。临时方案：清单 `enableOnBackInvokedCallback="false"` + Android 过渡 `ZoomPageTransitionsBuilder`（两者需同时恢复）。恢复条件：完成手势目标路由处理并在 Android 16 设备复验 |
+| 中 | 预测式（渐进式）返回动画临时禁用 | Android 16 + targetSdk 36 默认开启预测式返回；Flutter 嵌套 Navigator 下预测式手势按 observer 注册顺序派发，内部 Navigator 页面会抢走根 Navigator 顶层页面的手势（已在 Android 16 / API 36 模拟器用 alpha.11 复现、alpha.12 修复）。临时方案：清单 `enableOnBackInvokedCallback="false"` + Android 过渡 `ZoomPageTransitionsBuilder`（两者需同时恢复）。恢复条件：完成嵌套 Navigator 手势目标路由处理并复验后，同时移除开关与恢复预测式过渡；仍建议正式发布前在 Android 16 真机复核一次 |
 | 低 | 返回键层级依赖根 / 内部 Navigator 约定 | 新增页面若压在根 Navigator（全屏覆盖层）必须在 `AppBack` 文档中登记其层级，并保证页面内返回按钮只关闭自身；压在 AppShell 内部 Navigator 的页面由 `maybePop` 逐级返回即可 |
 
 ## 7. 复现方式
@@ -561,7 +577,21 @@ flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）
 ```
 
-### 7.1 每轮文档同步检查（强制）
+### 7.1 Android 返回键 / 预测式返回复验（模拟器）
+
+```bash
+flutter emulators --launch Medium_Phone_API_36.1     # Android 16 / API 36
+adb install -r dist/kikoe-0.1.0-alpha.12+12.apk
+adb shell settings get secure navigation_mode        # 2 = 手势导航
+# 左缘返回手势（等价系统返回；opt-out 后无预测式缩放预览）
+adb shell input swipe 5 1200 700 1200 800
+# 逐级验证：详情上压播放页 → 返回只关播放页；播放页队列 → 返回只收队列；
+# 详情 → 返回回首页；首页 → 返回退出到桌面；图集 → 返回留详情。
+# A/B 复现旧 bug：卸载后安装 alpha.11 旧包，同一手势序列观察播放页是否残留。
+adb shell dumpsys activity activities | Select-String topResumedActivity
+```
+
+### 7.2 每轮文档同步检查（强制）
 
 - 本轮已同步：`AGENTS.md`、`README.md`、`CHANGELOG.md`、`docs/ARCHITECTURE.md`、
   `docs/DB_SCHEMA.md`、`docs/CONVENTIONS.md`、`docs/PROJECT_MANAGEMENT.md`、

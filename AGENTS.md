@@ -20,7 +20,7 @@
 | 质量门禁 | `flutter analyze` 0 issue；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
-| 文档更新时间 | 2026-11-24（返回键层级修复 + alpha.12 验收；CI 测试字体解耦与 ASR 主文件名点号修复） |
+| 文档更新时间 | 2026-11-24（返回键层级修复 + Android 16 模拟器验收 / alpha.11 A/B 对照；CI 测试字体解耦与 ASR 主文件名点号修复） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -507,6 +507,11 @@ main()
 - 播放页顶栏返回 / 歌词关闭键统一显式关闭根 Navigator 上的播放页；图片图集
   显式 `useRootNavigator: true`。
 - 新增 `test/widget/back_navigation_test.dart`（10 用例）覆盖上述层级与配置守卫。
+- **Android 16 / API 36 模拟器设备验收**（AVD `Medium_Phone_API_36.1`，1080×2400，
+  手势导航）：系统返回手势逐级验证通过——详情上压播放页返回只关播放页、播放页
+  队列返回只收队列、播放页返回留详情、详情返回回首页、首页返回退桌面、图集返回
+  留详情；手势中无预测式缩放预览。并用 alpha.11 旧包复现原 bug（返回 #1 播放页
+  仍在、下方详情被弹；返回 #2 落到首页跳过详情），A/B 对照成立。
 - 当前质量：903 tests / 0 analyzer issue；APK
   `dist/kikoe-0.1.0-alpha.12+12.apk`（69,211,954 bytes，SHA256
   `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`，
@@ -530,7 +535,8 @@ main()
   压在播放页 / 全屏图片预览下方的页面会抢到手势。恢复条件：完成嵌套 Navigator
   的手势目标路由处理（手势只作用于根 Navigator 顶层路由），并同步移除
   `AndroidManifest` 开关与恢复 `PredictiveBackPageTransitionsBuilder`；
-  恢复前需在 Android 16 设备上复验。
+  恢复前需在 Android 16 真机复核（当前已在 API 36 模拟器完成 opt-out 与返回层级
+  验收，并用 alpha.11 旧包复现原 bug 作 A/B 对照）。
 - 截图仅本地 `docs/screenshots/`，不入库（可能含 R-18 封面）。
 
 ---
