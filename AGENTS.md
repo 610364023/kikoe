@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.32.5 / Dart 3.8.1 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **887 / 887 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **893 / 893 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.11+11.apk`（本地，gitignored） |
 | APK 校验 | 69,244,690 bytes · SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091` |
-| 文档更新时间 | 2026-11-24（CI 测试字体环境依赖修复 + 文档同步） |
+| 文档更新时间 | 2026-11-24（CI 测试字体环境依赖修复 + ASR 歌词主文件名点号修复 + 文档同步） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -260,8 +260,12 @@ main()
 
 ### 5.4 文件与 key
 
-- 歌词 key = 主文件名归一化（`LyricKey.normalize`），同主文件名不同后缀共享；
-- 旧版按 track hash 存储的数据启动时迁移；
+- 歌词 key = 主文件名归一化（`LyricKey.normalize`）：只在**最后一个点**之后、
+  且后缀是可识别音频/字幕扩展名（`audioExtensions` / `subtitleExtensions`）时去掉；
+  `foo.bar.mp3` → `foo.bar`，`foo.bar` 再归一化仍为 `foo.bar`（幂等，播放页与 ASR
+  两侧算出的 key 必须一致）；同主文件名不同后缀共享；
+- 旧版按 track hash / 错误截断 key（`foo.bar` 被记成 `foo`）存储的歌词，
+  启动时由 `AsrState` 迁移（`LyricCache.migrateLegacyAsr` / `migrateAsrToken`）；
 - 缓存 TTL：文件树 / 标签目录 7 天；
 - 备份 schema v2 只含用户数据，不导入服务器地址/凭据。
 
@@ -470,7 +474,20 @@ main()
   退化为方块测试字体，按具体字体度量校准的断言随之失败。
 - 高级搜索 / 排序面板增加滚动 key、详情副行断言改用加宽行面、台本文档错误态
   改为可滚动；新增 `KIKOE_TEST_SKIP_FONTS` / `KIKOE_TEST_FONT`。
-- 加载系统字体与无字体两种模式均 887 / 887 通过。
+- 加载系统字体与无字体两种模式均通过（当时 887 / 887；并入 ASR 回归后 893 / 893）。
+
+### 2026-11-24 · 修复 ASR 歌词主文件名点号切分
+- `LyricKey.stemOf` 只在**最后一个点**之后、且后缀是可识别音频/字幕扩展名时去掉：
+  `foo.bar.mp3` 的主文件名是 `foo.bar` 而不是 `foo`；归一化改为幂等，播放页与
+  ASR 侧不再算出不同 key。
+- 启动时按 `.asr.meta.json` 里的 `trackTitle` 重新规范化旧 key，并用
+  `LyricCache.migrateAsrToken`（前缀精确匹配，含中文/空格 token）迁移
+  `<workId>-<旧token>.asr.*`；修复 `foo` → `foo.bar` 迁移时前缀互相包含导致
+  `foo.bar.bar` 的问题。
+- 新增回归：`lyric_key_test`（点号主文件名 / 幂等）、`asr_subtitle_management_test`
+  （点号保存读取 / 有任务与无任务两种重启迁移）、`player_page_test`
+  （PlayerController 按展示名找到 `foo.bar` 的 ASR 歌词）。当前质量：
+  **893 tests / 0 analyzer issue**。
 
 ---
 

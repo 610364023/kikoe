@@ -489,4 +489,136 @@ void main() {
       await createState();
     }
   });
+
+  test('点号主文件名：foo.bar.mp3 的歌词按 foo.bar 保存与读取', () async {
+    const workId = 508;
+    final job = await state.importLyrics(
+      workId: workId,
+      workTitle: '点号作品',
+      trackTitle: 'foo.bar.mp3',
+      document: _document(<String>['点号主文件名歌词']),
+      importedFrom: '本地文件 foo.bar.lrc',
+      modelName: '导入文件',
+    );
+    expect(job, isNotNull);
+    expect(job!.trackKey, 'foo.bar');
+    // 播放页按展示名（已去扩展名）计算 key，必须命中同一份歌词。
+    final key = LyricKey.normalize('foo.bar');
+    expect(key, 'foo.bar');
+    expect(state.jobFor(key), isNotNull);
+    final document = await state.loadCachedAsr(workId, key);
+    expect(document, isNotNull);
+    expect(document!.cues.single.text, '点号主文件名歌词');
+    expect(LyricCache.asrBaseNameFor(workId, key), '$workId-foo.bar');
+    expect(LyricCache.asrBaseNameFor(workId, key), isNot('$workId-foo'));
+  });
+
+  test('重启迁移：旧版截断 key（foo → foo.bar）迁移并同步任务', () async {
+    await state.flushPersistence();
+    state.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    const workId = 509;
+    const title = 'foo.bar.mp3';
+    final dir = Directory(
+      '${AppPaths.lyrics.path}${Platform.pathSeparator}$workId',
+    );
+    await dir.create(recursive: true);
+    final sep = Platform.pathSeparator;
+    // 旧版 normalize 会把 foo.bar 再截成 foo。
+    final oldLrc = File('${dir.path}$sep$workId-foo.asr.lrc');
+    await oldLrc.writeAsString('[00:01.00]点号迁移歌词\n');
+    await File('${dir.path}$sep$workId-foo.asr.meta.json').writeAsString(
+      '{"version":2,"source":{"code":"ja","label":"日语"},'
+      '"trackTitle":"$title","translations":[]}',
+    );
+
+    final stored = AsrJob(
+      workId: workId,
+      workTitle: '点号迁移作品',
+      trackKey: 'foo',
+      trackTitle: title,
+      model: '导入文件',
+      audioDurationMs: 60000,
+      createdAt: DateTime.now().subtract(const Duration(hours: 1)),
+      status: AsrJobStatus.done,
+      progress: 1,
+      sentenceCount: 1,
+      saved: true,
+      lrcPath: oldLrc.path,
+      sourceLanguageCode: 'ja',
+      sourceLanguageLabel: '日语',
+    );
+    final restoredStore = AsrTaskStore(
+      store: LocalJsonStore('asr_manage_test'),
+    );
+    await restoredStore.save(<AsrJob>[stored]);
+    await restoredStore.flush();
+
+    final restarted = AsrState(
+      services,
+      taskStore: AsrTaskStore(store: LocalJsonStore('asr_manage_test')),
+    );
+    await restarted.initialize();
+    try {
+      const key = 'foo.bar';
+      final job = restarted.jobFor(key);
+      expect(job, isNotNull);
+      expect(job!.trackKey, key);
+      expect(await oldLrc.exists(), isFalse);
+      final newLrc = await services.lyricCache.fileForAsr(workId, key);
+      expect(await newLrc.exists(), isTrue);
+      expect(newLrc.path, contains('$workId-foo.bar.asr.lrc'));
+      expect(await restarted.loadCachedAsr(workId, key), isNotNull);
+      // 播放页按展示名计算的 key 同样能读到。
+      expect(
+        await restarted.loadCachedAsr(workId, LyricKey.normalize('foo.bar')),
+        isNotNull,
+      );
+    } finally {
+      await restarted.flushPersistence();
+      restarted.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await createState();
+    }
+  });
+
+  test('重启迁移：无任务记录的旧 key 按 meta.trackTitle 迁移', () async {
+    await state.flushPersistence();
+    state.dispose();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    const workId = 510;
+    final dir = Directory(
+      '${AppPaths.lyrics.path}${Platform.pathSeparator}$workId',
+    );
+    await dir.create(recursive: true);
+    final sep = Platform.pathSeparator;
+    final oldLrc = File('${dir.path}$sep$workId-foo.asr.lrc');
+    await oldLrc.writeAsString('[00:02.00]无任务迁移歌词\n');
+    await File('${dir.path}$sep$workId-foo.asr.meta.json').writeAsString(
+      '{"version":2,"source":{"code":"ja","label":"日语"},'
+      '"trackTitle":"foo.bar.mp3","translations":[]}',
+    );
+
+    final restarted = AsrState(
+      services,
+      taskStore: AsrTaskStore(store: LocalJsonStore('asr_manage_test')),
+    );
+    await restarted.initialize();
+    try {
+      const key = 'foo.bar';
+      final newLrc = await services.lyricCache.fileForAsr(workId, key);
+      expect(await newLrc.exists(), isTrue);
+      expect(await oldLrc.exists(), isFalse);
+      final document = await restarted.loadCachedAsr(workId, key);
+      expect(document, isNotNull);
+      expect(document!.cues.single.text, '无任务迁移歌词');
+    } finally {
+      await restarted.flushPersistence();
+      restarted.dispose();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await createState();
+    }
+  });
 }

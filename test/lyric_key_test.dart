@@ -21,6 +21,38 @@ void main() {
       expect(LyricKey.normalize('01 Track Name'), expected);
     });
 
+    test('主文件名含点号：只在最后一个点后的可识别扩展名前切分', () {
+      // `foo.bar.mp3` 的主文件名是 `foo.bar`，不能按第一个点切成 `foo`。
+      expect(LyricKey.stemOf('foo.bar.mp3'), 'foo.bar');
+      expect(LyricKey.stemOf('foo.bar.WAV'), 'foo.bar');
+      expect(LyricKey.stemOf('foo.bar'), 'foo.bar');
+      expect(LyricKey.normalize('foo.bar.mp3'), 'foo.bar');
+      expect(LyricKey.normalize('foo.bar'), 'foo.bar');
+      // 同主文件名不同后缀共享同一 key。
+      expect(LyricKey.normalize('Foo.Bar.mp3'), LyricKey.normalize('foo.bar.wav'));
+      expect(LyricKey.normalize('foo.bar.vtt'), 'foo.bar');
+      // 非扩展名的点号后缀原样保留。
+      expect(LyricKey.stemOf('01. トラック'), '01. トラック');
+      expect(LyricKey.normalize('第1話.2'), '第1話.2');
+      expect(LyricKey.normalize('file.v2'), 'file.v2');
+    });
+
+    test('normalize 幂等：播放页与 ASR 由展示名/文件名算出的 key 一致', () {
+      for (final title in <String>[
+        'foo.bar.mp3',
+        'foo.bar',
+        '01 Track Name.wav',
+        '01  TRACK NAME.FLAC',
+        'file.v2',
+        '01. トラック',
+        '第1話.2',
+        '01  Track  Name',
+      ]) {
+        final key = LyricKey.normalize(title);
+        expect(LyricKey.normalize(key), key, reason: title);
+      }
+    });
+
     test('扩展名识别', () {
       expect(LyricKey.extensionOf('a.MP3'), 'mp3');
       expect(LyricKey.extensionOf('a.b.c'), 'c');

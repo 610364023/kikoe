@@ -378,6 +378,10 @@ class AsrState extends ChangeNotifier {
       stored = <AsrJob>[];
     }
     if (_disposed) return;
+    // 旧版把 `foo.bar` 这类主文件名再截成 `foo`：先按 meta 里的曲目名
+    // 把磁盘歌词迁移到正确 key，再走任务 key 迁移。
+    await _migrateLyricTokens();
+    if (_disposed) return;
     final now = DateTime.now();
     for (final job in stored) {
       if (_disposed) return;
@@ -438,6 +442,45 @@ class AsrState extends ChangeNotifier {
       }
     }
     _schedulePersist();
+  }
+
+  /// 校正旧版按「已去扩展名的展示名」推导出的歌词 key。
+  ///
+  /// 旧版 [LyricKey.normalize] 会把 `foo.bar` 再截成 `foo`，于是
+  /// `foo.bar.mp3` 的 ASR 歌词存成 `foo.*.asr.*`，而播放页按 `foo.bar`
+  /// 查找，导致播放时找不到字幕。启动时按 meta 里的曲目名重新计算 key，
+  /// 并把磁盘文件迁移到正确前缀（迁移后再次启动无操作）。
+  Future<void> _migrateLyricTokens() async {
+    try {
+      final workIds = await services.lyricCache.listWorkIds();
+      for (final workId in workIds) {
+        if (_disposed) return;
+        final tokens = await services.lyricCache.listAsrKeys(workId);
+        for (final token in tokens) {
+          try {
+            final meta = await services.lyricCache.readAsrMeta(workId, token);
+            final title = meta?.trackTitle?.trim() ?? '';
+            if (title.isEmpty) continue;
+            final canonical = LyricKey.normalize(title);
+            if (canonical.isEmpty) continue;
+            final newToken = LyricKey.storageToken(canonical);
+            if (newToken == token) continue;
+            final migrated = await services.lyricCache.migrateAsrToken(
+              workId,
+              token,
+              newToken,
+            );
+            if (migrated) {
+              debugPrint('[asr] 歌词 key 迁移: $workId/$token → $newToken');
+            }
+          } catch (error) {
+            debugPrint('[asr] 歌词 key 迁移失败($workId/$token): $error');
+          }
+        }
+      }
+    } catch (error) {
+      debugPrint('[asr] 扫描旧歌词 key 失败: $error');
+    }
   }
 
   /// 把旧版（曲目 hash key）任务/缓存迁移到主文件名 key。

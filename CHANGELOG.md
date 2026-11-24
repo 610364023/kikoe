@@ -20,7 +20,17 @@
 
 ### Testing
 - `flutter test` 在「加载系统字体」与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均
-  **887 / 887** 通过；`flutter analyze` 0 issue。
+  通过（修复时 887 / 887；并入 ASR 回归后 893 / 893）；`flutter analyze` 0 issue。
+
+## [Unreleased] - 2026-11-24（ASR 歌词主文件名点号修复）
+
+### Fixed
+- **ASR 歌词主文件名切分**：主文件名只在**最后一个点**之后、且后缀是可识别音频 /
+  字幕扩展名时去掉，`foo.bar.mp3` 的歌词 key 为 `foo.bar`（不再被截成 `foo`）；
+  归一化改为幂等，播放页与 ASR 侧对同一曲目得到相同 key，播放时能正常找到 ASR 字幕。
+- **旧字幕自动迁移**：启动时按 `.asr.meta.json` 的 `trackTitle` 重新规范化旧 key，
+  把 `<workId>-<旧 token>.asr.*` 迁移到正确前缀（中文 / 空格 token 同样支持）；
+  修复 `foo` → `foo.bar` 迁移时新旧前缀互相包含、文件被叠成 `foo.bar.bar` 的边界。
 
 ## [0.1.0-alpha.11] - 2026-11-19
 

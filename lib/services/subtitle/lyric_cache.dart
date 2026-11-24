@@ -924,20 +924,47 @@ class LyricCache {
     int workId,
     String legacyTrackKey,
     String lyricKey,
+  ) {
+    return _migrateAsrBase(
+      workId,
+      legacyAsrBaseNameFor(workId, legacyTrackKey),
+      asrBaseNameFor(workId, lyricKey),
+    );
+  }
+
+  /// 按磁盘 token（[listAsrKeys] 返回的实际前缀）迁移 ASR 文件。
+  ///
+  /// 与 [migrateLegacyAsr] 不同，旧 token 会原样用于前缀匹配，不再按
+  /// 曲目 hash 规则清洗，因此中文 / 空格 token 也能精确迁移。
+  Future<bool> migrateAsrToken(int workId, String oldToken, String newToken) {
+    if (oldToken == newToken) return Future<bool>.value(false);
+    return _migrateAsrBase(
+      workId,
+      '$workId-$oldToken',
+      '$workId-$newToken',
+    );
+  }
+
+  Future<bool> _migrateAsrBase(
+    int workId,
+    String oldBase,
+    String newBase,
   ) async {
-    final oldBase = legacyAsrBaseNameFor(workId, legacyTrackKey);
-    final newBase = asrBaseNameFor(workId, lyricKey);
     if (oldBase == newBase) return false;
     var moved = false;
     try {
       final dir = await _workDir(workId);
       if (!await dir.exists()) return false;
       final prefix = '$oldBase.';
+      final targetPrefix = '$newBase.';
       final entries = <File>[];
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is! File) continue;
         final name = entity.uri.pathSegments.last;
         if (name.startsWith(prefix) && name.contains('.asr.')) {
+          // 新前缀可能是旧前缀的延伸（foo → foo.bar），已迁移的文件不能
+          // 再被当成旧文件，否则会叠成 foo.bar.bar。
+          if (name.startsWith(targetPrefix)) continue;
           entries.add(entity);
         }
       }

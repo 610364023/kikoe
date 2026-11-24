@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-24（CI 首次运行失败定位：测试字体环境依赖修复 + 文档弹层错误态加固）
+> 负责人：qa-verifier · 最后更新：2026-11-24（CI 首次运行失败定位与测试字体解耦；ASR 歌词主文件名点号切分修复，含旧字幕启动迁移）
 
 ## 1. 结论摘要
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.11+11`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**887 / 887**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标，以及本轮设置、搜索、档案、版本回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20） |
+| `flutter test` | ✅ 全部通过（**893 / 893**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标、ASR 主文件名点号切分与旧字幕迁移回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20 / §1.21） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **69 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
@@ -153,7 +153,7 @@
 
 | 项目 | 验证内容 | 测试 / 证据 |
 | --- | --- | --- |
-| 主文件名归属 | 歌词 / LRC / SRT / meta / 原始 JSON 以 `LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）为 key：`01 Track.mp3 / .wav / .flac` 共用一份；任务恢复时把旧版 `<workId>-<hash>.asr.*` 迁移到 `<workId>-<主文件名>.asr.*` 并改写 meta 内路径/任务路径 | `lyric_key_test`（5）、`services_test`（ASR key / gzip / 范围 / 迁移 / list 6 用例）、`asr_subtitle_management_test`（重启迁移用例） |
+| 主文件名归属 | 歌词 / LRC / SRT / meta / 原始 JSON 以 `LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）为 key：只在**最后一个点**之后且后缀是可识别扩展名时去掉（`foo.bar.mp3` → `foo.bar`），归一化幂等；`01 Track.mp3 / .wav / .flac` 共用一份；任务恢复时把旧版 `<workId>-<hash>.asr.*` 与旧版截断 key（`foo`）分别迁移到 `<workId>-<主文件名>.asr.*` 并改写 meta 内路径/任务路径 | `lyric_key_test`（7）、`services_test`（ASR key / gzip / 范围 / 迁移 / list 6 用例）、`asr_subtitle_management_test`（10，含点号保存读取与两种重启迁移）、`player_page_test`（PlayerController 点号字幕加载） |
 | 长句自动拆分 | API 字/词级时间戳 + 句末强标点 + 词间 ≥600ms 间隔 + 最大行长（默认 **48** 单位，可设 32–72）；**弱标点（逗号/顿号）永不作断点**，硬上限只按长度断；**行末句号/逗号/顿号去掉**；过短行在间隔允许时合并；无 words 时按字符权重插值；拆分结果为空回退句级；`splitCues` 重新拆分保持内容完整 | `asr_line_splitter_test`（21）、`asr_filetrans_client_test`（words 解析 + buildSplitDocument）、`asr_subtitle_management_test`（从原始数据拆分 / 重新拆分） |
 | WAV 本地压缩 | ASR 上传前对 `.wav` 流式压缩为 MP3（纯 Dart Shine、isolate、进度、取消、8/16/24/32-bit PCM 与 float、8k–192k 重采样、5.1 下混）；压缩失败或体积不划算回退原文件；设置项可关闭 | `wav_mp3_encoder_test`（27）、`asr_settings_section_test`（开关/行长 chips） |
 | 原始数据保留 | 自动保存同时写 `.asr.raw.json.gz`；任务卡显示「已保留 ASR 原始数据」；管理页可查看/编辑原始 JSON 并重新拆分、恢复识别结果 | `services_test`（gzip 往返）、`asr_subtitle_management_test`（导入 raw / 恢复 / 导出 raw）、`widget/asr_subtitle_library_test` |
@@ -236,11 +236,20 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | 根因 | `test/helpers/test_env.dart` 的 `loadTestFonts()` 依赖宿主机真实字体（Windows SimHei / macOS PingFang / Linux Noto CJK）。`ubuntu-latest` 镜像只有 `fonts-noto-color-emoji`，两个 Noto CJK 路径都不存在，函数静默退化为 `flutter_test` 方块测试字体（更宽 / 更高），按 SimHei 度量校准的像素与懒加载断言随之失败 |
 | 复现 | 本地执行 `KIKOE_TEST_SKIP_FONTS=1 flutter test test/widget/home_search_test.dart test/widget/script_document_sheet_test.dart test/widget/detail_file_tree_test.dart`，复现完全相同的 4 个失败与数值（`RenderFlex overflowed by 8.2 pixels`、`361.0` vs `< 298.0`、`Bad state: No element`） |
 | 修复 | 高级搜索 / 排序面板 `ListView` 增加稳定 key，测试改用面板自带 `Scrollable`（不再 `find.byType(Scrollable).first/last` 猜顺序）；详情副行用例改用 1000×844 加宽行面，断言与字体度量无关；台本文档错误态改为可滚动 `SingleChildScrollView`（长错误文案不再 overflow）；`loadTestFonts` 支持 `KIKOE_TEST_SKIP_FONTS=1` / `KIKOE_TEST_FONT=<path>`，找不到系统字体时打印告警 |
-| 门禁 | `flutter analyze` 0 issue；`flutter test` 在**加载系统字体**与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **887 / 887** 通过 |
+| 门禁 | `flutter analyze` 0 issue；`flutter test` 在**加载系统字体**与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均通过（修复时 887 / 887；并入下方 ASR 回归后 893 / 893） |
 
+### 1.21 ASR 歌词主文件名点号切分修复（2026-11-24）
 
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 主文件名切分 | `LyricKey.stemOf` 只在**最后一个点**之后且后缀是可识别音频/字幕扩展名时去掉：`foo.bar.mp3` → `foo.bar`，`foo.bar` 再归一化仍为 `foo.bar`；`01. トラック`、`file.v2`、`第1話.2` 原样保留 | `lyric_key_test`（7：点号主文件名、同主文件名多后缀、幂等） |
+| 播放页与 ASR key 一致 | 播放按展示名（已去扩展名）、ASR 按文件名计算的 key 相同；`asrBaseNameFor` 不再二次截断；PlayerController 能加载 `foo.bar` 的 ASR 歌词 | `asr_subtitle_management_test`（点号保存读取）、`player_page_test`（PlayerController 按展示名找到 ASR 歌词） |
+| 旧字幕迁移 | 启动时按 `.asr.meta.json` 的 `trackTitle` 重新规范化旧 key，`<workId>-<旧 token>.asr.*` 迁移到正确前缀；有任务记录与无任务记录两种场景都覆盖；中文/空格 token 走 `migrateAsrToken` 精确前缀匹配；`foo` → `foo.bar` 迁移不会叠成 `foo.bar.bar` | `asr_subtitle_management_test`（3：点号保存读取、旧截断 key 迁移并同步任务、无任务记录迁移） |
+| 构建说明 | 本轮只改代码/测试/文档，版本保持 `0.1.0-alpha.11+11`，未重新构建 APK；§4 仍为 alpha.11 构建记录 | `flutter analyze` 0 issue；`flutter test` 893 / 893 |
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 653 用例）
+## 2. 测试矩阵
+
+### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 658 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -252,10 +261,10 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | `state_test.dart` | 25 | AppSettings（含 `detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
 | `user_reviews_state_test.dart` | 10 | **新增**：未登录不请求 / 保存提示、默认 `filter=marked` 与服务端列表回填、范围 / 排序切换参数（`userRating` / `nsfw asc` 等）、分页去重、保存评价整体覆盖与本地列表同步（移出当前进度范围）、保存失败不污染快照、删除评价、退出登录清空、`rememberSnapshot` |
 | `services_test.dart` | 27 | MediaResolver、LyricCache（**ASR 主文件名 key / 同后缀共享 / gzip 原始数据 / 生效范围 / 旧 hash 迁移 / listAsrKeys & listWorkIds**）、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
-| `lyric_key_test.dart` | 5 | **新增**：主文件名去扩展名、归一化（大小写/空白/后缀）、扩展名识别、磁盘安全化（非法字符/中文/超长哈希）、导出文件名 |
+| `lyric_key_test.dart` | 7 | 主文件名去扩展名（**最后一个点 + 可识别扩展名**，`foo.bar.mp3` → `foo.bar`）、归一化（大小写/空白/后缀）、**幂等**、扩展名识别、磁盘安全化（非法字符/中文/超长哈希）、导出文件名 |
 | `asr_line_splitter_test.dart` | 21 | **本轮改写**：默认 48 单位长句单行 / 窄上限按长度断行、句末强标点软断、**弱标点（逗号顿号）永不断行**、**行末 `。，、`（含 ASCII）清理**、短行合并、无 words 原子插值、英文/日文、时长上限、时间重叠规范化、`splitCues`、幂等、`unitsOf`、2.4 万词性能冒烟 |
 | `wav_mp3_encoder_test.dart` | 27 | **新增**：WAV 头解析（PCM/float/EXTENSIBLE、24/32-bit）、流式编码 MP3 帧结构、8k/96k 重采样、5.1 下混、取消删除输出、isolate 进度/取消、ADPCM/非法文件异常、目标采样率映射 |
-| `asr_subtitle_management_test.dart` | 7 | **新增**：导入歌词写 LRC/SRT/meta、字幕列表与导出、原始 JSON 导入/按字级拆分、编辑保存 edited 标记、重新拆分、生效音频范围、同作品候选/删除、重启旧 hash 迁移 |
+| `asr_subtitle_management_test.dart` | 10 | 导入歌词写 LRC/SRT/meta、字幕列表与导出、原始 JSON 导入/按字级拆分、编辑保存 edited 标记、重新拆分、生效音频范围、同作品候选/删除、重启旧 hash 迁移；**点号主文件名保存读取、旧截断 key（foo → foo.bar）迁移并同步任务、无任务记录按 meta.trackTitle 迁移** |
 | `file_transfer_test.dart` | 8 | **新增**：SAF 保存/取消/平台错误、文件选择与内容解析、不支持平台提示剪贴板、桌面 exports 兜底、导入内容解析（字幕/原始 JSON） |
 | `tag_catalog_test.dart` | 19 | TagCatalog 加载 / 7 天缓存 TTL / 联想排序 / DSL / topTags / JSON 往返 |
 | `playback_marker_test.dart` | 12 | PlaybackMarker JSON / 片段判定 / 时间格式化 / copyWith；MarkerStore 排序、导出、持久化、清除 |
@@ -280,7 +289,7 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（27 个文件 / 234 用例）
+### 2.2 Widget 测试（27 个文件 / 235 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -328,16 +337,16 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (887 / 887)
+All tests passed!   (893 / 893)
 
 $ KIKOE_TEST_SKIP_FONTS=1 flutter test   # 模拟 CI（无系统 CJK 字体）
-All tests passed!   (887 / 887)
+All tests passed!   (893 / 893)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
 | 测试文件 | 69（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **887**（`flutter test` 统计 +887；其中 widget 234） |
+| 用例总数 | **893**（`flutter test` 统计 +893；其中 widget 235） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -347,7 +356,7 @@ All tests passed!   (887 / 887)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 710 / 710 |
+| 测试 | `flutter test` | ✅ 893 / 893（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -508,7 +517,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 887 / 887 全绿
+flutter test             # 893 / 893 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

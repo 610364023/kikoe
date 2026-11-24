@@ -156,8 +156,12 @@
   Dio 拦截器通过 `extra['kikoe_skip_auth'] = true` 跳过注入（`fetchBytes` 已自动设置）。
 - **ASR 歌词归属用主文件名**：`LyricKey.normalize`（去扩展名 + 小写 + 压缩空白）是 ASR
   LRC / SRT / `.asr.meta.json` / `.asr.raw.json.gz` 的唯一 key，`AsrJob.trackKey` 也保存该 key。
+  **只去掉最后一个点之后、且落在 `audioExtensions` / `subtitleExtensions` 中的后缀**
+  （`foo.bar.mp3` → `foo.bar`，不能切成 `foo`），且必须**幂等**：播放页按展示名、ASR 按
+  文件名算出的 key 必须一致。
   **禁止**再用曲目 hash / `PlayableTrack.key` 作为 ASR 文件名或任务 key；读取旧数据必须走
-  `LyricCache.migrateLegacyAsr` 迁移（启动时由 `AsrState` 完成，meta 内路径同步改写）。
+  `LyricCache.migrateLegacyAsr`（hash 时代旧命名）或 `LyricCache.migrateAsrToken`
+  （按磁盘 token 精确迁移，含中文 / 空格）迁移，启动时由 `AsrState` 完成，meta 内路径同步改写。
 - **ASR 长句拆分**：生成后必须经过 `AsrLineSplitter`（字级时间戳优先，标点 / 间隔 / 行长兜底）；
   参数来自设置 `asrSplitLongLines` / `asrMaxLineChars`，拆分结果为空时必须回退句级边界。
   重新拆分（编辑页）用 `AsrLineSplitter.splitCues`，不得另写一套拆行逻辑。
