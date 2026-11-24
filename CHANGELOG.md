@@ -20,6 +20,14 @@
 - **版本号规范**：按 Alpha 版本规则推进到 `0.1.0-alpha.11+11`；档案页脚改用
   标准短版本 `v0.1.0-alpha.11`；APK 命名改为 `kikoe-0.1.0-alpha.11+11.apk`。
 
+### Documentation
+- 新增根目录 `AGENTS.md`：汇总项目上下文、架构/功能/数据库/界面设计、API/安全、
+  工程规范、测试门禁、文档地图与迭代历史。
+- README / ARCHITECTURE / DB_SCHEMA / CONVENTIONS / PROJECT_MANAGEMENT /
+  ROADMAP / QA 同步到当前版本；补充测试总数、APK 记录与 Index 文案。
+- 确立强制文档契约：**每个会话每轮实时更新文档**，文档未更新视为本轮未完成
+  （见 AGENTS.md §0.1 / §9、PROJECT_MANAGEMENT §6）。
+
 ## [Unreleased] - 2026-11-19（字幕整段翻译 / ASR 直链上传 / 详情状态图标）
 
 ### Changed

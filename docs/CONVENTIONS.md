@@ -1,6 +1,10 @@
 # 编码规范（Kikoe）
 
 > 与 [AGENTS.md](../AGENTS.md) 的硬性规则配合使用；冲突时以 AGENTS.md 为准。
+>
+> **每轮改动都必须同步更新文档**：`AGENTS.md` 快照/历史、`README.md`（用户可见）、
+> `CHANGELOG.md`、`docs/QA.md`；涉及架构/DB/规范/流程/计划时同步本目录对应文档。
+> 文档、版本、测试数、APK 记录与代码在同一提交完成，否则视为本轮未完成。
 
 ## 1. Dart / 文件
 
@@ -55,9 +59,11 @@
   （`MediaQuery.withClampedTextScaling`）、两段各占一半可用宽度、超宽时 `FittedBox(scaleDown)`
   等比缩小；**禁止**退回普通 `Row` + 无约束 `Text`（系统超大字号下会相撞 / 省略号截断）。
   该行必须保持单行 `softWrap: false`，号码贴左、日期贴右；回归测试见 `work_card_test.dart`（2.5× / 3.0× 字号 + 120dp 窄卡片 + 暗色标签对比度）。
-- **设置页**：整体密度由 `SettingsPage._compactSettingsTheme` 统一控制（字号、ListTile 上下对称
-  `minVerticalPadding/contentPadding`、`titleAlignment.center`）；分组卡片内**不逐行画分割线**
-  （用卡片 + 行间距区分）；长说明优先缩短/换行，不用 ellipsis 截断。
+- **设置页**：单页分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR /
+  存储 / 关于）；每区 26dp 圆角图标标题 + 18dp 卡片 + 0.6dp 低对比分割线，
+  行高统一、尽量无灰字说明。**宽选项（主题模式 / 主题色）必须标题一行、选项另起一行
+  并 Wrap**（主题模式 ChoiceChip、主题色色点），禁止塞 `ListTile.trailing` 导致窄屏/大字体
+  把标题挤成竖列。分组卡片不加重阴影；长说明优先缩短，不用 ellipsis 截断。
 - **播放页结构**：封面页顶栏只保留退出/更多（**无标题**）；歌词页标题区**不含封面缩略图**，
   作品名（完整换行、不跑马灯）与曲目名（16-17sp、完整换行）两行属于歌词页内容，必须随歌词层
   一起左右切换；封面宽度在有无歌词时保持一致。
@@ -139,7 +145,7 @@
   不再作为收藏页数据源；旧的 `filter=marked` 云端同步代码保留为兼容逻辑，**新增收藏功能一律走
   `/api/review` 的进度写入**，禁止再扩展 `CollectionState` 收藏夹 UI。
 - **翻译渠道**：文本渠道实现 `TranslationApi`（`translateText` / `translateLines` / `ping`），
-  视觉渠道额外实现 `ImageTranslationApi`。免费无鉴权渠道（Bing / 哔哩哔哩）不得要求 API Key；
+  视觉渠道额外实现 `ImageTranslationApi`。免费无鉴权渠道（Bing / Index）不得要求 API Key；
   对接 Index-Translate 这类翻译模型时必须使用官方提示词模板、带 `User-Agent` 并显式关闭思考
   （`chat_template_kwargs.enable_thinking=false`）；失败一律回退原文，不向 UI 抛错。
 - **图片翻译**：上传前按最长边 1600px 缩放 / 压缩（BMP/GIF 统一转 PNG），image URL 使用
@@ -173,14 +179,14 @@
 - **播放页弹层**：睡眠模式 / 播放标记 / 选择字幕统一使用 `lib/ui/player/player_sheet_style.dart` 的
   暗色玻璃底部弹层（透明 modal + 顶部圆角 22 + BackdropFilter 24 + 黑 0.78），不要在播放页再造
   全屏「沉浸式」子页面；用户可见的「定时关闭」一律叫「睡眠模式」。
-- **文档翻译**：台本 / 文档整篇一次请求，禁止再做分块、字符截断或分段拼接；哔哩哔哩渠道的
+- **文档翻译**：台本 / 文档整篇一次请求，禁止再做分块、字符截断或分段拼接；Index 渠道的
   `TranslationScene.document` 固定走 `Index-Nailong-2B`（262144 ctx、官方四方向模板、省略
   `max_tokens`），其它语向才回退 `Index-Translate-*` 通用提示词。
 - **深目录缩进**：根目录项为 0 层；可见最深 ≤3 层用固定步长（文件夹图标宽 + 间距 30dp）；
   >3 层用相对步长 `3 × 固定步长 / 最深可见层`，最深处绝对缩进恒为 3 级固定缩进，且缩进变化需
   180ms 动画。分隔线缩进与行缩进同源，不得单独硬编码。
 - **ASR 字幕翻译**：手动翻译必须整段一次发送（`TranslationController.translateLyricLines`
-  → `WholeSegmentTranslationApi`），不要退回 20 行批；哔哩哔哩方向可判定时用
+  → `WholeSegmentTranslationApi`），不要退回 20 行批；Index 方向可判定时用
   `Index-Nailong-2B` + 整段 JSON 提示词，失败才回退通用整段/逐行。结果按原 cue 下标
   回填，时间轴不变。
 - **ASR 音频上传**：优先使用服务端公开跨域直链（`mediaDownloadUrl`，host 非 API origin、

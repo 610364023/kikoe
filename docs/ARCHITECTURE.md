@@ -1,7 +1,11 @@
-# 架构说明（Kikoe Alpha 0.1.0）
+# 架构说明（Kikoe Alpha 0.1.0-alpha.11）
 
-> 配套文档：[CONVENTIONS](CONVENTIONS.md) · [DB_SCHEMA](DB_SCHEMA.md) ·
-> [PROJECT_MANAGEMENT](PROJECT_MANAGEMENT.md) · [ROADMAP](ROADMAP.md)
+> 配套文档：[AGENTS](../AGENTS.md) · [CONVENTIONS](CONVENTIONS.md) ·
+> [DB_SCHEMA](DB_SCHEMA.md) · [PROJECT_MANAGEMENT](PROJECT_MANAGEMENT.md) ·
+> [ROADMAP](ROADMAP.md) · [QA](QA.md)
+>
+> 本文描述**当前实现**；若与代码不一致，以代码为准，并在同一提交修正本文
+> （文档更新契约见 [AGENTS](../AGENTS.md) §0.1 / §9）。
 
 ## 1. 总览
 
@@ -87,8 +91,25 @@ UI → PlaybackController.playWork/playQueue
 磁盘预检、manifest 落盘）。播放优先取 `DownloadManifestStore` 的本地文件。
 
 ### 4.4 ASR / 翻译
-`AsrState` 编排任务（选择 provider → 上传 → 提交 → 轮询 → 落盘 LRC/SRT + meta），
-`TranslationController` 负责多场景翻译（DeepSeek / Bing），歌词翻译通过注入回调复用。
+`AsrState` 编排任务（provider → 上传来源解析 → 提交 → 轮询 → 落盘
+LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
+
+1. 同作品同主文件名 MP3 优先（同一文件树、同目录优先）；
+2. 否则服务端公开跨域 CDN 直链，直接写 DashScope `file_urls`，跳过下载/压缩/上传；
+3. 否则下载 → 必要时本地 WAV→MP3 → OSS 上传。
+
+`TranslationController` 负责多场景渠道（LLM / Bing / Index）。ASR 字幕手动翻译
+通过注入回调走 `translateLyricLines`：整段一次请求；Index 方向可判定时使用
+`Index-Nailong-2B` + 整段 JSON 提示词，Bing/LLM 也支持整段；失败回退通用整段，
+再失败逐行。文档场景整篇一次请求（Index 文档走 Nailong 固定方向模板）。
+
+### 4.5 设置 / 档案 / 导航
+- 设置由 `AppSettings` + `SettingsPage` 分组卡片构成；外观等宽选项采用
+  “标题一行、选项另起一行”的堆叠布局。
+- 档案页聚合账号（Endpoint/统计）、我的内容、数据与详细设置；详细设置从
+  档案页二级进入。
+- AppShell 内部 Navigator + 3 Tab + 迷你播放器；播放页走根 Navigator；
+  所有路由集中在 `lib/ui/navigation/app_routes.dart`。
 
 ## 5. 存储
 
@@ -99,6 +120,7 @@ UI → PlaybackController.playWork/playQueue
 | 设置 | SharedPreferences（单 JSON） | 平台偏好存储 |
 | 凭据 | flutter_secure_storage | Keystore / Keychain |
 | 媒体缓存 | 文件 | `AppPaths.audioCache` / `downloads` / `lyrics` |
+| 译文 / 标签目录 / 文件树缓存 | SQLite `documents` 快照 | 同上 |
 
 详见 [DB_SCHEMA](DB_SCHEMA.md)。
 
@@ -135,7 +157,9 @@ UI → PlaybackController.playWork/playQueue
 - Widget 测试：`TestHarness` 注入 fake API、fake 播放控制器、可注入 store。
 - 约束：widget 测试运行在 fake async 中，**禁止在 testWidgets 里 await 真实数据库 I/O**；
   DAO 操作在 `setUp` 或 `tester.runAsync` 中完成，UI 写操作保持 fire-and-forget。
-- 目标（见 ROADMAP）：补 `player_controller`、下载引擎、ASR 轮询、DB 迁移的测试。
+- 当前总量：**887 个用例**（2026-11-24）；全量门禁 `flutter analyze` + `flutter test`。
+- 新增行为必须有回归测试；布局修复补窄屏/大字体场景；widget 测试禁止真实网络/DB。
+- 详见 [QA](QA.md) 的测试矩阵与轮次验收记录。
 
 ## 10. 扩展点
 
@@ -144,5 +168,7 @@ UI → PlaybackController.playWork/playQueue
 | 新 API | `lib/data/api/kikoeru_api.dart` + 模型 |
 | 新持久化实体 | `AppDatabase` schema + `lib/core/db/daos/` |
 | 新页面 | `lib/ui/<模块>/` + `AppRoutes` |
+| 新上传来源 | `AsrUploadSourceResolver` / `AsrDirectUrlRules` + 测试 |
 | 新播放能力 | `PlaybackController` 抽象 + 实现 + fake |
-| 新翻译/ASR 渠道 | 现有接口（`TranslationApi`、`AsrFiletransApi`）实现 |
+| 新翻译/ASR 渠道 | 现有接口（`TranslationApi`、`WholeSegmentTranslationApi`、`AsrFiletransApi`）实现 |
+| 新文档 scope | `LocalJsonStore(scope)` + `docs/DB_SCHEMA.md` 登记 |

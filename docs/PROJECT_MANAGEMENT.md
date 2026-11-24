@@ -15,8 +15,8 @@
 | `+BUILD` | 每次构建 +1（CI/本地发布包都递增，用于区分同版本不同产物） |
 
 **唯一来源**：
-- `pubspec.yaml` → `version: 0.1.0-alpha.1+1`
-- `lib/core/constants.dart` → `AppInfo.version = '0.1.0-alpha.1'`
+- `pubspec.yaml` → `version: 0.1.0-alpha.11+11`（当前）
+- `lib/core/constants.dart` → `AppInfo.version = '0.1.0-alpha.11'`（当前）
 - 展示名：`AppInfo.releaseName = 'Alpha 0.1.0'`（与 `AppInfo.version` 的 `0.1.0` 对应）
 
 `test/version_consistency_test.dart` 会强制校验；改版本必须同时改两处并写 CHANGELOG。
@@ -46,12 +46,15 @@
 任何合并/发布必须满足：
 
 1. `flutter analyze` → **No issues found**
-2. `flutter test` → **全部通过**（当前 560+ 用例）
+2. `flutter test` → **全部通过**（当前 887 用例）
 3. 新增/修改持久化 → 有迁移说明与测试
 4. 用户可见变化 → `CHANGELOG.md` 已更新
 5. 无新增密钥/token；日志不含敏感信息
 6. 关键路径手工冒烟：启动 → 首页 → 搜索 → 详情 → 播放 → 歌词 → 下载 → 资料库 →
    设置 → 备份导入导出（Android 模拟器/真机）
+7. **文档已实时更新**：`AGENTS.md` / `README.md` / `CHANGELOG.md` / `docs/QA.md`
+   以及受影响的 docs；版本号、测试数、APK 文件名/SHA256 与当前产物一致。
+   **文档未更新视为本轮未完成。**
 
 ## 4. 发布流程（Alpha）
 
@@ -76,7 +79,7 @@ flutter build windows --release        # 可选桌面预览包
 git tag -a v0.1.0-alpha.1 -m "Alpha 0.1.0 (build 1)"
 ```
 
-发布包命名：`kikoe-0.1.0-alpha.1+1.apk`。发布说明必须列出：
+发布包命名：`kikoe-0.1.0-alpha.11+11.apk`（当前示例；实际以版本表为准）。发布说明必须列出：
 版本、构建号、日期、变更摘要、已知问题、签名指纹（正式签名时）。
 
 ### 签名
@@ -110,17 +113,25 @@ git tag -a v0.1.0-alpha.1 -m "Alpha 0.1.0 (build 1)"
 QA 记录写入 `docs/QA.md`（追加轮次小节），必须包含：环境、版本、用例、结果、截图路径
 （截图仅本地，不入库）、已知问题。
 
-## 6. 文档维护
+## 6. 文档维护（每轮强制）
+
+**每个会话、每一轮实际修改后必须实时更新文档，不能留到以后补。**
+`AGENTS.md` 是 Agent 第一入口与强制契约（见其 §0.1 / §9）。
 
 | 变更 | 必须更新 |
 | --- | --- |
-| 版本/发布 | `CHANGELOG.md`、本文件版本表 |
+| 任何一轮 | `AGENTS.md`（快照/历史/规则）、`CHANGELOG.md`、`docs/QA.md` |
+| 用户可见功能/界面/配置 | `README.md` |
+| 版本/发布 | `pubspec.yaml` + `lib/core/constants.dart`、`CHANGELOG.md`、`docs/QA.md` |
 | 表结构/文档 scope | `docs/DB_SCHEMA.md` |
-| 分层/启动/数据流 | `docs/ARCHITECTURE.md` |
-| 规范/检查单 | `AGENTS.md` / `docs/CONVENTIONS.md` |
+| 分层/启动/数据流/模块 | `docs/ARCHITECTURE.md` |
+| 规范/检查单/设计规则 | `AGENTS.md` / `docs/CONVENTIONS.md` |
 | 已知债务/计划 | `docs/ROADMAP.md` |
+| 接口/第三方服务行为 | `docs/kikoeru-api.md` / `docs/asmrone-*.md` / `docs/asr-nonrealtime-api.md` |
 
-文档与代码不一致时，以代码为准并在同一提交修正文档。
+- 代码、测试、文档、版本、APK 记录必须同一提交完成；历史文档追加不删除。
+- 文档与代码不一致时，以代码为准并在同一提交修正文档。
+- 每轮在 `docs/QA.md` 追加轮次小节，并同步测试总数、APK 构建信息、设备验收与限制。
 
 ## 7. 备份与恢复
 

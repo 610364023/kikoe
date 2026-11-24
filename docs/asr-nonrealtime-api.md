@@ -642,3 +642,43 @@ UI 建议（契约要求进度单调、封顶 0.92 直到终态）：
 - 官方文档建议：长音频/生产环境用 OSS 稳定存储 + 异步任务；高频轮询用**事件回调**替代轮询（本客户端规模用 1–2s 轮询足够）。
 - 相关实现（`kikoe` 仓库）：`lib/services/asr/asr_filetrans_service.dart`、`dashscope_filetrans_client.dart`、`asr_job.dart`、`asr_task_store.dart`（由 offline-asr 并行实现，本文档只提供 API 事实与 fixtures）。
 - 文档与 fixtures 生成脚本位于临时目录（不入库）：`C:\Users\lenovo\AppData\Local\Temp\asr_rework\probe*.ps1`、`make_fixtures.py`。
+
+---
+
+## 16. 客户端当前实现策略（2026-11-24 核对）
+
+> 以下为 Kikoe 当前产品行为，不是 DashScope API 本身；改动时同步
+> [AGENTS.md](../AGENTS.md)、[ARCHITECTURE](ARCHITECTURE.md) 与 [QA](QA.md)。
+
+### 16.1 上传来源优先级
+
+`AsrUploadSourceResolver` 按顺序选择：
+
+1. **同作品、同归一化主文件名的 MP3**：同一文件树优先，其次同组目录；即使原曲目
+   有公开直链，同主文件名 MP3 仍然优先；
+2. **原曲目公开跨域 CDN 直链**：绝对 http(s)、非私网、host 不等于 API origin；
+   直接写入 `input.file_urls`，跳过下载/压缩/OSS 上传；
+3. **下载 → WAV→MP3（可选）→ OSS 上传**：同源/私网/相对地址走此路径。
+
+直链提交被立即拒绝（如参数/URL 校验失败）时本次任务自动回退上传；**提交成功后**
+CDN 对阿里云不可达导致的失败不自动二次上传，UI 提示重试。
+
+### 16.2 长句/字幕行处理
+
+- 只用句末强标点、静音间隔、长度拆分；逗号/顿号不断行；
+- 行末 `。，、`（含 ASCII `. ,`）去掉；
+- 默认单行最大 **48 个单位**，过短行合并；旧字幕不会自动重排。
+
+### 16.3 字幕翻译
+
+`TranslationController.translateLyricLines` 走 `WholeSegmentTranslationApi`：
+
+- LLM / Bing 整段一次请求；
+- Index 方向可判定时 `Index-Nailong-2B` + 整段 JSON 数组提示词；
+- 失败依次回退通用整段 → 逐行；译文按原 cue 下标回填，时间轴不变。
+
+### 16.4 任务/文件
+
+- 轮询 6h 总超时、指数退避、连续错误上限；取消按 job 模型判断；
+- 保存 LRC / SRT / `.asr.meta.json` / raw gzip；同主文件名共享；
+- 字幕管理支持导入/导出/编辑/重拆分/生效音频范围；导出含 JSON 原始数据。

@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-19（Alpha 0.1.0-alpha.11：API Key 可粘贴、设置主题选项换行、Index 通道文案、搜索提示、档案 Endpoint、版本号规范）
+> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.11 文档体系整理：AGENTS.md + docs 全量同步，确立每轮实时更新文档契约）
 
 ## 1. 结论摘要
 
@@ -16,6 +16,7 @@
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
 | 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.11+11.apk`（**69,244,690 bytes / 66.0 MB**，**2026-11-19 23:12:21** 构建，Gradle 247.7s，SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
+| 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / DB_SCHEMA / CONVENTIONS / PROJECT_MANAGEMENT / ROADMAP 本轮已同步；每轮实时更新为硬性 DoD |
 | 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
 
 ### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
@@ -495,3 +496,13 @@ flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）
 ```
+
+### 7.1 每轮文档同步检查（强制）
+
+- 本轮已同步：`AGENTS.md`、`README.md`、`CHANGELOG.md`、`docs/ARCHITECTURE.md`、
+  `docs/DB_SCHEMA.md`、`docs/CONVENTIONS.md`、`docs/PROJECT_MANAGEMENT.md`、
+  `docs/ROADMAP.md`、`docs/QA.md`。
+- 提交前核对：版本号（`pubspec` / `AppInfo`）、用例总数、APK 文件名/SHA256/构建时间、
+  设备验收与已知限制是否与本文件 §0/§3/§4/§6 一致。
+- 文档未实时更新或与代码不一致时，本轮不得标记完成；详见 [AGENTS.md](../AGENTS.md)
+  §0.1 与 §9。
