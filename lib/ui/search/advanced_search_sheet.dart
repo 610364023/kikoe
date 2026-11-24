@@ -220,6 +220,7 @@ class _AdvancedSearchSheetState extends State<_AdvancedSearchSheet> {
         ),
         Expanded(
           child: ListView(
+            key: const ValueKey<String>('advanced-search-list'),
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             children: [
               for (final type in TagSuggestionType.values) ...[

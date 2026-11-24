@@ -153,6 +153,7 @@ class _WorkSortSheetState extends State<_WorkSortSheet> {
           const Divider(height: 1),
           Flexible(
             child: ListView(
+              key: const ValueKey<String>('work-sort-list'),
               shrinkWrap: true,
               padding: const EdgeInsets.only(bottom: 6),
               children: [

@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.11 文档体系整理：AGENTS.md + docs 全量同步，确立每轮实时更新文档契约）
+> 负责人：qa-verifier · 最后更新：2026-11-24（CI 首次运行失败定位：测试字体环境依赖修复 + 文档弹层错误态加固）
 
 ## 1. 结论摘要
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.11+11`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**887 / 887**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标，以及本轮设置、搜索、档案、版本回归） |
+| `flutter test` | ✅ 全部通过（**887 / 887**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标，以及本轮设置、搜索、档案、版本回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **69 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
@@ -224,7 +224,21 @@
 | 档案页账号卡 | 用户名下方不再显示「已登录 · 评分 / 收藏同步可用」等状态，改为显示当前服务器 **Endpoint**（`auth.serverUrl`） | `widget/profile_page_test` 改为断言 `harness.auth.serverUrl`；截图 `round26_01_profile_endpoint_version.png` |
 | 版本号规范 | 按 `docs/PROJECT_MANAGEMENT.md` 推进为 **`0.1.0-alpha.11+11`**（`pubspec` / `AppInfo.version` 同步）；档案页脚改为标准短版本 `v0.1.0-alpha.11`；APK 命名改为 `kikoe-0.1.0-alpha.11+11.apk` | `version_consistency_test`、`utils_test` 版本断言；构建记录 |
 
-## 2. 测试矩阵
+### 1.20 CI 首次运行失败定位：测试字体环境依赖（2026-11-24）
+
+GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & widget tests**
+步骤失败（**4 / 887**）；依赖安装、格式检查（advisory）与 `flutter analyze` 均通过。
+结论：**非 CI 基础设施故障、非应用代码回归**，而是测试辅助依赖宿主机字体。
+
+| 项目 | 内容 |
+| --- | --- |
+| 失败用例 | `home_search_test`（高级搜索面板 ×2）、`script_document_sheet_test`（读取失败重试）、`detail_file_tree_test`（已下载图标内联） |
+| 根因 | `test/helpers/test_env.dart` 的 `loadTestFonts()` 依赖宿主机真实字体（Windows SimHei / macOS PingFang / Linux Noto CJK）。`ubuntu-latest` 镜像只有 `fonts-noto-color-emoji`，两个 Noto CJK 路径都不存在，函数静默退化为 `flutter_test` 方块测试字体（更宽 / 更高），按 SimHei 度量校准的像素与懒加载断言随之失败 |
+| 复现 | 本地执行 `KIKOE_TEST_SKIP_FONTS=1 flutter test test/widget/home_search_test.dart test/widget/script_document_sheet_test.dart test/widget/detail_file_tree_test.dart`，复现完全相同的 4 个失败与数值（`RenderFlex overflowed by 8.2 pixels`、`361.0` vs `< 298.0`、`Bad state: No element`） |
+| 修复 | 高级搜索 / 排序面板 `ListView` 增加稳定 key，测试改用面板自带 `Scrollable`（不再 `find.byType(Scrollable).first/last` 猜顺序）；详情副行用例改用 1000×844 加宽行面，断言与字体度量无关；台本文档错误态改为可滚动 `SingleChildScrollView`（长错误文案不再 overflow）；`loadTestFonts` 支持 `KIKOE_TEST_SKIP_FONTS=1` / `KIKOE_TEST_FONT=<path>`，找不到系统字体时打印告警 |
+| 门禁 | `flutter analyze` 0 issue；`flutter test` 在**加载系统字体**与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **887 / 887** 通过 |
+
+
 
 ### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 653 用例）
 
@@ -314,6 +328,9 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
+All tests passed!   (887 / 887)
+
+$ KIKOE_TEST_SKIP_FONTS=1 flutter test   # 模拟 CI（无系统 CJK 字体）
 All tests passed!   (887 / 887)
 ```
 

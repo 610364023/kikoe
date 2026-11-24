@@ -84,8 +84,13 @@ void main() {
     List<TrackNode> nodes, {
     ValueChanged<TrackNode>? onOpenImage,
     DownloadsState? downloads,
+    Size? surfaceSize,
   }) async {
     await setPhoneSurface(tester);
+    if (surfaceSize != null) {
+      tester.view.physicalSize = surfaceSize;
+      await tester.pump();
+    }
     final work = TestData.work(0);
     final tracks = TrackTreeParser.parse(work, nodes);
     final plan = WorkFilePlan.build(
@@ -1270,7 +1275,14 @@ void main() {
       fakeDownloadedWorks: [TestData.downloadedWork()],
     );
     addTearDown(downloads.dispose);
-    await pumpTree(tester, TestData.trackNodes(), downloads: downloads);
+    // 用加宽的行面：布局与字体度量无关，任何测试字体下副行内容都不会填满整行，
+    // 才能稳定断言「下载图标跟随内容而非贴行尾右对齐」。
+    await pumpTree(
+      tester,
+      TestData.trackNodes(),
+      downloads: downloads,
+      surfaceSize: const Size(1000, 844),
+    );
 
     // 状态图标整体位于副信息 Wrap 内（与类型/字幕图标同一行内联内容）。
     final meta = find.byKey(

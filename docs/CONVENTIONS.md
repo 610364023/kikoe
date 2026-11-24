@@ -214,6 +214,12 @@
 - 命名：`<模块>_test.dart`；用例描述用中文，说明「行为 + 条件」。
 - 单元测试不联网：Dio 用 adapter 桩；数据用 `test/fixtures` 或 `TestData`。
 - Widget 测试：`TestHarness` + fake 依赖；断言优先 `ValueKey`/语义，其次文案。
+- Widget 测试不得依赖宿主机字体度量：CI（ubuntu-latest）默认无 CJK 字体，
+  `KIKOE_TEST_SKIP_FONTS=1 flutter test` 必须同样全绿。布局断言用相对度量或
+  加宽行面，不要按某个字体的绝对像素校准。
+- 需要滚动到某个面板内的控件时，给面板滚动容器加 `ValueKey`，用
+  `find.descendant` 定位它自己的 `Scrollable`；禁止 `find.byType(Scrollable).first/last`
+  猜顺序（页面台下还有搜索框等横向 Scrollable）。
 - 存储测试使用临时目录/内存数据库；不得读写用户真实目录。
 - 每个修复 bug 的提交必须包含能在修复前失败的回归测试。
 

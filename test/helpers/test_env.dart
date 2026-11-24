@@ -3,6 +3,7 @@
 // ignore_for_file: depend_on_referenced_packages
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/storage/local_store.dart';
@@ -14,17 +15,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// - widget 测试：真实字体度量避免「测试字体过宽」导致的假性 overflow；
 /// - 截图测试：中文/日文能正常渲染。
 ///
-/// Windows 上优先使用 SimHei（含中英文的 TTF），macOS/Linux 走常见路径。
+/// 字体来源必须是**环境无关**的：测试断言不得依赖具体字体的像素度量，
+/// 因为 CI（ubuntu-latest）默认没有 CJK 字体，会退化为 flutter_test 的方块字体。
+/// 用 `KIKOE_TEST_SKIP_FONTS=1` 可复现 CI 行为（full suite 必须同样全绿），
+/// `KIKOE_TEST_FONT=<path>` 可指定字体文件。
 Future<void> loadTestFonts() async {
   if (_fontsLoaded) return;
   _fontsLoaded = true;
-  const candidates = [
+  if (Platform.environment['KIKOE_TEST_SKIP_FONTS'] == '1') return;
+  final override = Platform.environment['KIKOE_TEST_FONT'];
+  final candidates = <String>[
+    if (override != null && override.isNotEmpty) override,
     r'C:\Windows\Fonts\simhei.ttf',
     r'C:\Windows\Fonts\msyh.ttc',
     r'C:\Windows\Fonts\segoeui.ttf',
     '/System/Library/Fonts/PingFang.ttc',
+    '/System/Library/Fonts/STHeiti Light.ttc',
     '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
     '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
   ];
   for (final path in candidates) {
     final file = File(path);
@@ -42,6 +51,12 @@ Future<void> loadTestFonts() async {
       // 该字体不可用则尝试下一个。
     }
   }
+  // 不再静默退化：没有真实字体时 test 字体度量与本地开发机不同，
+  // 见到这条日志先检查是否有断言依赖了具体字体宽度。
+  debugPrint(
+    '[test] 未找到系统 CJK 字体，使用 flutter_test 方块测试字体。'
+    '测试断言必须与字体度量无关（可用 KIKOE_TEST_FONT 指定字体文件）。',
+  );
 }
 
 bool _fontsLoaded = false;

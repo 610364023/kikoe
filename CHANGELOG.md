@@ -4,6 +4,24 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-24（CI 测试可移植性 / 文档弹层错误态）
+
+### Fixed
+- **CI `Unit & widget tests` 4 个用例失败**（`home_search_test` ×2、
+  `script_document_sheet_test`、`detail_file_tree_test`）：测试辅助 `loadTestFonts()`
+  依赖宿主机真实字体，GitHub Runner（ubuntu-latest）没有 CJK 字体时静默退化为
+  `flutter_test` 方块字体，按 SimHei 度量校准的像素 / 懒加载断言随之失败。
+  修复后测试与字体度量解耦：高级搜索 / 排序面板的 `ListView` 增加稳定 key，
+  测试滚动面板自己的 `Scrollable`（不再 `find.byType(Scrollable).first/last`）；
+  详情副行「已下载图标内联」用例改用加宽行面。新增 `KIKOE_TEST_SKIP_FONTS=1`
+  复现 CI 字体环境、`KIKOE_TEST_FONT=<path>` 指定字体；找不到系统字体时打印告警。
+- **台本文档错误态溢出**：读取失败文案较长时，`Center > Column` 在窄屏 / 大字号下
+  触发 `RenderFlex overflowed`；错误态改为可滚动 `SingleChildScrollView`。
+
+### Testing
+- `flutter test` 在「加载系统字体」与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均
+  **887 / 887** 通过；`flutter analyze` 0 issue。
+
 ## [0.1.0-alpha.11] - 2026-11-19
 
 ### Changed

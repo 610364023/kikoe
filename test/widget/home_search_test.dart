@@ -64,6 +64,19 @@ void main() {
 
   Finder panelFinder() => find.byKey(const ValueKey('home-search-panel'));
 
+  /// 高级搜索面板自己的滚动容器（首页搜索框内部的横向 Scrollable 在台下，
+  /// 不能再用 `find.byType(Scrollable).first` 猜测顺序）。
+  Finder advancedScrollable() => find.descendant(
+    of: find.byKey(const ValueKey('advanced-search-list')),
+    matching: find.byType(Scrollable),
+  );
+
+  /// 排序面板自己的滚动容器。
+  Finder sortPanelScrollable() => find.descendant(
+    of: find.byKey(const ValueKey('work-sort-list')),
+    matching: find.byType(Scrollable),
+  );
+
   BorderRadius barRadius(WidgetTester tester) {
     final container = tester.widget<AnimatedContainer>(
       find.byKey(const ValueKey('home-search-bar')),
@@ -543,7 +556,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('work-sort-field-random')),
       100,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: sortPanelScrollable(),
     );
     await tester.tap(find.byKey(const ValueKey('work-sort-field-random')));
     await tester.pump();
@@ -578,7 +591,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('advanced-sort')),
       100,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: advancedScrollable(),
     );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('advanced-sort')));
@@ -600,13 +613,13 @@ void main() {
     await tester.scrollUntilVisible(
       find.text('评分下限'),
       150,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: advancedScrollable(),
     );
     expect(find.text('评分下限'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('语言'),
       200,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: advancedScrollable(),
     );
     expect(find.text('语言'), findsOneWidget);
 
@@ -633,7 +646,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(ValueKey('advanced-filter-$title-$value')),
         200,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: advancedScrollable(),
       );
       await tester.tap(find.byKey(ValueKey('advanced-filter-$title-$value')));
       await tester.pump();
@@ -642,11 +655,7 @@ void main() {
     await tapChip('评分下限', '4.7');
     await tapChip('年龄分级', 'general');
     await tapChip('语言', 'JPN');
-    await tester.scrollUntilVisible(
-      find.text('应用并搜索'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    // 「应用并搜索」在固定底栏，不随列表滚动。
     await tester.tap(find.text('应用并搜索'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));

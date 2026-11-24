@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.32.5 / Dart 3.8.1 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **887 / 887 通过** |
+| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **887 / 887 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.11+11.apk`（本地，gitignored） |
 | APK 校验 | 69,244,690 bytes · SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091` |
-| 文档更新时间 | 2026-11-24（本轮整理 AGENTS.md 与 docs/*） |
+| 文档更新时间 | 2026-11-24（CI 测试字体环境依赖修复 + 文档同步） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -363,6 +363,11 @@ main()
 - 所有新增行为必须有测试；单元测试不联网，widget 测试用 `TestHarness`。
 - widget 测试禁止真实数据库/网络 I/O；用 fake / `tester.runAsync`。
 - 修 bug 先加回归测试；布局修复补窄屏/大字体场景。
+- **测试不得依赖宿主机字体度量**：CI（ubuntu-latest）默认无 CJK 字体，
+  `KIKOE_TEST_SKIP_FONTS=1 flutter test` 必须同样全绿；布局断言用相对度量或
+  加宽行面，不要按某字体的绝对像素校准。
+- 滚动到面板内控件时，给面板滚动容器加 `ValueKey` 并用 `find.descendant`
+  定位它自己的 `Scrollable`；禁止 `find.byType(Scrollable).first/last` 猜顺序。
 - 全量门禁：`flutter analyze` 0 issue；`flutter test` 全绿。
 - 测试文件命名 `<module>_test.dart`；用例描述中文。
 
@@ -458,6 +463,14 @@ main()
 - 新增本 `AGENTS.md`；同步 README / ARCHITECTURE / DB_SCHEMA / CONVENTIONS /
   PROJECT_MANAGEMENT / ROADMAP / QA / CHANGELOG。
 - 确立“每轮实时更新文档”的强制契约。
+
+### 2026-11-24 · CI 测试可移植性修复
+- 首次 CI（run `45416726600`）在 Unit & widget tests 失败 4 / 887：测试辅助
+  `loadTestFonts()` 依赖宿主机 SimHei / Noto CJK 字体，Runner 无 CJK 字体后
+  退化为方块测试字体，按具体字体度量校准的断言随之失败。
+- 高级搜索 / 排序面板增加滚动 key、详情副行断言改用加宽行面、台本文档错误态
+  改为可滚动；新增 `KIKOE_TEST_SKIP_FONTS` / `KIKOE_TEST_FONT`。
+- 加载系统字体与无字体两种模式均 887 / 887 通过。
 
 ---
 

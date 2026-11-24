@@ -426,8 +426,10 @@ class _ScriptDocumentViewerState extends State<_ScriptDocumentViewer> {
       );
     }
     if (_error != null) {
+      // 错误文案可能很长（HTTP 异常细节），窄屏 / 大字号下必须可滚动，
+      // 否则 Content 超高会触发 RenderFlex overflow。
       return Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
