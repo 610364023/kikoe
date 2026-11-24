@@ -101,6 +101,14 @@ git tag -a v0.1.0-alpha.1 -m "Alpha 0.1.0 (build 1)"
 
 正式发布仍以本地/受控环境构建为准；CI 产物用于验证与内部测试。
 
+### GitHub Actions 自动 CD（APK）
+
+`.github/workflows/cd.yml`：推送到 `master`（忽略 `docs/**` 与 `**.md`）或手动触发时，
+自动装配 Flutter 3.32.5 + JDK 17，校验版本单一来源、执行 `flutter analyze`，按可选
+secrets 配置签名后 `flutter build apk --release`，并把 APK 与 SHA256 上传为 artifact
+（保留 14 天，名称 `kikoe-<version>+<build>`）。测试门禁仍由 `ci.yml` 负责；未配置
+签名 secrets 时为 debug 签名，仅限内部验证。
+
 ## 5. QA 与缺陷分级
 
 | 级别 | 定义 | 处理时限 |

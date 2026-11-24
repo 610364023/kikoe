@@ -4,6 +4,17 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-25（自动 CD 构建 APK）
+
+### Added
+- **GitHub Actions 自动 CD**：新增 `.github/workflows/cd.yml`，推送到 `master`
+  （纯文档改动自动跳过）或手动触发时自动执行版本单一来源校验、`flutter analyze`
+  与 `flutter build apk --release`，上传 APK 与 SHA256 为构建产物（保留 14 天）；
+  可选签名 secrets 与既有 `release.yml` 一致，未配置时 debug 签名仅限内部验证。
+
+### Documentation
+- `docs/PROJECT_MANAGEMENT.md` 补充自动 CD 流水线说明。
+
 ## [Unreleased] - 2026-11-25（全量代码格式化）
 
 ### Changed

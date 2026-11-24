@@ -1,0 +1,107 @@
+name: CD APK
+
+# 自动 CD：推送到 master（跳过纯文档改动）即构建 release APK 并上传为构建产物。
+# 未配置签名 secrets 时使用 debug 签名，仅供内部验证；正式发布仍走 Release APK（手动）。
+# 测试门禁由 CI 工作流负责，这里只做构建与产物归档。
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.5'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Verify version single source
+        id: version
+        run: |
+          set -euo pipefail
+          full_version="$(grep -E '^version:' pubspec.yaml | awk '{print $2}')"
+          version="${full_version%%+*}"
+          test "$(grep -E "static const String version = '" lib/core/constants.dart | sed -E "s/.*'(.*)'.*/\1/")" = "${version}" \
+            || { echo "AppInfo.version does not match ${version}"; exit 1; }
+          echo "full=${full_version}" >> "$GITHUB_OUTPUT"
+          echo "Version ${full_version} verified"
+
+      - name: Static analysis
+        run: flutter analyze
+
+      - name: Configure signing (optional)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret; building with debug signing (internal verification only)."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/release.jks
+          cat > android/key.properties <<EOF
+          storeFile=release.jks
+          storePassword=${STORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          EOF
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Record artifact metadata
+        env:
+          APK_VERSION: ${{ steps.version.outputs.full }}
+        run: |
+          set -euo pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ls -l "$APK"
+          sha256sum "$APK" | tee build/apk.sha256
+          {
+            echo "### CD build ${APK_VERSION}"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Trigger: \`${{ github.event_name }}\`"
+            echo '```'
+            cat build/apk.sha256
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kikoe-${{ steps.version.outputs.full }}
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/apk.sha256
+          retention-days: 14
