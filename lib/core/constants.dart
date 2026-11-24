@@ -10,7 +10,7 @@ class AppInfo {
 
   /// 必须与 `pubspec.yaml` 的 `version` 保持完全一致（由
   /// `test/version_consistency_test.dart` 强制校验）。
-  static const String version = '0.1.0-alpha.11';
+  static const String version = '0.1.0-alpha.12';
 
   /// 对外展示的发布名（Alpha 阶段从 0.1.0 起）。
   static const String releaseName = 'Alpha 0.1.0';

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/glass.dart';
 import '../home/home_page.dart';
 import '../library/collection_page.dart';
+import '../navigation/app_back.dart';
 import '../navigation/app_routes.dart';
 import '../player/mini_player.dart';
 import '../profile/profile_page.dart';
@@ -17,6 +20,9 @@ import '../profile/profile_page.dart';
 /// 底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
 /// 播放页由 [AppRoutes.openPlayer] 推到根 Navigator（全屏无导航栏）。
 /// 底部导航使用高斯模糊 + 半透明着色（低端/无障碍自动降级为纯色）。
+///
+/// 返回键层级见 [AppBack]：根 Navigator 覆盖层（播放页 / 全屏图片预览）
+/// 先于本页被关闭；本页只负责内部 Navigator 页面、标签切换与退出应用。
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
@@ -64,6 +70,16 @@ class _AppShellState extends State<AppShell> {
     _index.value = value;
   }
 
+  /// 处理落在 AppShell 上的系统返回。
+  ///
+  /// 根 Navigator 上的播放页 / 全屏图片预览 / 根级弹层会先被弹出，因此走到
+  /// 这里时只剩内部 Navigator：逐级返回内部页面（含页面自己的 PopScope，
+  /// 例如首页全屏搜索预选框）→ 非首页标签切回首页 → 首页再返回退出应用。
+  Future<void> _handleBack() async {
+    final handled = await AppBack.handleShellBack(_index);
+    if (!handled) SystemNavigator.pop();
+  }
+
   Route<dynamic>? _onGenerateRoute(RouteSettings settings) {
     if (settings.name != Navigator.defaultRouteName) return null;
     return PageRouteBuilder<void>(
@@ -82,24 +98,12 @@ class _AppShellState extends State<AppShell> {
       valueListenable: services.homeSearchMode,
       builder: (context, searchMode, _) {
         return PopScope(
+          // AppShell 自己永不直接 pop：返回先交给内部 Navigator 与各页面
+          // 的 PopScope（见 AppBack），最后才切换标签 / 退出应用。
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
-            // 全屏搜索预选框优先关闭，不退出页面/App。
-            if (searchMode) {
-              services.homeSearchMode.value = false;
-              return;
-            }
-            final navigator = AppRoutes.shellNavigatorKey.currentState;
-            if (navigator != null && navigator.canPop()) {
-              navigator.maybePop();
-              return;
-            }
-            if (_index.value != 0) {
-              _index.value = 0;
-              return;
-            }
-            SystemNavigator.pop();
+            unawaited(_handleBack());
           },
           child: Scaffold(
             body: Column(

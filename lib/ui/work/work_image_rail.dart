@@ -12,6 +12,9 @@ import '../common/states.dart';
 import '../translation/image_translation_panel.dart';
 
 /// 打开作品图片全屏图集（供图片轨道与文件列表的图片行共用）。
+///
+/// 图集是**根 Navigator 上的全屏覆盖层**（`useRootNavigator: true`）：
+/// 返回键先关闭图集本身，不会弹出压在下面的作品详情页；关闭后回到详情页。
 Future<void> showWorkImageGallery(
   BuildContext context, {
   required List<TrackNode> images,
@@ -28,6 +31,7 @@ Future<void> showWorkImageGallery(
   final safeIndex = initialIndex.clamp(0, urls.length - 1);
   return showDialog<void>(
     context: context,
+    useRootNavigator: true,
     barrierColor: Colors.black,
     builder: (_) => _ImageGalleryDialog(urls: urls, initialIndex: safeIndex),
   );

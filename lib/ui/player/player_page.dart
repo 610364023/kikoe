@@ -37,7 +37,13 @@ import 'sleep_timer_sheet.dart';
 /// 进度条（缓冲 + A-B 标记 + 拖动预览）→ 主控件行[队列 / 上一首 /
 /// 播放暂停 / 下一首 / 循环]。
 ///
-/// 点「词」进入覆盖式全屏歌词；系统返回会先收回歌词再退出播放页。
+/// 返回键层级（见 `AppBack`）：
+/// - 播放页由 [AppRoutes.openPlayer] 推到**根 Navigator**，返回键只作用于
+///   播放页本身，绝不会弹出压在下面的 AppShell 页面；
+/// - 队列页 / 歌词页是播放页内部的视图（不是独立路由）：系统返回先收起它们，
+///   收起后 `canPop` 变 true，下一次返回由根 Navigator 关闭播放页；
+/// - 顶栏返回键 / 歌词页关闭键表达「退出播放页」，始终直接关闭播放页，
+///   不经过内部视图的收起流程。
 class PlayerPage extends StatefulWidget {
   const PlayerPage({super.key});
 
@@ -235,6 +241,32 @@ class _PlayerPageState extends State<PlayerPage>
         _lyricsDragAccum = 0;
       }
     });
+  }
+
+  /// 退出播放页（只关闭根 Navigator 上的播放页路由）。
+  ///
+  /// 播放页内部视图（队列 / 歌词）不是独立页面，顶栏返回与歌词页关闭按钮
+  /// 都表达「退出播放页」，因此这里显式 `pop` 根 Navigator、绕过 [PopScope]
+  /// 的内层收起逻辑；不会经由内部 Navigator 或 AppShell 页面处理。
+  void _exitPlayerPage(BuildContext context) {
+    Navigator.of(context, rootNavigator: true).pop();
+  }
+
+  /// 系统返回：先收起播放页内部视图（队列 → 歌词），再让根 Navigator 关闭播放页。
+  ///
+  /// 队列 / 歌词收起后 [PopScope.canPop] 变 true，返回事件不再被拦截，
+  /// 下一次返回直接关闭播放页本身。
+  void _handleSystemBack() {
+    if (_queueMode) {
+      setState(() => _queueMode = false);
+      return;
+    }
+    if (!_lyricsMode) return;
+    if (_lyricsSwipe.value < 1) {
+      _lyricsSwipe.value = 1;
+      return;
+    }
+    setState(() => _lyricsMode = false);
   }
 
   // ---------------------------------------------------------------------------
@@ -624,22 +656,13 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
-    // 系统返回键：先收起内层（标记 → 队列 → 歌词），再退出播放页。
+    // 系统返回键：先收起播放页内部视图（队列 → 歌词），再退出播放页。
+    // 播放页压在根 Navigator 上，返回事件不可能作用到下面的 AppShell 页面。
     return PopScope(
       canPop: !hasInnerLayer,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        if (_queueMode) {
-          setState(() => _queueMode = false);
-          return;
-        }
-        if (_lyricsMode) {
-          if (_lyricsSwipe.value < 1) {
-            _lyricsSwipe.value = 1;
-          } else {
-            setState(() => _lyricsMode = false);
-          }
-        }
+        _handleSystemBack();
       },
       child: page,
     );
@@ -689,7 +712,8 @@ class _PlayerPageState extends State<PlayerPage>
           IconButton(
             key: const Key('player-back'),
             tooltip: '返回',
-            onPressed: () => Navigator.of(context).maybePop(),
+            // 顶栏返回 = 退出播放页，不先经过内部视图收起流程。
+            onPressed: () => _exitPlayerPage(context),
             icon: const Icon(
               Icons.keyboard_arrow_down_rounded,
               color: Colors.white,
@@ -723,8 +747,9 @@ class _PlayerPageState extends State<PlayerPage>
           IconButton(
             key: const Key('lyrics-close'),
             tooltip: '退出播放页',
-            // 显式退出：绕过 PopScope 的“先收起内层”拦截。
-            onPressed: () => Navigator.of(context).pop(),
+            // 歌词页关闭键 = 退出播放页：绕过 PopScope 的内层收起拦截，
+            // 只关闭根 Navigator 上的播放页。
+            onPressed: () => _exitPlayerPage(context),
             icon: const Icon(
               Icons.keyboard_arrow_down_rounded,
               color: Colors.white,

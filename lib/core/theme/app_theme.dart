@@ -362,7 +362,14 @@ class AppTheme {
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          // Android 预测式（渐进式）返回动画临时禁用：预测式返回手势按
+          // WidgetsBindingObserver 注册顺序派发，本项目 AppShell 内部
+          // Navigator 中压在播放页 / 全屏图片预览下方的页面会抢先处理手势，
+          // 导致返回键作用在错误的页面（表现为先弹播放页下面的页面）。
+          // 在完成「手势只作用于根 Navigator 顶层路由」的嵌套导航处理前，
+          // 统一使用标准 Zoom 过渡，并配合 AndroidManifest 中的
+          // android:enableOnBackInvokedCallback="false"。
+          TargetPlatform.android: ZoomPageTransitionsBuilder(),
           TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
           TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
           TargetPlatform.macOS: FadeUpwardsPageTransitionsBuilder(),

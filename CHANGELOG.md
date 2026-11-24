@@ -31,6 +31,33 @@
 - **旧字幕自动迁移**：启动时按 `.asr.meta.json` 的 `trackTitle` 重新规范化旧 key，
   把 `<workId>-<旧 token>.asr.*` 迁移到正确前缀（中文 / 空格 token 同样支持）；
   修复 `foo` → `foo.bar` 迁移时新旧前缀互相包含、文件被叠成 `foo.bar.bar` 的边界。
+## [0.1.0-alpha.12] - 2026-11-24
+
+### Fixed
+- **页面返回键层级错乱（播放页 / 图片预览）**：根因是 Android 预测式返回手势按
+  `WidgetsBindingObserver` 注册顺序派发，AppShell 内部 Navigator 中压在播放页 /
+  全屏图片预览下方的详情页会抢先处理手势——表现为「返回先弹播放页下面的页面，
+  直到下层退回第一级才关闭播放页；图片预览返回也关不掉图集」。
+- 新增 `lib/ui/navigation/app_back.dart` 统一返回键层级：根 Navigator 覆盖层
+  （播放页 / 全屏图片预览 / 根级弹层）→ AppShell 内部页面（含页面自己的
+  `PopScope`）→ 非首页标签切回首页 → 首页退出应用；下层页面不再抢先消费返回。
+- AppShell 的返回拦截改为委托内部 Navigator 的 `maybePop`，首页全屏搜索预选框
+  等页面级 `PopScope` 会优先收起，不再依赖 `homeSearchMode` 特判。
+- 播放页顶栏返回 / 歌词页关闭键统一显式关闭根 Navigator 上的播放页；图片图集
+  显式 `useRootNavigator: true`，返回键只关闭图集本身。
+
+### Changed
+- **临时禁用渐进式（预测式）返回动画**：`AndroidManifest.xml` 增加
+  `android:enableOnBackInvokedCallback="false"`（Android 16 + targetSdk 36 默认
+  开启）；Android 页面过渡从 `PredictiveBackPageTransitionsBuilder` 改回
+  `ZoomPageTransitionsBuilder`。两者需同时恢复，恢复前先完成嵌套 Navigator 的
+  手势目标路由处理并在 Android 16 设备复验。
+
+### Tests
+- 新增 `test/widget/back_navigation_test.dart`（10 用例）：配置守卫（Manifest
+  开关 / 过渡构建器）、播放页与图片预览的系统返回、预测式手势消息、播放页内部
+  队列收起、顶栏返回、内部页面逐级返回、标签切回首页、首页退出。
+- `flutter analyze` 0 issue；`flutter test` **903 / 903** 通过。
 
 ## [0.1.0-alpha.11] - 2026-11-19
 

@@ -11,12 +11,22 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!--
+        临时关闭 Android 预测式（渐进式）返回动画：
+        Android 16 + targetSdk 36 默认启用预测式返回；Flutter 的预测式返回
+        手势按 WidgetsBindingObserver 注册顺序派发，嵌套 Navigator 中压在
+        播放页 / 全屏图片预览下方的页面会抢到手势，导致返回键作用在错误的
+        页面、直到下层页面退回第一级才关闭顶层页面。
+        待完成嵌套 Navigator 的手势目标路由处理后，再移除本开关并恢复
+        AppTheme 中的 PredictiveBackPageTransitionsBuilder。
+    -->
     <application
         android:label="Kikoe"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:usesCleartextTraffic="true"
+        android:enableOnBackInvokedCallback="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"

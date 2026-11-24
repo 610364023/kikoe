@@ -1,4 +1,4 @@
-# 架构说明（Kikoe Alpha 0.1.0-alpha.11）
+# 架构说明（Kikoe Alpha 0.1.0-alpha.12）
 
 > 配套文档：[AGENTS](../AGENTS.md) · [CONVENTIONS](CONVENTIONS.md) ·
 > [DB_SCHEMA](DB_SCHEMA.md) · [PROJECT_MANAGEMENT](PROJECT_MANAGEMENT.md) ·
@@ -109,7 +109,8 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 - 档案页聚合账号（Endpoint/统计）、我的内容、数据与详细设置；详细设置从
   档案页二级进入。
 - AppShell 内部 Navigator + 3 Tab + 迷你播放器；播放页走根 Navigator；
-  所有路由集中在 `lib/ui/navigation/app_routes.dart`。
+  所有路由集中在 `lib/ui/navigation/app_routes.dart`；返回键层级与调度集中在
+  `lib/ui/navigation/app_back.dart`（见 §7）。
 
 ## 5. 存储
 
@@ -142,6 +143,16 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
   底部导航与迷你播放器常驻。
 - 播放页通过根 Navigator 全屏打开（`AppRoutes.openPlayer`），退出带下滑手势。
 - 路由工厂集中在 `lib/ui/navigation/app_routes.dart`；新增页面必须走该文件。
+- **返回键层级**（`lib/ui/navigation/app_back.dart`）：
+  1. 根 Navigator 覆盖路由（播放页 / 全屏图片预览 / 根级弹层）由根 Navigator 直接弹出；
+  2. AppShell 内部 Navigator 页面用 `maybePop()` 逐级返回，页面自己的 `PopScope`
+     （如首页全屏搜索预选框）优先消费；
+  3. 非首页标签切回首页；
+  4. 首页根页面退出应用。
+  规则：下层页面不得抢先处理返回；页面自己的返回按钮只关闭自身。Android 预测式
+  返回动画临时禁用（`AndroidManifest` 的 `enableOnBackInvokedCallback="false"` +
+  Android 过渡 `ZoomPageTransitionsBuilder`）——预测式手势按 observer 注册顺序派发，
+  嵌套 Navigator 中下层页面会抢走手势；恢复前必须先完成手势目标路由处理。
 
 ## 8. 平台
 
@@ -157,7 +168,7 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 - Widget 测试：`TestHarness` 注入 fake API、fake 播放控制器、可注入 store。
 - 约束：widget 测试运行在 fake async 中，**禁止在 testWidgets 里 await 真实数据库 I/O**；
   DAO 操作在 `setUp` 或 `tester.runAsync` 中完成，UI 写操作保持 fire-and-forget。
-- 当前总量：**893 个用例**（2026-11-24）；全量门禁 `flutter analyze` + `flutter test`。
+- 当前总量：**903 个用例**（2026-11-24，含返回键层级 10 用例与 ASR 主文件名回归）；全量门禁 `flutter analyze` + `flutter test`（含 `KIKOE_TEST_SKIP_FONTS=1` 无字体模式）。
 - 新增行为必须有回归测试；布局修复补窄屏/大字体场景；widget 测试禁止真实网络/DB。
 - 详见 [QA](QA.md) 的测试矩阵与轮次验收记录。
 

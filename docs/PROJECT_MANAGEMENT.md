@@ -15,8 +15,8 @@
 | `+BUILD` | 每次构建 +1（CI/本地发布包都递增，用于区分同版本不同产物） |
 
 **唯一来源**：
-- `pubspec.yaml` → `version: 0.1.0-alpha.11+11`（当前）
-- `lib/core/constants.dart` → `AppInfo.version = '0.1.0-alpha.11'`（当前）
+- `pubspec.yaml` → `version: 0.1.0-alpha.12+12`（当前）
+- `lib/core/constants.dart` → `AppInfo.version = '0.1.0-alpha.12'`（当前）
 - 展示名：`AppInfo.releaseName = 'Alpha 0.1.0'`（与 `AppInfo.version` 的 `0.1.0` 对应）
 
 `test/version_consistency_test.dart` 会强制校验；改版本必须同时改两处并写 CHANGELOG。
@@ -46,7 +46,7 @@
 任何合并/发布必须满足：
 
 1. `flutter analyze` → **No issues found**
-2. `flutter test` → **全部通过**（当前 893 用例）
+2. `flutter test` → **全部通过**（当前 903 用例）
 3. 新增/修改持久化 → 有迁移说明与测试
 4. 用户可见变化 → `CHANGELOG.md` 已更新
 5. 无新增密钥/token；日志不含敏感信息
@@ -79,7 +79,7 @@ flutter build windows --release        # 可选桌面预览包
 git tag -a v0.1.0-alpha.1 -m "Alpha 0.1.0 (build 1)"
 ```
 
-发布包命名：`kikoe-0.1.0-alpha.11+11.apk`（当前示例；实际以版本表为准）。发布说明必须列出：
+发布包命名：`kikoe-0.1.0-alpha.12+12.apk`（当前示例；实际以版本表为准）。发布说明必须列出：
 版本、构建号、日期、变更摘要、已知问题、签名指纹（正式签名时）。
 
 ### 签名

@@ -1,6 +1,6 @@
 # 数据库 Schema（SQLite · v1）
 
-> 当前应用版本：`0.1.0-alpha.11+11`（2026-11-24 核对；schemaVersion 仍为 **1**）。
+> 当前应用版本：`0.1.0-alpha.12+12`（2026-11-24 核对；schemaVersion 仍为 **1**）。
 > 实现：`lib/core/db/app_database.dart`；访问层：`lib/core/db/daos/`。
 > 路径：`<应用支持目录>/kikoe/kikoe.db`（WAL 模式）。
 > 文档更新契约见 [AGENTS.md](../AGENTS.md) §0.1；表/文档 scope 变更必须与代码同一提交更新本文。

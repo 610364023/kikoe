@@ -2,22 +2,22 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-24（CI 首次运行失败定位与测试字体解耦；ASR 歌词主文件名点号切分修复，含旧字幕启动迁移）
+> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回动画；同日 CI 测试字体解耦与 ASR 主文件名点号修复）
 
 ## 1. 结论摘要
 
 | 项目 | 结果 |
 | --- | --- |
-| 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.11+11`，展示名由 `AppInfo.displayVersion` 统一） |
+| 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
-| `flutter test` | ✅ 全部通过（**893 / 893**，含字幕整段翻译 / ASR 直链与 MP3 优先 / 详情状态图标、ASR 主文件名点号切分与旧字幕迁移回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20 / §1.21） |
+| `flutter test` | ✅ 全部通过（**903 / 903**，含返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、测试字体解耦；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20–§1.22） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
-| 测试文件 | **69 个测试文件 + 11 个 helper**（本轮新增 `user_reviews_state_test.dart`、`work_review_sheet_test.dart`、`library_review_lists_test.dart`；`api_test` / `home_page_test` / `home_search_test` 扩充分页 / 排序 / DSL 断言） |
+| 测试文件 | **70 个测试文件 + 11 个 helper**（本轮新增 `test/widget/back_navigation_test.dart`，10 用例） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.11+11.apk`（**69,244,690 bytes / 66.0 MB**，**2026-11-19 23:12:21** 构建，Gradle 247.7s，SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091`）；此前 alpha.1–alpha.10 归档保留用于回滚 |
+| 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / DB_SCHEMA / CONVENTIONS / PROJECT_MANAGEMENT / ROADMAP 本轮已同步；每轮实时更新为硬性 DoD |
-| 已知问题 | 见 §6（均为小问题 / 环境限制，不阻塞发布） |
+| 已知问题 | 见 §6（本轮新增：预测式返回动画临时禁用、无 Android 16 设备实机复验） |
 
 ### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
 
@@ -247,6 +247,33 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | 旧字幕迁移 | 启动时按 `.asr.meta.json` 的 `trackTitle` 重新规范化旧 key，`<workId>-<旧 token>.asr.*` 迁移到正确前缀；有任务记录与无任务记录两种场景都覆盖；中文/空格 token 走 `migrateAsrToken` 精确前缀匹配；`foo` → `foo.bar` 迁移不会叠成 `foo.bar.bar` | `asr_subtitle_management_test`（3：点号保存读取、旧截断 key 迁移并同步任务、无任务记录迁移） |
 | 构建说明 | 本轮只改代码/测试/文档，版本保持 `0.1.0-alpha.11+11`，未重新构建 APK；§4 仍为 alpha.11 构建记录 | `flutter analyze` 0 issue；`flutter test` 893 / 893 |
 
+### 1.22 返回键层级修正 + 临时禁用预测式返回动画（2026-11-24，Alpha 0.1.0-alpha.12+12）
+
+**问题**：Android 16 + targetSdk 36 默认启用预测式（渐进式）返回。Flutter 的
+预测式返回手势按 `WidgetsBindingObserver` **注册顺序**派发，本项目的 AppShell
+内部 Navigator 中，压在播放页 / 全屏图片预览下方的详情页会抢先处理手势：
+表现为「从播放页返回先弹下面的页面，直到下层退回第一级才关播放页」「图片预览
+返回时图集关不掉、下面详情页被弹出」。
+
+**根因验证**：widget 测试注入 `flutter/backgesture` 平台消息（start → update →
+commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
+`shellNavigator.userGestureInProgress == true`，且提交后 `shellNavigator.canPop()
+== false`（详情页被弹出）而播放页仍在——即手势被内部 Navigator 的详情路由抢走。
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 返回键层级统一 | 新增 `lib/ui/navigation/app_back.dart`：根 Navigator 覆盖层（播放页 / 全屏图片预览 / 根级弹层）→ AppShell 内部 Navigator 页面（页面自身 PopScope 优先）→ 非首页标签切回首页 → 首页退出应用；AppShell 的返回拦截改为 `maybePop` 委托 | `test/widget/back_navigation_test.dart`（10）：播放页压在详情页上返回只关播放页 / 图片预览压在详情页上返回只关图集 / 内部页面逐级返回 / 标签回首页 / 首页退出 |
+| 播放页返回语义 | 系统返回先收起队列 → 歌词内部视图，再关闭播放页；顶栏返回 / 歌词关闭键显式关闭根 Navigator 上的播放页；播放页下的 AppShell 页面不受影响 | `back_navigation_test` 队列收起 + 顶栏返回用例；`player_page_test`「系统返回键先退出歌词模式，再退出播放页」「歌词模式 lyrics-close 直接退出播放页」回归 |
+| 图片预览层级 | `showWorkImageGallery` 显式 `useRootNavigator: true`，图集是根级全屏覆盖层：返回键只关图集，不弹出下方详情页 | `back_navigation_test` 图集用例；`image_gallery_translation_test` 并列翻译面板回归 |
+| 预测式返回动画临时禁用 | `AndroidManifest.xml` 显式 `android:enableOnBackInvokedCallback="false"`；`AppTheme` Android 过渡由 `PredictiveBackPageTransitionsBuilder` 改回 `ZoomPageTransitionsBuilder`；两者需同时恢复 | `back_navigation_test` 配置守卫 2 用例（清单开关 + 过渡构建器）；release 合并清单 `merged_manifests/release/processReleaseManifest/AndroidManifest.xml` 已确认包含该属性 |
+| 手势事件兜底 | 即使框架收到预测式返回手势事件（start / update / commit），也只会关闭根 Navigator 顶层页面（播放页），不会弹出下方详情页 | `back_navigation_test`「即使收到预测式返回手势事件，也只关闭根 Navigator 顶层页面」 |
+| 版本 / 构建 | 版本推进为 **`0.1.0-alpha.12+12`**；`flutter analyze` 0 issue；`flutter test` **903 / 903**；Release APK 69,211,954 bytes，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` | `version_consistency_test`、全量门禁、§4 构建记录 |
+
+**限制**：本轮无 Android 16 真机 / 模拟器在线（仅 Windows / Edge 设备），预测式
+返回的**系统级手势行为**需在 Android 16（API 36）设备安装
+`dist/kikoe-0.1.0-alpha.12+12.apk` 后复验（桌面返回键与 widget 测试已覆盖 Dart
+侧层级）；合并清单已确认 opt-out 生效。
+
 ## 2. 测试矩阵
 
 ### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 658 用例）
@@ -289,7 +316,7 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（27 个文件 / 235 用例）
+### 2.2 Widget 测试（28 个文件 / 245 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -318,6 +345,7 @@ GitHub Actions 首次 CI（run `45416726600`，提交 `21a8e1c`）在 **Unit & w
 | `script_document_sheet_test.dart` | 4 | **新增**：文档查看器无「台本 / 文本文档 · 编码」副信息行、Scrollbar 正文、翻译切换、错误重试、编码菜单 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
 | `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
+| `back_navigation_test.dart` | 10 | **本轮新增（返回键层级守卫）**：配置守卫（Manifest `enableOnBackInvokedCallback="false"`、Android 过渡为 `ZoomPageTransitionsBuilder` 且不含预测式构建器）；系统返回只作用于最上层页面（播放页 / 图片预览压在详情页上时只关覆盖层）；播放页队列内部视图先收起；顶栏返回关闭播放页；预测式返回手势事件兜底；AppShell 内部页面逐级返回、非首页标签回首页、首页根页面请求退出应用 |
 | `library_review_lists_test.dart` | 6 | **新增**：收藏 Tab 范围 chips、未登录登录提示、登录后「想听」按 `filter=marked` 请求、列表项评分 / 进度 / 评价文字、切换排序触发 `order` 变化、条目编辑打开评价面板 |
 | `work_review_sheet_test.dart` | 4 | **新增**：评价面板回填与整体保存（评分 / 进度 / 评论，`replaceAll=true`）、再次点击当前星级取消评分、删除评价二次确认并调用 DELETE、未登录时详情评价按钮提示先登录 |
 
@@ -337,16 +365,16 @@ $ flutter analyze
 No issues found!
 
 $ flutter test
-All tests passed!   (893 / 893)
+All tests passed!   (903 / 903)
 
 $ KIKOE_TEST_SKIP_FONTS=1 flutter test   # 模拟 CI（无系统 CJK 字体）
-All tests passed!   (893 / 893)
+All tests passed!   (903 / 903)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 69（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **893**（`flutter test` 统计 +893；其中 widget 235） |
+| 测试文件 | 70（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **903**（`flutter test` 统计 +903；其中 widget 245） |
 | 通过率 | **100%**（0 失败 / 0 跳过） |
 
 > 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
@@ -356,7 +384,7 @@ All tests passed!   (893 / 893)
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze` | ✅ 0 issue |
-| 测试 | `flutter test` | ✅ 893 / 893（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
+| 测试 | `flutter test` | ✅ 903 / 903（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -406,6 +434,8 @@ All tests passed!   (893 / 893)
 | Android Release APK（Alpha 0.1.0-alpha.11：设置 / 档案 / 搜索 / Index 文案 / 版本规范） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,244,690 bytes / 66.0 MB**，debug 签名；**2026-11-19 23:12:21** 构建，Gradle **247.7s**，SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091`）；复制为本地 `dist/kikoe-0.1.0-alpha.11+11.apk` |
 | Android 真机运行（Alpha 0.1.0-alpha.11 设置 / 档案 / Index / 搜索） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 设置页主题模式/主题色改为标题一行 + 选项下一行，窄屏不再把标题挤成竖列；渠道名显示 Index、模型 chips 仅 2B/9B/35B-A3B；首页搜索框提示为「搜索」；档案账号卡显示 `https://api.asmr.one` 服务器 Endpoint；版本号 `0.1.0-alpha.11+11`。截图 `round26_01`~`round26_03` |
 | Android 真机运行（字幕整段翻译 / ASR 直链 / 详情状态图标） | 模拟器 emulator-5554（1080×2400，411dp，density 420）+ release 包 | ✅ 升级安装后应用正常；ASR 设置/详情页无回归；公开直链实测 ASMR One `mediaDownloadUrl`（`raw.kiko-play-niptan.one`）无鉴权 HEAD 200，已作为百炼 `file_urls` 直传候选；Nailong 公开接口实测 200 返回等长 JSON 译文数组；详情树副行状态图标与下载图标由 `detail_file_tree_test`（24）覆盖（图标位置/生效范围/已下载内联） |
+| Android Release APK（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**69,211,954 bytes / 66.0 MB**，debug 签名；**2026-11-24 13:01:59** 构建，Gradle **178.6s**（首次增量含 Kotlin 缓存迁移告警，构建 0 退出码），SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；复制为本地 `dist/kikoe-0.1.0-alpha.12+12.apk`；**合并清单校验** `merged_manifests/release/processReleaseManifest/AndroidManifest.xml` 含 `android:enableOnBackInvokedCallback="false"` |
+| Android 真机运行（Alpha 0.1.0-alpha.12 返回键） | ⚠️ 本轮无在线 Android 设备 / 模拟器（`flutter devices` 仅 Windows / Edge） | ⚠️ 未做设备端手势复验：Dart 侧返回层级由 `test/widget/back_navigation_test.dart`（10）覆盖，Manifest opt-out 由合并清单校验；**待 Android 16（API 36）设备安装上述 APK 后复验**播放页 / 图片预览 / 内部页面 / 标签 / 退出五级返回。未生成新截图 |
 | Windows 桌面 | `flutter build windows --debug` / `flutter run -d windows` | ✅ 可运行预览，产物：`build/windows/x64/runner/Debug/kikoe.exe`（桌面无音频输出，见 §6） |
 
 ## 5. 截图说明
@@ -453,6 +483,12 @@ All tests passed!   (893 / 893)
 设置 / 档案重构与播放 / 文档 / 文件树 / 图标验收截图（本地、gitignored，不提交）：`round25_30_profile_redesign.png`（档案页：紧凑账号卡 + 一行统计 + 我的内容 + 数据 + 详细设置）；`round25_31_settings_redesign.png`（设置页顶部：账号与服务器 / 外观，卡片 + 图标标题 + 无灰字说明）；`round25_32_settings_translation.png`（翻译分区：目标语言 chips、LLM 配置、B站模型尺寸 chips，均在设置中）；`round25_33_settings_storage.png`（ASR / 存储分区：开关与行尾值、刷新/清理按钮）；`round25_36_sleep_mode.png`（「睡眠模式」暗色玻璃弹层：预设时长 3 列 + 播完当前/关闭睡眠/淡出）；`round25_37_marker_sheet.png`（「播放标记」暗色玻璃底部弹层，不再独占页面）；`round25_39_deep_tree.png`（RJ01606925 深目录：4 层时改为相对缩进，每级 22.5dp，最深处绝对缩进仍约 90dp）、`round25_41_asr_line_settings.png`（ASR 设置：单行最大长度已迁移为 48 个单位）。
 
 Alpha 0.1.0-alpha.11 设置 / 档案 / Index 文案截图（本地、gitignored，不提交）：ound26_01_profile_endpoint_version.png（档案账号卡用户名下显示 https://api.asmr.one Endpoint，统计/内容布局保持）、ound26_02_settings_theme_stacked.png（主题模式 / 主题色：标题一行、选项下一行；ChoiceChip 与色点均不再挤竖列）、ound26_03_settings_index.png（Index 免费通道 + 模型尺寸仅 2B/9B/35B-A3B，无轻量/均衡/旗舰说明）。
+
+Alpha 0.1.0-alpha.12 返回键修复（2026-11-24）：**本轮无新截图**——修复为
+Navigator / 返回键行为，视觉无变化；且本轮无在线 Android 设备，无法生成设备
+手势截图。Dart 侧返回层级与配置守卫由 `test/widget/back_navigation_test.dart`
+（10 用例）覆盖，构建产物合并清单已校验。Android 16 设备复验后需补：
+播放页返回（含队列/歌词内层）、图片预览返回、详情逐级返回、标签回首页、首页退出。
 
 ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyric_source_sheet.png`（字幕来源语言标注）、`v1_04_asr_japanese.png` / `v1_05_asr_chinese.png`（单语言日语/中文）、`v1_06_asr_tasks_translated.png`（任务页语言+译文）、`v1_07_asr_settings.png` / `v1_08_asr_model_picker.png`（模型与语言）、`v1_10_asr_sheet.png`（ASR 弹窗语言/翻译）；早期过程记录 `asr_e2e_*`、`r9_*` 亦保留本地。
 
@@ -511,13 +547,15 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 中 | 原始数据编辑限百炼结构 | 「查看/编辑原始数据」按百炼文件转写返回结构（`transcripts[].sentences[].words[]`）解析；导入其它服务商的 JSON 或手改成别的结构会提示无法解析 |
 | 低 | WAV 压缩仅覆盖 `.wav` | 仅 `.wav` 在本地压缩为 MP3；flac/opus 等仍按原格式上传。极小或低采样率 WAV 压缩后体积不划算时会自动回退上传原文件 |
 | 低 | 文件导入导出依赖系统选择器 | Android 走 SAF（无需权限）；部分定制 ROM / 桌面平台没有 SAF 时，导出退化为应用 `exports/` 目录、导入改用剪贴板 |
+| 中 | 预测式（渐进式）返回动画临时禁用 | Android 16 + targetSdk 36 默认开启预测式返回；Flutter 嵌套 Navigator 下预测式手势按 observer 注册顺序派发，内部 Navigator 页面会抢走根 Navigator 顶层页面的手势（本轮已复现并修复返回层级）。临时方案：清单 `enableOnBackInvokedCallback="false"` + Android 过渡 `ZoomPageTransitionsBuilder`（两者需同时恢复）。恢复条件：完成手势目标路由处理并在 Android 16 设备复验 |
+| 低 | 返回键层级依赖根 / 内部 Navigator 约定 | 新增页面若压在根 Navigator（全屏覆盖层）必须在 `AppBack` 文档中登记其层级，并保证页面内返回按钮只关闭自身；压在 AppShell 内部 Navigator 的页面由 `maybePop` 逐级返回即可 |
 
 ## 7. 复现方式
 
 ```bash
 flutter pub get
 flutter analyze          # 0 issue
-flutter test             # 893 / 893 全绿
+flutter test             # 903 / 903 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

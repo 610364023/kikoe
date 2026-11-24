@@ -1,4 +1,4 @@
-# 路线图与技术债（Alpha 0.1.0-alpha.11）
+# 路线图与技术债（Alpha 0.1.0-alpha.12）
 
 > 状态：`[x]` 已完成 · `[ ]` 待办 · 优先级 P0/P1/P2。
 > 新任务必须注明验收标准；完成时更新本文件、`AGENTS.md`、`CHANGELOG.md` 与
@@ -12,8 +12,10 @@
 - [x] ASR 长句拆分新规则、整段字幕翻译、ASR 直链/同主文件名 MP3 上传。
 - [x] 文档翻译 Nailong、图片翻译面板清理。
 - [x] API Key 可粘贴、Index 文案、主题选项换行、搜索提示、档案 Endpoint。
-- [x] 版本规范到 `0.1.0-alpha.11+11`，893 用例全绿。
-- [ ] 仍缺：`integration_test` 端到端、iOS 真机、播放器巨型文件继续拆分。
+- [x] 版本规范到 `0.1.0-alpha.12+12`；返回键层级统一（`app_back.dart`）+ 临时禁用预测式返回动画；903 用例全绿（含 ASR 主文件名与 CI 字体解耦回归）。
+- [ ] 仍缺：`integration_test` 端到端、iOS 真机、播放器巨型文件继续拆分；
+      **恢复 Android 预测式返回动画**（需先完成嵌套 Navigator 手势目标路由处理，
+      并在 Android 16 设备复验）。
 
 
 ## 阶段 0 — 基线与存储（本次迭代，Alpha 0.1.0-alpha.1）
@@ -64,7 +66,11 @@
       对比度 ≥ 4.5:1。（作品封面与播放封面语义已完成）
 - [ ] **P2 i18n**：接入 `gen_l10n`，至少抽出 String catalog；`locale` 不再锁死 zh_CN。
 - [ ] **P2 导航**：所有 `MaterialPageRoute` 收口 `AppRoutes`；播放页去重 push。
-      （播放页 `PopScope` 已补齐：返回先收标记/队列/歌词）
+      （播放页 `PopScope` 已补齐：返回先收队列/歌词；返回键层级已统一到 `app_back.dart`）
+- [ ] **P1 恢复预测式返回动画**：完成嵌套 Navigator 的预测式手势目标路由处理后，
+      移除 `AndroidManifest` 的 `enableOnBackInvokedCallback="false"` 并恢复
+      `PredictiveBackPageTransitionsBuilder`；验收：Android 16 设备上播放页 /
+      图片预览 / 内部页面返回均只作用于顶层页面，预测动画正确预览下层页面。
 
 ## 阶段 3 — 数据与测试（Beta 前）
 

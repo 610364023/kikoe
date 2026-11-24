@@ -347,8 +347,9 @@ class _HomePageState extends State<HomePage> {
     if (mode.value != visible) mode.value = visible;
   }
 
-  /// AppShell 拦截系统返回时会直接关闭全屏搜索模式（见 AppShell），
-  /// 这里同步收起预选框与焦点。
+  /// AppShell 通过内部 Navigator 的 `maybePop` 处理返回；本页的 PopScope
+  /// 收起预选框时会同步 homeSearchMode（隐藏 / 恢复底栏与迷你播放器）。
+  /// 这里监听反向变化，兼容其它入口直接改写 homeSearchMode 的情况。
   void _onSearchModeChanged() {
     final visible = _services.homeSearchMode.value;
     if (visible == _showSuggestions || !mounted) return;
@@ -594,7 +595,8 @@ class _HomePageState extends State<HomePage> {
     // 预选框显隐只由 _showSuggestions 控制：失焦不自动收起（显式关闭点负责）。
     final showPanel = _showSuggestions;
     return PopScope(
-      // 全屏预选框展开时，系统返回先收起预选框而不是退出 App。
+      // 全屏预选框展开时，内部 Navigator 的返回先收起预选框（不切换标签、
+      // 不退出 App）；收起后 canPop 变 true，下一次返回由 AppShell 处理。
       canPop: !showPanel,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;

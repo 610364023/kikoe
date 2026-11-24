@@ -272,7 +272,7 @@ void main() {
       expect(ApiDefaults.reviewPageSize, 20);
       expect(ApiDefaults.guestName, 'guest');
       expect(AppInfo.appName, 'Kikoe');
-      expect(AppInfo.version, '0.1.0-alpha.11');
+      expect(AppInfo.version, '0.1.0-alpha.12');
     });
   });
 

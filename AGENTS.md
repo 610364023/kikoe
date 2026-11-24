@@ -12,15 +12,15 @@
 | 项目 | 当前值 |
 | --- | --- |
 | 应用名 | Kikoe（Kikoeru / ASMR One 非官方 Flutter 客户端） |
-| 版本 | **Alpha 0.1.0** · `0.1.0-alpha.11+11` |
+| 版本 | **Alpha 0.1.0** · `0.1.0-alpha.12+12` |
 | UI 语言 | 中文 |
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.32.5 / Dart 3.8.1 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **893 / 893 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
-| 最近验证版本 | `dist/kikoe-0.1.0-alpha.11+11.apk`（本地，gitignored） |
-| APK 校验 | 69,244,690 bytes · SHA256 `419C769B77FEA9091D7BFE5A032E2DA025F58449912FB9831C91F317933EC091` |
-| 文档更新时间 | 2026-11-24（CI 测试字体环境依赖修复 + ASR 歌词主文件名点号修复 + 文档同步） |
+| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
+| APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
+| 文档更新时间 | 2026-11-24（返回键层级修复 + alpha.12 验收；CI 测试字体解耦与 ASR 主文件名点号修复） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -160,6 +160,7 @@ main()
 
 ### 4.1 首页 / 搜索
 - 3 Tab：首页 / 资料库 / 档案；详情/设置/文档压在内部 Navigator，底栏 + 迷你播放器常驻；播放页根 Navigator 全屏。
+- **返回键层级统一由 `lib/ui/navigation/app_back.dart` 定义**：根 Navigator 覆盖层（播放页 / 全屏图片预览 / 根级弹层）→ AppShell 内部页面（含页面自己的 PopScope）→ 非首页标签切回首页 → 首页退出；下层页面不得抢先处理返回。
 - 首页单页集成搜索：提示语仅「搜索」；聚焦进入全屏预选；历史/标签/社团/声优联想、DSL 高级搜索、筛选面板。
 - 信息流默认最新收录；数据源最新 / 热门 / 推荐可切换；排序字段合并升降序；随机排序固定 seed，下拉刷新重新随机；「随心听」= betterRandom 单条。
 - 底部左右浮动玻璃胶囊（数据源/排序、随心听），不随滚动；搜索态隐藏。
@@ -182,6 +183,7 @@ main()
 ### 4.4 播放
 - audio_service + just_audio；通知栏/锁屏控制、通知栏歌词。
 - 全屏播放页：封面模式 / 歌词模式；次级行：睡眠模式、A-B、收藏、选择字幕、作品详情；队列页与播放主体 AnimatedSwitcher 过渡。
+- **返回键**：播放页压在根 Navigator 上，系统返回只作用于播放页（先收起队列 → 歌词内部视图，再关闭播放页），绝不会把下面的 AppShell 页面弹出；顶栏返回 / 歌词页关闭按钮始终直接退出播放页。
 - 队列：长按拖动排序、更多菜单、左滑删除；无清空按钮；同作品不重复作品名。
 - 标记：A-B 单击三态；长按保存或打开暗色玻璃标记列表弹层；进度条标记吸附。
 - 睡眠模式：暗色玻璃底部弹层，预设/播完当前/关闭/淡出。
@@ -330,6 +332,11 @@ main()
 - **详情树**：无引导线；缩进/动画/分隔线规则见 §4.2；ASR/下载状态内联在副行，
   不贴右边缘；目录标题字重 w600 > 文件行 w500。
 - **播放页**：封面页顶栏无标题；歌词页标题区无封面；opaque 控件不整页重建。
+- **返回键层级**：只作用于当前最上层页面（见 `lib/ui/navigation/app_back.dart` 与
+  §4.1 / §4.4）；根 Navigator 覆盖层（播放页 / 全屏图片预览）先关闭，AppShell
+  内部页面逐级返回，最后才切标签 / 退出。预测式返回动画已临时禁用：
+  `AndroidManifest` 的 `android:enableOnBackInvokedCallback="false"` +
+  Android 过渡使用 `ZoomPageTransitionsBuilder`，不得单独恢复其一。
 - **弹层**：睡眠模式/标记/选择字幕统一暗色玻璃底部弹层（BackdropFilter 24、
   黑 0.78、顶部圆角 22），标记不再占满播放页。
 - **设置**：主题模式/主题色等宽选项必须标题一行、选项另起一行并 Wrap；
@@ -474,7 +481,7 @@ main()
   退化为方块测试字体，按具体字体度量校准的断言随之失败。
 - 高级搜索 / 排序面板增加滚动 key、详情副行断言改用加宽行面、台本文档错误态
   改为可滚动；新增 `KIKOE_TEST_SKIP_FONTS` / `KIKOE_TEST_FONT`。
-- 加载系统字体与无字体两种模式均通过（当时 887 / 887；并入 ASR 回归后 893 / 893）。
+- 加载系统字体与无字体两种模式均通过（当时 887 / 887；并入 ASR 与返回键回归后 903 / 903）。
 
 ### 2026-11-24 · 修复 ASR 歌词主文件名点号切分
 - `LyricKey.stemOf` 只在**最后一个点**之后、且后缀是可识别音频/字幕扩展名时去掉：
@@ -486,8 +493,25 @@ main()
   `foo.bar.bar` 的问题。
 - 新增回归：`lyric_key_test`（点号主文件名 / 幂等）、`asr_subtitle_management_test`
   （点号保存读取 / 有任务与无任务两种重启迁移）、`player_page_test`
-  （PlayerController 按展示名找到 `foo.bar` 的 ASR 歌词）。当前质量：
-  **893 tests / 0 analyzer issue**。
+  （PlayerController 按展示名找到 `foo.bar` 的 ASR 歌词）。
+
+### 2026-11-24 · Alpha 0.1.0-alpha.12+12（返回键层级 + 临时禁用预测式返回）
+- 新增 `lib/ui/navigation/app_back.dart`：统一返回键层级（根 Navigator 覆盖层 →
+  AppShell 内部 Navigator 页面 → 标签切回首页 → 退出应用）；AppShell 改为
+  `maybePop` 委托，内部页面 / 首页搜索预选框的 PopScope 优先消费返回。
+- 修复「从播放页 / 图片预览返回时先弹出下面页面」：根因是 Android 预测式返回
+  手势按 observer 注册顺序派发，嵌套 Navigator 中压在顶层的详情页抢到手势。
+- 临时禁用预测式（渐进式）返回动画：`AndroidManifest` 显式
+  `enableOnBackInvokedCallback="false"`，主题 Android 过渡改回
+  `ZoomPageTransitionsBuilder`。
+- 播放页顶栏返回 / 歌词关闭键统一显式关闭根 Navigator 上的播放页；图片图集
+  显式 `useRootNavigator: true`。
+- 新增 `test/widget/back_navigation_test.dart`（10 用例）覆盖上述层级与配置守卫。
+- 当前质量：903 tests / 0 analyzer issue；APK
+  `dist/kikoe-0.1.0-alpha.12+12.apk`（69,211,954 bytes，SHA256
+  `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`，
+  2026-11-24 13:01:59 构建，Gradle 178.6s；合并清单已确认
+  `enableOnBackInvokedCallback="false"`）。
 
 ---
 
@@ -501,6 +525,12 @@ main()
 - ASR 直链提交成功后若 CDN 对阿里云不可达，任务会失败，当前不自动二次上传。
 - 旧 ASR 字幕不会自动重排，需重新拆分/重新翻译。
 - 未配置正式签名时 release APK 为 debug 签名，仅限本地验证。
+- **预测式（渐进式）返回动画临时禁用**（Android 16 + targetSdk 36 默认开启）：
+  根因是 Flutter 预测式返回手势按 observer 注册顺序派发，嵌套 Navigator 中
+  压在播放页 / 全屏图片预览下方的页面会抢到手势。恢复条件：完成嵌套 Navigator
+  的手势目标路由处理（手势只作用于根 Navigator 顶层路由），并同步移除
+  `AndroidManifest` 开关与恢复 `PredictiveBackPageTransitionsBuilder`；
+  恢复前需在 Android 16 设备上复验。
 - 截图仅本地 `docs/screenshots/`，不入库（可能含 R-18 封面）。
 
 ---
@@ -512,6 +542,7 @@ main()
 | 首页/搜索 | `lib/ui/home/`、`lib/state/search_state.dart`、`work_list_controller.dart` |
 | 详情/文件树 | `lib/ui/work/`、`lib/services/work/` |
 | 播放/队列/歌词 | `lib/ui/player/`、`lib/state/playback/`、`lib/services/media/` |
+| 返回键 / 路由层级 | `lib/ui/navigation/app_back.dart`、`app_routes.dart`、`lib/ui/shell/app_shell.dart` |
 | ASR | `lib/state/asr_state.dart`、`lib/services/asr/`、`lib/ui/asr/` |
 | 翻译 | `lib/services/translation/`、`lib/ui/translation/` |
 | 下载/缓存 | `lib/services/download/`、`cache/`、`lib/state/downloads_state.dart` |
