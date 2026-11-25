@@ -4,6 +4,24 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-11-25（升级 Gradle 与 Dart SDK 适配 Flutter 3.50.1）
+
+### Changed
+- **Dart SDK 与 CI 环境**：`pubspec.yaml` Dart SDK 约束升级至 `^3.14.0`；
+  GitHub Actions（`ci.yml` / `cd.yml` / `release.yml`）升级至 Flutter `3.50.1`，
+  分析步骤使用 `flutter analyze --no-fatal-infos`。
+- **Android Gradle 工具链**：Gradle Wrapper 升级至 `9.5.0`、Android Gradle
+  Plugin 升级至 `9.3.1`、Kotlin Gradle Plugin 升级至 `2.4.20`；
+  `android/gradle.properties` 按 Flutter 3.50.1 模板配置 `android.newDsl=false`、
+  `android.builtInKotlin=false` 及 `kotlin.incremental=false`（规避 Windows 跨盘符
+  Pub Cache 增量路径转换异常）；`android/app/build.gradle.kts` 移除显式
+  `kotlin-android` 声明并迁移至 `kotlin { compilerOptions { jvmTarget } }`。
+- **Flutter 3.50 / Dart 3.14 适配**：`app_theme.dart` 显式导入
+  `CupertinoPageTransitionsBuilder`；`player_page.dart` 对
+  `package:flutter/material.dart` 隐藏新增同名符号 `RepeatMode`；修复 4 处
+  `unawaited_return_in_try_block`（`return await`）；设置卡片与暗色玻璃弹层补齐
+  `Material` 祖先以满足 `ListTile` 断言。
+
 ## [Unreleased] - 2026-11-25（自动 CD 构建 APK）
 
 ### Added

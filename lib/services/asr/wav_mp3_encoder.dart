@@ -217,9 +217,8 @@ class WavMp3Encoder {
           break;
         }
         final chunkId = _ascii(chunkHeader, 0, 4);
-        final chunkSize = ByteData.sublistView(
-          chunkHeader,
-        ).getUint32(4, Endian.little);
+        final chunkSize = ByteData.sublistView(chunkHeader)
+            .getUint32(4, Endian.little);
         final bodyOffset = offset + 8;
         final bodyEnd = bodyOffset + chunkSize;
         if (bodyEnd > fileLength) {

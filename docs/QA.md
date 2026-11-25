@@ -1,7 +1,7 @@
 # QA 验收报告
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
-> 环境：Flutter 3.32.5 · Dart 3.8.1 · Windows 10（主机）· Android 模拟器 1080×2400
+> 环境：Flutter 3.50.1 · Dart 3.14.0 · Windows 10（主机）· Android 模拟器 1080×2400
 > 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回动画；Android 16 / API 36 模拟器设备验收与 alpha.11 A/B 对照完成；同日 CI 测试字体解耦与 ASR 主文件名点号修复）
 
 ## 1. 结论摘要
@@ -9,7 +9,7 @@
 | 项目 | 结果 |
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
-| `flutter analyze` | ✅ No issues found（0 error / 0 warning / 0 info） |
+| `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning（Flutter 3.50+ 标记 `flutter/material.dart` 迁移提示为 info） |
 | `flutter test` | ✅ 全部通过（**903 / 903**，含返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、测试字体解耦；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20–§1.22） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
 | 测试文件 | **70 个测试文件 + 11 个 helper**（本轮新增 `test/widget/back_navigation_test.dart`，10 用例） |
@@ -384,8 +384,9 @@ All tests passed!   (903 / 903)
 
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
-| 静态分析 | `flutter analyze` | ✅ 0 issue |
+| 静态分析 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning |
 | 测试 | `flutter test` | ✅ 903 / 903（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
+| Android Release APK（工具链升级验证） | `flutter build apk --release`（Flutter 3.50.1 / Gradle 9.5.0 / AGP 9.3.1 / KGP 2.4.20） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**70,837,167 bytes / 67.6 MB**，**2026-11-25** 构建，Gradle 182.8s，SHA256 `0A82576BA6E3383F5CFD44981FB2716A9173D417C874A35257EDE2E47EC131D6`）；R8/shrink 开启；本机无 `android/key.properties`，为 debug 签名（仅本地验证） |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十一轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:10:10** 构建，Gradle 274.6s，SHA256 `EDA6166187CAD26DD6DA09C6857614DA1040597C5BE1571A040B46FB671A634E`）；归档 `dist/kikoe-0.1.0-alpha.8+8.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |

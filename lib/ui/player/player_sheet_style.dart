@@ -32,7 +32,7 @@ Widget playerSheetGlass({required Widget child}) {
       filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
       child: ColoredBox(
         color: Colors.black.withValues(alpha: 0.78),
-        child: child,
+        child: Material(type: MaterialType.transparency, child: child),
       ),
     ),
   );

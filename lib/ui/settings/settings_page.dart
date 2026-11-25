@@ -195,9 +195,8 @@ class _SettingsPageState extends State<SettingsPage> {
   // ---------------------------------------------------------------------------
 
   Future<void> _openServerSetup() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
     if (!mounted) return;
     // 服务器可能已切换，延迟结果不再有效。
     setState(() {
@@ -342,9 +341,8 @@ class _SettingsPageState extends State<SettingsPage> {
             '· just_audio、audio_service、dio、provider、'
             'cached_network_image 等开源依赖\n\n'
             '本项目仅用于学习与个人使用，所有作品版权归原作者与社团所有。',
-            style: Theme.of(
-              dialogContext,
-            ).textTheme.bodyMedium?.copyWith(height: 1.6),
+            style: Theme.of(dialogContext).textTheme.bodyMedium
+                ?.copyWith(height: 1.6),
           ),
         ),
         actions: [
@@ -1087,12 +1085,12 @@ class _SettingsSection extends StatelessWidget {
               ],
             ),
           ),
-          Container(
+          Material(
+            color: AppSurfaces.card(scheme),
             clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: AppSurfaces.card(scheme),
+            shape: RoundedRectangleBorder(
               borderRadius: _sectionRadius,
-              border: Border.all(
+              side: BorderSide(
                 color: scheme.outlineVariant.withValues(alpha: 0.35),
                 width: 0.8,
               ),

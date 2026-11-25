@@ -260,9 +260,8 @@ class TranslationController extends ChangeNotifier {
     TranslationScene scene,
   ) async {
     try {
-      final translated = await _clientForScene(
-        scene,
-      ).translateText(text, scene: scene);
+      final translated = await _clientForScene(scene)
+          .translateText(text, scene: scene);
       if (_disposed) return null;
       final cleaned = translated?.trim() ?? '';
       if (cleaned.isEmpty || cleaned == text) return null;
@@ -317,9 +316,8 @@ class TranslationController extends ChangeNotifier {
     }
     if (pendingTexts.isNotEmpty) {
       try {
-        final translated = await _clientForScene(
-          TranslationScene.lyrics,
-        ).translateLines(pendingTexts);
+        final translated = await _clientForScene(TranslationScene.lyrics)
+            .translateLines(pendingTexts);
         for (var j = 0; j < pendingTexts.length; j++) {
           final raw = j < translated.length ? translated[j].trim() : '';
           final value = raw.isEmpty ? pendingTexts[j] : raw;
@@ -452,7 +450,7 @@ class TranslationController extends ChangeNotifier {
       if (_disposed) return result;
       if (translated.length != texts.length) {
         // 结果长度异常：回退原有批量行为，避免错位。
-        return translateLines(lines);
+        return await translateLines(lines);
       }
       for (var i = 0; i < texts.length; i++) {
         final raw = translated[i].trim();

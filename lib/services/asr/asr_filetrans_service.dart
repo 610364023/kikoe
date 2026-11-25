@@ -188,12 +188,11 @@ abstract class AsrFiletransApi {
 }
 
 /// 百炼文件转写客户端工厂（便于单测注入假客户端，不联网）。
-typedef AsrFiletransClientFactory =
-    DashScopeFileTranscriptionClient Function(
-      String baseUrl,
-      String apiKey,
-      String modelId,
-    );
+typedef AsrFiletransClientFactory = DashScopeFileTranscriptionClient Function(
+  String baseUrl,
+  String apiKey,
+  String modelId,
+);
 
 /// 百炼非实时文件转写执行器。
 ///

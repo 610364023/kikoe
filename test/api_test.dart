@@ -774,9 +774,8 @@ void main() {
         (options) async => bytesBody(List<int>.filled(32, 0)),
       );
       await expectLater(
-        _apiWith(
-          big,
-        ).fetchBytes('https://api.asmr.one/api/cover/1.jpg', maxBytes: 16),
+        _apiWith(big)
+            .fetchBytes('https://api.asmr.one/api/cover/1.jpg', maxBytes: 16),
         throwsA(
           isA<ApiException>().having(
             (e) => e.message,

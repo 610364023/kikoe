@@ -445,7 +445,7 @@ class LyricCache {
   }) async {
     try {
       final file = await fileFor(workId, trackKey, asr: asr);
-      return _parseFile(file, sourceLabel: asr ? 'ASR 生成' : '本地缓存');
+      return await _parseFile(file, sourceLabel: asr ? 'ASR 生成' : '本地缓存');
     } catch (_) {
       return null;
     }

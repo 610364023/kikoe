@@ -107,9 +107,8 @@ void main() {
 
   group('预测式返回动画临时禁用', () {
     test('AndroidManifest 显式关闭 enableOnBackInvokedCallback', () {
-      final manifest = File(
-        'android/app/src/main/AndroidManifest.xml',
-      ).readAsStringSync();
+      final manifest = File('android/app/src/main/AndroidManifest.xml')
+          .readAsStringSync();
       expect(
         manifest,
         contains('android:enableOnBackInvokedCallback="false"'),

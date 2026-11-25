@@ -332,10 +332,8 @@ class _SliderSetting extends StatelessWidget {
           title: Text(title),
           trailing: Text(
             valueLabel,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: scheme.primary,
-              fontWeight: FontWeight.w700,
-            ),
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
           ),
         ),
         Padding(

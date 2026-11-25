@@ -43,14 +43,13 @@ void main() {
   testWidgets('底部导航标签字号缩小到 10', (tester) async {
     await pumpShell(tester);
     final context = tester.element(find.byType(NavigationBar));
-    final labelStyle = Theme.of(
-      context,
-    ).navigationBarTheme.labelTextStyle!.resolve(const <WidgetState>{})!;
+    final labelStyle = Theme.of(context).navigationBarTheme.labelTextStyle!
+        .resolve(const <WidgetState>{})!;
     expect(labelStyle.fontSize, 10);
     expect(
-      Theme.of(context).navigationBarTheme.labelTextStyle!.resolve(
-        const <WidgetState>{WidgetState.selected},
-      )!.fontSize,
+      Theme.of(context).navigationBarTheme.labelTextStyle!
+          .resolve(const <WidgetState>{WidgetState.selected})!
+          .fontSize,
       10,
     );
   });

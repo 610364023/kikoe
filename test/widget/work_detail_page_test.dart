@@ -548,9 +548,8 @@ void main() {
     });
     await tester.pump();
 
-    final work = TestData.work(
-      0,
-    ).copyWith(title: List<String>.filled(20, '超长小屏标题').join(''));
+    final work = TestData.work(0)
+        .copyWith(title: List<String>.filled(20, '超长小屏标题').join(''));
     harness.seedWorkDetail(work);
     await tester.pumpWidget(harness.app(WorkDetailPage(work: work)));
     await pumpFrames(tester, count: 12);

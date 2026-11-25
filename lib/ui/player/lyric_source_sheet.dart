@@ -48,7 +48,10 @@ Future<void> showLyricSourceSheet(
           filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
           child: ColoredBox(
             color: Colors.black.withValues(alpha: 0.78),
-            child: _LyricSourceSheet(controller: controller),
+            child: Material(
+              type: MaterialType.transparency,
+              child: _LyricSourceSheet(controller: controller),
+            ),
           ),
         ),
       ),
@@ -242,9 +245,9 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
                     enabled: widget.controller.current != null,
                     onTap: widget.controller.current == null
                         ? null
-                        : () => Navigator.of(
-                            context,
-                          ).pop(_LyricSourceAction.generateAsr),
+                        : () =>
+                              Navigator.of(context)
+                                  .pop(_LyricSourceAction.generateAsr),
                     leading: const Icon(Icons.auto_awesome_rounded, size: 22),
                     title: const Text('生成 ASR 歌词'),
                     subtitle: const Text('为当前曲目基于音频生成字幕'),
@@ -255,9 +258,9 @@ class _LyricSourceSheetState extends State<_LyricSourceSheet> {
                       enabled: !translating && track != null,
                       onTap: translating || track == null
                           ? null
-                          : () => Navigator.of(
-                              context,
-                            ).pop(_LyricSourceAction.translateAsr),
+                          : () =>
+                                Navigator.of(context)
+                                    .pop(_LyricSourceAction.translateAsr),
                       leading: Icon(
                         hasTranslation
                             ? Icons.refresh_rounded

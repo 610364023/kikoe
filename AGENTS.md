@@ -15,12 +15,12 @@
 | 版本 | **Alpha 0.1.0** · `0.1.0-alpha.12+12` |
 | UI 语言 | 中文 |
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
-| 技术栈 | Flutter 3.32.5 / Dart 3.8.1 / Material 3 / Provider / SQLite |
+| 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `flutter analyze` 0 issue；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 质量门禁 | `flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
-| 文档更新时间 | 2026-11-25（`dart format` 全量格式化 lib/test；新增 GitHub Actions 自动 CD `cd.yml`；前一日返回键层级、ASR 主文件名与 CI 字体解耦） |
+| 文档更新时间 | 2026-11-25（升级 Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20 与 Dart ^3.14.0 适配 Flutter 3.50.1；同日 `dart format` 全量格式化与自动 CD `cd.yml`） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -88,7 +88,7 @@ flutter build apk --release
 # 本地归档：dist/kikoe-<version>+<build>.apk（dist/ 已 gitignore）
 ```
 
-- Flutter **3.32.5** / Dart 3.8.1；Android compileSdk/targetSdk **36**、minSdk 24；JDK 17。
+- Flutter **3.50.1** / Dart 3.14.0；Android compileSdk/targetSdk **36**、minSdk 24；JDK 17。
 - 修改版本只允许改 `pubspec.yaml` + `lib/core/constants.dart` 两处；
   `test/version_consistency_test.dart` 会校验。
 - 不提交：APK、截图、`android/key.properties`、本机路径、任何 Key。

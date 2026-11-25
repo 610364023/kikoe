@@ -604,9 +604,8 @@ class _WorkCardMetaLine extends StatelessWidget {
           height: 1.2,
         );
     // 先按「基础字号 × 系统缩放（封顶 1.2×）」得到目标字号。
-    final textScaler = MediaQuery.textScalerOf(
-      context,
-    ).clamp(maxScaleFactor: maxTextScaleFactor);
+    final textScaler = MediaQuery.textScalerOf(context)
+        .clamp(maxScaleFactor: maxTextScaleFactor);
     final baseFontSize = baseStyle.fontSize ?? _fallbackFontSize;
     final desiredFontSize = textScaler.scale(baseFontSize);
     final measureStyle = baseStyle.copyWith(fontSize: desiredFontSize);

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
@@ -1233,7 +1233,7 @@ class _PlayerPageState extends State<PlayerPage>
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: ColoredBox(
+            child: Material(
               color: Colors.black.withValues(alpha: 0.82),
               child: SafeArea(
                 top: false,

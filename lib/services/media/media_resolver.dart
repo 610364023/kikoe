@@ -139,9 +139,8 @@ class MediaResolver {
   ///
   /// [protectedPaths] 内的文件不会被删除（例如正在播放的本地文件）。
   Future<void> clearStreamCache({Set<String> protectedPaths = const {}}) async {
-    await CacheManager(
-      services,
-    ).clearAudioCache(protectedPaths: protectedPaths);
+    await CacheManager(services)
+        .clearAudioCache(protectedPaths: protectedPaths);
   }
 
   /// 根据音质偏好得到最终网络地址（已补全为绝对地址）。

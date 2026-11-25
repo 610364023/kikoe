@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 /// 全局圆角尺度：大卡片 16 / 控件 12 / 小标签 6-8。

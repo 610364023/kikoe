@@ -485,9 +485,8 @@ void main() {
     final legacyBase = LyricCache.legacyAsrBaseNameFor(workId, legacyKey);
     final oldLrc = File('${dir.path}$sep$legacyBase.asr.lrc');
     await oldLrc.writeAsString('[00:01.00]旧版歌词\n');
-    await File(
-      '${dir.path}$sep$legacyBase.asr.ja.srt',
-    ).writeAsString('1\n00:00:01,000 --> 00:00:02,000\n旧版歌词\n');
+    await File('${dir.path}$sep$legacyBase.asr.ja.srt')
+        .writeAsString('1\n00:00:01,000 --> 00:00:02,000\n旧版歌词\n');
     await File('${dir.path}$sep$legacyBase.asr.meta.json').writeAsString(
       '{"version":1,"source":{"code":"ja","label":"日语"},'
       '"translations":[]}',

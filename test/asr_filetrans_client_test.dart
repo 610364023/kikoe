@@ -442,9 +442,8 @@ void main() {
       expect(AsrFiletransModel.byId('paraformer-v2').speedFactor, 20);
       expect(AsrFiletransModel.byId('fun-asr').maxAudioHours, 12);
       expect(
-        AsrFiletransModel.byId(
-          'qwen-audio-3.1-asr-flash-filetrans',
-        ).supportsSensitiveWordFilter,
+        AsrFiletransModel.byId('qwen-audio-3.1-asr-flash-filetrans')
+            .supportsSensitiveWordFilter,
         isTrue,
       );
     });

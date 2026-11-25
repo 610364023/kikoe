@@ -1472,7 +1472,11 @@ class AsrState extends ChangeNotifier {
           !meta.allowsTrack(trackKey)) {
         return false;
       }
-      return services.lyricCache.hasAsr(workId, lyricKey, legacyKey: legacyKey);
+      return await services.lyricCache.hasAsr(
+        workId,
+        lyricKey,
+        legacyKey: legacyKey,
+      );
     } catch (_) {
       return false;
     }

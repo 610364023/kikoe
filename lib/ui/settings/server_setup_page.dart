@@ -670,9 +670,8 @@ class _ServerSetupPageState extends State<ServerSetupPage> {
           Expanded(
             child: Text(
               _errorText!,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: scheme.error),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.error),
             ),
           ),
         ],

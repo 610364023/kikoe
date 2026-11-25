@@ -105,9 +105,9 @@ void main() {
         isNot(contains('android:rotation=')),
         reason: '45° 旋转应在生成时烘焙进 pathData，避免运行时变换',
       );
-      final pathData = RegExp(
-        r'android:pathData="([^"]+)"',
-      ).firstMatch(xml)?.group(1);
+      final pathData = RegExp(r'android:pathData="([^"]+)"')
+          .firstMatch(xml)
+          ?.group(1);
       expect(pathData, isNotNull);
       expect(pathData!.length, greaterThan(200), reason: '矢量路径不应为空');
       expect(pathData, contains('Q'), reason: '应保留二次贝塞尔曲线（矢量而非折线近似）');
@@ -185,9 +185,8 @@ void main() {
 
   test('Android 12+ 启动画面底色与默认淡粉主题一致', () {
     final colors = _read('$res/values/colors.xml');
-    final match = RegExp(
-      r'<color name="brand_splash">([^<]+)</color>',
-    ).firstMatch(colors);
+    final match = RegExp(r'<color name="brand_splash">([^<]+)</color>')
+        .firstMatch(colors);
     expect(match, isNotNull, reason: '缺少 brand_splash 颜色资源');
     expect(
       match!.group(1)!.trim().toUpperCase(),

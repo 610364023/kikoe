@@ -1067,9 +1067,8 @@ class _DownloadsEntryButton extends StatelessWidget {
     );
     return IconButton(
       tooltip: '下载管理',
-      onPressed: () => Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage())),
+      onPressed: () => Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage())),
       icon: Badge(
         isLabelVisible: active > 0,
         label: Text(active > 99 ? '99+' : '$active'),

@@ -64,27 +64,23 @@ class _ProfilePageState extends State<ProfilePage> {
   // ---------------------------------------------------------------------------
 
   Future<void> _openSettings() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
   }
 
   Future<void> _openServerSetup() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
   }
 
   Future<void> _openDownloads() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage()));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const DownloadsPage()));
   }
 
   Future<void> _openAsrTasks() async {
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const AsrTasksPage()));
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const AsrTasksPage()));
   }
 
   // ---------------------------------------------------------------------------

@@ -266,9 +266,8 @@ class _CoverPlaceholder extends StatelessWidget {
       child: Center(
         child: Icon(
           icon ?? Icons.headphones_rounded,
-          color: Theme.of(
-            context,
-          ).colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+          color: Theme.of(context).colorScheme.onSurfaceVariant
+              .withValues(alpha: 0.4),
           size: 26,
         ),
       ),

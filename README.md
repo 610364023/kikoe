@@ -128,7 +128,7 @@ Kikoe 是一个非官方的 [Kikoeru](https://github.com/kikoeru-project/kikoeru
 
 ## 环境要求
 
-- Flutter **3.32.5**（Dart 3.8.1），启用 Material 3
+- Flutter **3.50.1**（Dart 3.14.0），启用 Material 3
 - Android：Android SDK 34+（`compileSdk` 见 `android/app/build.gradle.kts`），JDK 17
 - Windows 桌面预览：Visual Studio 2022（Desktop development with C++）
 - 无需额外后端：默认使用 ASMR One 公开服务器

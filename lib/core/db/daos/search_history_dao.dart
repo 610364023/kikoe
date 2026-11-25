@@ -1,5 +1,6 @@
 import '../../../data/models/collection.dart';
 import '../app_database.dart';
+
 import 'package:sqflite/sqflite.dart' show ConflictAlgorithm;
 
 /// 搜索历史的 SQLite 访问层（最多保留 [limit] 条，由调用方裁剪）。

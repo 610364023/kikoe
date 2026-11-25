@@ -193,12 +193,10 @@ class _MaterialAppRoot extends StatelessWidget {
       title: AppInfo.appName,
       debugShowCheckedModeBanner: false,
       themeMode: themeMode,
-      theme: AppTheme.fromScheme(
-        lightScheme,
-      ).copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
-      darkTheme: AppTheme.fromScheme(
-        darkScheme,
-      ).copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
+      theme: AppTheme.fromScheme(lightScheme)
+          .copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
+      darkTheme: AppTheme.fromScheme(darkScheme)
+          .copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [
         Locale('zh', 'CN'),

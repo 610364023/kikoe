@@ -33,7 +33,7 @@ class SubtitleRepository {
     }
     try {
       final raw = await _api.fetchText(subtitleUrl);
-      return parseAndCache(workId, trackKey, raw);
+      return await parseAndCache(workId, trackKey, raw);
     } on ApiException {
       return null;
     } catch (_) {

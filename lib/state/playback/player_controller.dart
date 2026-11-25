@@ -1084,6 +1084,7 @@ class KikoPlaybackController extends PlaybackController
     if (services.settings.enableStreamCache &&
         cacheFile != null &&
         resolved.url.isNotEmpty) {
+      // ignore: experimental_member_use
       return LockCachingAudioSource(
         Uri.parse(resolved.url),
         headers: headers,

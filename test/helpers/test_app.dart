@@ -258,14 +258,12 @@ class TestHarness {
         debugShowCheckedModeBanner: false,
         themeMode: themeMode,
         theme: withTestFont(
-          AppTheme.fromScheme(
-            lightScheme,
-          ).copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
+          AppTheme.fromScheme(lightScheme)
+              .copyWith(extensions: [AppColors.fromScheme(lightScheme)]),
         ),
         darkTheme: withTestFont(
-          AppTheme.fromScheme(
-            darkScheme,
-          ).copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
+          AppTheme.fromScheme(darkScheme)
+              .copyWith(extensions: [AppColors.fromScheme(darkScheme)]),
         ),
         locale: const Locale('zh', 'CN'),
         supportedLocales: const [
