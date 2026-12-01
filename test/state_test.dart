@@ -69,6 +69,7 @@ void main() {
       expect(settings.asrConcurrency, 2);
       expect(settings.asrAutoSave, isTrue);
       expect(settings.hasAsrApiKey, isFalse);
+      expect(settings.welcomeCompleted, isFalse);
     });
 
     test('setter 持久化并可在新实例读取', () async {
@@ -196,6 +197,28 @@ void main() {
       final loaded = await AppSettings.load();
       expect(loaded.serverUrl, ApiDefaults.defaultBaseUrl);
       expect(loaded.pageSize, ApiDefaults.pageSize);
+      expect(loaded.welcomeCompleted, isFalse);
+    });
+
+    test('welcomeCompleted：全新安装重启仍为 false，旧配置升级自动跳过', () async {
+      // 全新安装（空 prefs）加载后未完成引导：再次加载仍应停留在 false，
+      // 不会因为写入了迁移键而被误判成老用户。
+      final freshFirst = await AppSettings.load();
+      expect(freshFirst.welcomeCompleted, isFalse);
+      final freshSecond = await AppSettings.load();
+      expect(freshSecond.welcomeCompleted, isFalse);
+
+      freshSecond.welcomeCompleted = true;
+      await freshSecond.flush();
+      final completed = await AppSettings.load();
+      expect(completed.welcomeCompleted, isTrue);
+
+      // 模拟旧版本用户（已存过设置，但 JSON 中尚无 welcomeCompleted 键）。
+      SharedPreferences.setMockInitialValues({
+        StorageKeys.settings: jsonEncode({'asrLineLimitV2Migrated': true}),
+      });
+      final upgraded = await AppSettings.load();
+      expect(upgraded.welcomeCompleted, isTrue);
     });
   });
 

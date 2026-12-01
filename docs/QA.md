@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.50.1 · Dart 3.14.0 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-11-24（Alpha 0.1.0-alpha.12：返回键层级修正 + 临时禁用预测式返回动画；Android 16 / API 36 模拟器设备验收与 alpha.11 A/B 对照完成；同日 CI 测试字体解耦与 ASR 主文件名点号修复）
+> 负责人：qa-verifier · 最后更新：2026-12-01（同步主分支 Flutter 3.50.1 / Gradle 9.5.0 / Dart ^3.14.0；重构为五步欢迎引导页 `WelcomePage`：主登录框居中前置+服务器置下 / 四类设置独立成页并附功能说明、升级老用户识别与「欢迎引导」重开入口）
 
 ## 1. 结论摘要
 
@@ -10,9 +10,10 @@
 | --- | --- |
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning（Flutter 3.50+ 标记 `flutter/material.dart` 迁移提示为 info） |
-| `flutter test` | ✅ 全部通过（**903 / 903**，含返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、测试字体解耦；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**，见 §1.20–§1.22） |
-| 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO），旧文件不再写入；**修复 Android 14+ `PRAGMA journal_mode=WAL` 经 `execSQL` 抛错导致数据库整体打不开的问题（收藏同步/落库失败根因）** |
-| 测试文件 | **70 个测试文件 + 11 个 helper**（本轮新增 `test/widget/back_navigation_test.dart`，10 用例） |
+| `dart format` | ✅ `dart format --output=none --set-exit-if-changed lib test` 通过 |
+| `flutter test` | ✅ 全部通过（**914 / 914**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、测试字体解耦；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
+| 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO + `AppDatabase.hasUserData()` 老用户升级识别） |
+| 测试文件 | **71 个测试文件 + 11 个 helper**（本轮新增 `test/widget/welcome_page_test.dart` 8 用例，扩充 `state_test.dart` +2、`settings_page_test.dart` +1、`app_services_test.dart` 与 `backup_service_test.dart`） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
 | 构建产物 | ✅ 本轮 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
@@ -275,9 +276,19 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 预测式返回动画已禁用；alpha.11 可稳定复现原问题，A/B 对照成立。后续恢复预测式
 动画仍需实现嵌套 Navigator 的手势目标路由处理（见 §6 / ROADMAP）。
 
+### 1.23 五步欢迎引导页（2026-12-01 重构验证）
+
+| 项目 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 五步引导与返回层级 | 删去原介绍页，改为 `1 / 5 · 登录` → `2 / 5 · 外观与隐私` → `3 / 5 · 播放与下载` → `4 / 5 · AI 翻译` → `5 / 5 · ASR 歌词`；每类设置各自独立一页并配顶部说明横幅与逐项功能介绍；系统返回与「上一步」逐级回退；任一步「跳过」不被空自定义服务器阻塞 | `test/widget/welcome_page_test.dart`（8 用例） |
+| 重做登录首屏 | 登录框居中占主体，去除冗余“免登录”小字说明；服务器选择置于登录框下方；账号/ASMR One 游客登录成功自动推进到第 2 步，失败展示明确错误；切换未填地址的自定义服务器隐藏游客按钮，填后保存地址生效 | `welcome_page_test.dart`、`server_setup_page_test.dart`（4 用例） |
+| 四页独立设置与规范 | 外观与隐私、播放与下载、AI 翻译（`Index` / `Bing 免费` / `LLM`、`2B`·`9B`·`35B-A3B`、普通文本 API Key）、ASR 歌词（百炼 / OpenAI 兼容、普通文本 Key）全部配置生效且符合设计规范 | `welcome_page_test.dart`、`translation_widgets_test.dart`、`asr_settings_section_test.dart` |
+| 全新安装 vs 升级识别 | 全新安装无本地设置时写 `welcomeCompleted = false`，冷启动进入 `WelcomePage`；已有本地设置、`SecureStore` 凭据、本地 store 或 `AppDatabase.hasUserData()` 的老用户自动补标 `welcomeCompleted = true` 并跳过；备份导出/导入排除 `welcomeCompleted` | `state_test.dart`（27 用例）、`app_services_test.dart`（3 用例）、`backup_service_test.dart`（4 用例） |
+| 设置页重开与共享组件修复 | 「设置 → 关于 → 欢迎引导」走根 Navigator 重开后进入 `1 / 5 · 登录` 且可关闭返回；`WelcomePage` 底栏置于 `Scaffold.bottomNavigationBar`；`SettingsSectionCard` 改 `Material`、堆叠行支持可选 `subtitle` 与 `Expanded` 标题、`showPlainTextInputDialog` 托管控制器；`320×640 + 1.8×` 五步均无溢出 | `settings_page_test.dart`（8 用例）、`welcome_page_test.dart` 双字体全绿 |
+
 ## 2. 测试矩阵
 
-### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 658 用例）
+### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 660 用例）
 
 | 文件 | 用例数 | 覆盖内容 |
 | --- | --- | --- |
@@ -286,7 +297,7 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 | `api_test.dart` | 51 | URL 归一化、封面/媒体地址与 token 注入、fetchWorks/fetchWork/fetchTracks/fetchPlayableTracks/searchWorks（`/search` → `/search?keyword=` → `/works?keyword=` 回退）、fetchRecommendations、fetchTags/fetchCircles/fetchVas、fetchMyReviews/putReview/deleteReview、登录/游客/错误映射、401 自动重登重试、ApiException 分类；**fetchBytes 图片字节下载（同源带鉴权 / 第三方 CDN 跳过 token / 401·404·空内容·超过上限错误）**；**热门 / 推荐 POST body、随机 seed、搜索 `includeTranslationWorks` 与 >500 字符改 POST、fetchMyReviews order/sort/filter、putReview 整体覆盖 / 增量语义** |
 | `utils_test.dart` | 21 | 时长 / 体积 / 速度 / 日期 / 数量 / 评分 / 价格 / 百分比格式化；RjUtils；常量与枚举（**`WorkOrder` 11 种、`workSortOptions` 14 项映射与默认值**） |
 | `work_list_controller_test.dart` | 17 | 分页、错误态、hideNsfw / subtitleOnly 过滤、查询更新、dispose 竞态；`fetcher` 自定义数据源（推荐流） |
-| `state_test.dart` | 25 | AppSettings（含 `detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
+| `state_test.dart` | 27 | AppSettings（含 `welcomeCompleted` 首次安装与升级识别、`detailTitleShowOriginal` 等）默认值与持久化、AuthState、SearchState、CollectionState、AppPaths |
 | `user_reviews_state_test.dart` | 10 | **新增**：未登录不请求 / 保存提示、默认 `filter=marked` 与服务端列表回填、范围 / 排序切换参数（`userRating` / `nsfw asc` 等）、分页去重、保存评价整体覆盖与本地列表同步（移出当前进度范围）、保存失败不污染快照、删除评价、退出登录清空、`rememberSnapshot` |
 | `services_test.dart` | 27 | MediaResolver、LyricCache（**ASR 主文件名 key / 同后缀共享 / gzip 原始数据 / 生效范围 / 旧 hash 迁移 / listAsrKeys & listWorkIds**）、SubtitleRepository、AppServices.bootstrap（TagCatalog / MarkerStore 注入） |
 | `lyric_key_test.dart` | 7 | 主文件名去扩展名（**最后一个点 + 可识别扩展名**，`foo.bar.mp3` → `foo.bar`）、归一化（大小写/空白/后缀）、**幂等**、扩展名识别、磁盘安全化（非法字符/中文/超长哈希）、导出文件名 |
@@ -317,7 +328,7 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（28 个文件 / 245 用例）
+### 2.2 Widget 测试（29 个文件 / 254 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
@@ -334,7 +345,7 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 | `detail_album_test.dart` | 4 | **新增**：无命名列表时默认列表（编号条目、无标题/播放全部/菜单、点击播放默认列表）、有命名列表时默认列表置顶+卡片在下、默认/命名编号字号 15 灰色基线对齐、双空态保留 |
 | `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**收藏/播放列表/历史切换浮动常驻于页面底部（AppBar 无切换、滚动后位置不变、无阴影、始终 BackdropFilter 模糊 + 半透明着色、底部留白小于胶囊高度使内容可位于胶囊之后、内容底部留白防遮挡）** |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
-| `settings_page_test.dart` | 7 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式与详情页标题开关、存储与关于、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
+| `settings_page_test.dart` | 8 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式与详情页标题开关、存储与关于（**含「欢迎引导」重开并返回**）、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
 | `work_card_test.dart` | 8 | **新增**：卡片无阴影/淡描边 1px/圆角 12、封面无编号/日期徽章、**编号与日期同一行（编号左对齐、日期右对齐）**、标题 13sp、**社团灰字带组/社团小图标（非 pill）**、无评分/销量、日期缺失隐藏；**编号 + 日期元信息硬约束（2.5× / 3.0× 系统字号、120dp 窄卡片下不重叠 / 不截断 / 缩放封顶 1.2×）**；**暗色模式标签提亮 + 细描边、底色亮度高于卡片** |
 | `cloud_sync_status_icon_test.dart` | 2 | **新增**：未登录/同步成功不显示图标；已登录同步失败显示 `cloud_off` 离线图标（error 色），点击触发重试且失败后图标保留 |
 | `profile_page_test.dart` | 7 | **重做后**：紧凑账号卡（未登录/已登录 + 退出确认）、一行统计 4 项、我的内容（下载 / ASR 任务 / 本地内容 / 导出 / 导入）、数据（存储 / 清理缓存确认）、详细设置二级入口、360×640 无 overflow |
@@ -345,6 +356,7 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 | `player_sheets_test.dart` | 7 | **新增**：睡眠模式暗色玻璃弹层（预设/播完当前/关闭睡眠/淡出/状态）、播放标记列表弹层（空态/列表/导出/清除/重命名/长按菜单，最大 72% 高度不占满页面） |
 | `script_document_sheet_test.dart` | 4 | **新增**：文档查看器无「台本 / 文本文档 · 编码」副信息行、Scrollbar 正文、翻译切换、错误重试、编码菜单 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
+| `welcome_page_test.dart` | 8 | **本轮新增**：五步引导流转与系统返回逐级回退、登录页主框优先/无冗余免登录说明/服务器位于下方、账号登录自动推进与失败提示、ASMR One 游客登录与自定义服务器隐藏/保存、四页独立设置配置生效（含普通文本 API Key、Index 命名与 `2B`/`9B`/`35B-A3B`）、「进入 Kikoe」冷启动入口切换、跳过不被空自定义地址阻塞、`320×640 + 1.8×` 五步无溢出 |
 | `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
 | `back_navigation_test.dart` | 10 | **本轮新增（返回键层级守卫）**：配置守卫（Manifest `enableOnBackInvokedCallback="false"`、Android 过渡为 `ZoomPageTransitionsBuilder` 且不含预测式构建器）；系统返回只作用于最上层页面（播放页 / 图片预览压在详情页上时只关覆盖层）；播放页队列内部视图先收起；顶栏返回关闭播放页；预测式返回手势事件兜底；AppShell 内部页面逐级返回、非首页标签回首页、首页根页面请求退出应用 |
 | `library_review_lists_test.dart` | 6 | **新增**：收藏 Tab 范围 chips、未登录登录提示、登录后「想听」按 `filter=marked` 请求、列表项评分 / 进度 / 评价文字、切换排序触发 `order` 变化、条目编辑打开评价面板 |
@@ -362,30 +374,33 @@ commit）后，手势期间 `rootNavigator.userGestureInProgress == false`、
 ## 3. 执行记录
 
 ```text
-$ flutter analyze
-No issues found!
+$ dart format --output=none --set-exit-if-changed lib test
+Formatted 240 files (0 changed)
 
-$ flutter test
-All tests passed!   (903 / 903)
+$ flutter analyze --no-fatal-infos --no-pub
+0 error / 0 warning (Flutter 3.50.1)
 
-$ KIKOE_TEST_SKIP_FONTS=1 flutter test   # 模拟 CI（无系统 CJK 字体）
-All tests passed!   (903 / 903)
+$ flutter test --no-pub
+All tests passed!   (914 / 914)
+
+$ KIKOE_TEST_SKIP_FONTS=1 flutter test --no-pub   # 模拟 CI（无系统 CJK 字体）
+All tests passed!   (914 / 914)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 70（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **903**（`flutter test` 统计 +903；其中 widget 245） |
-| 通过率 | **100%**（0 失败 / 0 跳过） |
+| 测试文件 | 71（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **914**（单元测试 660；widget 测试 254） |
+| 通过率 | **100%**（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均 914 / 914，0 失败 / 0 跳过） |
 
-> 说明：`test/helpers/` 为测试基础设施，不含用例；独立搜索页已合并进首页，原 `search_page_test.dart` 已删除，由 `home_search_test.dart` 覆盖集成搜索；第五轮新增 `profile_page_test.dart`（档案页）并覆盖资料库持久播放列表、播放页沉浸式队列/标记面板等；第十/十一轮新增 `detail_file_tree_test.dart`、`detail_album_test.dart`、`icon_policy_test.dart`（Material Icons 设计规范守卫）；截图由 Android 模拟器真机运行生成。
+> 说明：`test/helpers/` 为测试基础设施，不含用例；2026-12-01 同步主分支 Flutter 3.50.1 适配并完成 `WelcomePage` 五步重构，新增 `welcome_page_test.dart`（8 用例），扩充 `state_test.dart`（+2）与 `settings_page_test.dart`（+1）。
 
 ## 4. 构建与运行验证
 
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning |
-| 测试 | `flutter test` | ✅ 903 / 903（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
+| 测试 | `flutter test` | ✅ 914 / 914（含 `KIKOE_TEST_SKIP_FONTS=1` 模式） |
 | Android Release APK（工具链升级验证） | `flutter build apk --release`（Flutter 3.50.1 / Gradle 9.5.0 / AGP 9.3.1 / KGP 2.4.20） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**70,837,167 bytes / 67.6 MB**，**2026-11-25** 构建，Gradle 182.8s，SHA256 `0A82576BA6E3383F5CFD44981FB2716A9173D417C874A35257EDE2E47EC131D6`）；R8/shrink 开启；本机无 `android/key.properties`，为 debug 签名（仅本地验证） |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -571,8 +586,8 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 
 ```bash
 flutter pub get
-flutter analyze          # 0 issue
-flutter test             # 903 / 903 全绿
+flutter analyze --no-fatal-infos  # 0 error / 0 warning
+flutter test                      # 914 / 914 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

@@ -13,7 +13,10 @@ import '../../data/models/work.dart';
 import '../../services/translation/translation_models.dart';
 import '../../state/app_settings.dart';
 import '../../state/auth_state.dart';
-import '../../state/playback/playback_controller.dart';
+import '../../state/playback/playback_controller.dart' hide RepeatMode;
+import '../../state/playback/playback_controller.dart'
+    as playback
+    show RepeatMode;
 import '../../state/playback_source_state.dart';
 import '../../state/user_reviews_state.dart';
 import '../common/states.dart';
@@ -63,9 +66,9 @@ enum _QueueMode { once, all, one, shuffle }
 _QueueMode _queueModeOf(PlaybackController controller) {
   if (controller.shuffleEnabled) return _QueueMode.shuffle;
   return switch (controller.repeatMode) {
-    RepeatMode.off => _QueueMode.once,
-    RepeatMode.all => _QueueMode.all,
-    RepeatMode.one => _QueueMode.one,
+    playback.RepeatMode.off => _QueueMode.once,
+    playback.RepeatMode.all => _QueueMode.all,
+    playback.RepeatMode.one => _QueueMode.one,
   };
 }
 
@@ -89,16 +92,16 @@ Future<void> _cycleQueueMode(PlaybackController controller) async {
   switch (next) {
     case _QueueMode.once:
       if (controller.shuffleEnabled) await controller.toggleShuffle();
-      await controller.setRepeatMode(RepeatMode.off);
+      await controller.setRepeatMode(playback.RepeatMode.off);
     case _QueueMode.all:
       if (controller.shuffleEnabled) await controller.toggleShuffle();
-      await controller.setRepeatMode(RepeatMode.all);
+      await controller.setRepeatMode(playback.RepeatMode.all);
     case _QueueMode.one:
       if (controller.shuffleEnabled) await controller.toggleShuffle();
-      await controller.setRepeatMode(RepeatMode.one);
+      await controller.setRepeatMode(playback.RepeatMode.one);
     case _QueueMode.shuffle:
       if (!controller.shuffleEnabled) await controller.toggleShuffle();
-      await controller.setRepeatMode(RepeatMode.all);
+      await controller.setRepeatMode(playback.RepeatMode.all);
   }
 }
 

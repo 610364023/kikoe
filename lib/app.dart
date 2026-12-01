@@ -26,6 +26,7 @@ import 'state/search_state.dart';
 import 'state/server_playlists_state.dart';
 import 'state/user_reviews_state.dart';
 import 'ui/shell/app_shell.dart';
+import 'ui/welcome/welcome_page.dart';
 
 /// 应用根组件：负责构建全部长期存活的依赖并注入 Provider。
 class KikoeApp extends StatefulWidget {
@@ -178,8 +179,27 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
   }
 }
 
-class _MaterialAppRoot extends StatelessWidget {
+/// 根据引导完成状态决定应用冷启动时的首页（首次启动进入欢迎页，否则进入主框架）。
+@visibleForTesting
+Widget buildKikoeInitialHome(AppSettings settings) => settings.welcomeCompleted
+    ? const AppShell()
+    : const WelcomePage(firstRun: true);
+
+class _MaterialAppRoot extends StatefulWidget {
   const _MaterialAppRoot();
+
+  @override
+  State<_MaterialAppRoot> createState() => _MaterialAppRootState();
+}
+
+class _MaterialAppRootState extends State<_MaterialAppRoot> {
+  late final Widget _initialHome;
+
+  @override
+  void initState() {
+    super.initState();
+    _initialHome = buildKikoeInitialHome(context.read<AppSettings>());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -208,7 +228,7 @@ class _MaterialAppRoot extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
-      home: const AppShell(),
+      home: _initialHome,
     );
   }
 }

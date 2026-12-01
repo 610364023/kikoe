@@ -6,6 +6,7 @@ import '../../services/asr/asr_filetrans_models.dart';
 import '../../services/asr/asr_provider.dart';
 import '../../state/asr_state.dart';
 import '../common/states.dart';
+import '../settings/settings_widgets.dart';
 
 /// ASR 歌词设置区块（紧凑版）。
 ///
@@ -154,12 +155,7 @@ class AsrSettingsSection extends StatelessWidget {
   }
 
   /// 完整地址太宽，行尾只展示主机名（完整值在编辑弹窗中）。
-  static String _hostLabel(String raw) {
-    final value = raw.trim();
-    if (value.isEmpty) return '未设置';
-    final uri = Uri.tryParse(value);
-    return (uri?.host.isNotEmpty ?? false) ? uri!.host : value;
-  }
+  static String _hostLabel(String raw) => settingsHostLabel(raw);
 
   // ---------------------------------------------------------------------------
   // 百炼（非实时文件转写）
@@ -600,36 +596,13 @@ class AsrSettingsSection extends StatelessWidget {
     required String title,
     required String initial,
     String? hint,
-  }) async {
-    final controller = TextEditingController(text: initial);
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          keyboardType: TextInputType.url,
-          decoration: InputDecoration(hintText: hint),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
-  }
+  }) => showPlainTextInputDialog(
+    context,
+    title: title,
+    initial: initial,
+    hint: hint,
+    keyboardType: TextInputType.url,
+  );
 }
 
 /// 紧凑文字按钮（行尾「编辑 / 设置」）。

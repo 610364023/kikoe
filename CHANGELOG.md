@@ -4,6 +4,42 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（五步欢迎引导页与初步设置）
+
+### Added
+- **五步欢迎引导页（`WelcomePage`）**：全新安装冷启动直接进入 5 步向导（删去原介绍页）：
+  1. `1 / 5 · 登录`：主登录框占主体、去除冗余免登录说明，支持账号登录与 ASMR One 游客登录
+     （成功后自动推进），服务器选择（ASMR One / ASMR 200 / 自定义 + 连接测试）放在登录框下方，
+     底部「下一步」与顶部「跳过」均可非阻塞跳过；
+  2. `2 / 5 · 外观与隐私`：独立页面配置主题模式、主题色、模糊 NSFW 封面、首页隐藏 R18；
+  3. `3 / 5 · 播放与下载`：独立页面配置音质偏好（原声 / 压缩）、边听边缓存、仅 Wi-Fi 下载；
+  4. `4 / 5 · AI 翻译`：独立页面配置启用开关、目标语言、默认文本渠道（`Index` / `Bing 免费` / `LLM`）、
+     Index 模型尺寸（`2B` / `9B` / `35B-A3B`）、LLM Endpoint 与普通文本 API Key；
+  5. `5 / 5 · ASR 歌词`：独立页面配置选填语音识别（阿里云百炼 / OpenAI 兼容 / 服务地址 /
+     普通文本 API Key / 识别语言）。
+  四个设置独立页均配顶部说明横幅与逐项清晰功能说明。
+- **升级用户自动识别与重开入口**：`AppSettings.welcomeCompleted` 配合
+  `AppDatabase.hasUserData()` 及 `AppServices.bootstrap()` 检测已有设置、安全存储凭据、
+  标记/歌单/数据库记录，老用户升级自动跳过欢迎页；可在「设置 → 关于 → 欢迎引导」随时重开。
+- **测试回归**：新增 `test/widget/welcome_page_test.dart`（8 用例，含登录页结构/无冗余说明断言
+  及 `320×640 + 1.8×` 五步无溢出），扩充 `state_test.dart`、`app_services_test.dart`、
+  `backup_service_test.dart` 与 `settings_page_test.dart`（全仓共 914 用例且双字体全绿）。
+
+### Changed
+- **设置与账号组件复用**：抽离 `ServerAccountController`、`AuthStatusBanner`、
+  `ServerSelectionCard`、`AccountLoginCard`（`lib/ui/settings/server_account_section.dart`）
+  与公共设置卡片/弹窗组件（`lib/ui/settings/settings_widgets.dart`）；`TranslationController`
+  新增整组文本渠道同步与 `flush()`；备份导入导出排除 `welcomeCompleted`。
+- **交互与布局细节修复**：`WelcomePage` 底栏移入 `Scaffold.bottomNavigationBar`
+  避免登录 `SnackBar` 遮挡按钮；修复「自定义服务器」未填地址时 `isAsmrOne` 误显游客登录；
+  `SettingsSectionCard` 使用 `Material` 容器以支持 `ListTile` 墨水溅射效果、卡片与堆叠标题
+  补充 `Expanded` 修复窄屏大字号下 `Ahem` 字体 `1.0 px` 溢出；`showPlainTextInputDialog`
+  改用 `StatefulWidget` 托管控制器以修复退出动画期 `dispose` 竞态。
+
+### Documentation
+- 同步更新 `AGENTS.md`、`README.md`、`docs/QA.md`、`docs/ARCHITECTURE.md`、
+  `docs/CONVENTIONS.md`、`docs/ROADMAP.md`。
+
 ## [Unreleased] - 2026-11-25（升级 Gradle 与 Dart SDK 适配 Flutter 3.50.1）
 
 ### Changed

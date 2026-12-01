@@ -5,6 +5,7 @@ import '../../services/translation/translation_controller.dart';
 import '../../services/translation/translation_models.dart';
 import '../../services/translation/translation_settings.dart';
 import '../common/states.dart';
+import '../settings/settings_widgets.dart';
 import 'translation_scope.dart';
 
 /// 「翻译」设置区块（紧凑版）。
@@ -272,11 +273,7 @@ class TranslationSettingsSection extends StatelessWidget {
   // ---------------------------------------------------------------------------
 
   /// Endpoint 只展示主机名，完整地址在编辑弹窗里查看 / 修改。
-  static String _endpointHost(String baseUrl) {
-    final uri = Uri.tryParse(baseUrl);
-    final host = uri?.host ?? '';
-    return host.isEmpty ? baseUrl : host;
-  }
+  static String _endpointHost(String baseUrl) => settingsHostLabel(baseUrl);
 
   static Widget _valueText(BuildContext context, String value, {Color? color}) {
     final scheme = Theme.of(context).colorScheme;
@@ -308,9 +305,9 @@ class TranslationSettingsSection extends StatelessWidget {
     BuildContext context,
     TranslationController controller,
   ) async {
-    final value = await showDialog<String>(
-      context: context,
-      builder: (_) => _EndpointDialog(initial: controller.baseUrl),
+    final value = await showLlmEndpointDialog(
+      context,
+      initial: controller.baseUrl,
     );
     if (value == null || !context.mounted) return;
     controller.setBaseUrl(value);
@@ -321,7 +318,7 @@ class TranslationSettingsSection extends StatelessWidget {
     BuildContext context,
     TranslationController controller,
   ) async {
-    final value = await _promptSecret(
+    final value = await showPlainTextInputDialog(
       context,
       title: 'LLM API Key',
       hint: 'sk-...',
@@ -390,41 +387,6 @@ class TranslationSettingsSection extends StatelessWidget {
     await controller.clearCache();
     if (!context.mounted) return;
     showSnack(context, '翻译缓存已清空');
-  }
-
-  Future<String?> _promptSecret(
-    BuildContext context, {
-    required String title,
-    required String hint,
-    String? helper,
-  }) async {
-    final controller = TextEditingController();
-    final result = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          autocorrect: false,
-          enableSuggestions: false,
-          decoration: InputDecoration(hintText: hint, helperText: helper),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
   }
 }
 
@@ -592,82 +554,6 @@ class _ThinkingFieldState extends State<_ThinkingField> {
         errorMaxLines: 2,
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ),
-    );
-  }
-}
-
-/// Endpoint 编辑弹窗：允许填 Base URL 或完整 `/chat/completions` 地址，
-/// 保存前做协议 / 主机名校验并归一化为 Base URL。
-class _EndpointDialog extends StatefulWidget {
-  const _EndpointDialog({required this.initial});
-
-  final String initial;
-
-  @override
-  State<_EndpointDialog> createState() => _EndpointDialogState();
-}
-
-class _EndpointDialogState extends State<_EndpointDialog> {
-  late final TextEditingController _text = TextEditingController(
-    text: widget.initial,
-  );
-  String? _error;
-
-  void _submit() {
-    final raw = _text.text.trim();
-    if (raw.isEmpty) {
-      setState(() => _error = '请输入 Endpoint');
-      return;
-    }
-    final hasScheme = RegExp(r'^https?://', caseSensitive: false).hasMatch(raw);
-    if (!hasScheme || RegExp(r'\s').hasMatch(raw)) {
-      setState(() => _error = '请输入 http(s):// 开头的完整地址，不要带空格');
-      return;
-    }
-    final normalized = TranslationSettings.normalizeBaseUrl(raw);
-    final uri = Uri.tryParse(normalized);
-    if (uri == null || uri.host.isEmpty || uri.hasQuery || uri.hasFragment) {
-      setState(() => _error = '请输入 http(s):// 开头的完整地址，不要带查询参数');
-      return;
-    }
-    Navigator.of(context).pop(normalized);
-  }
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('LLM Endpoint'),
-      content: TextField(
-        controller: _text,
-        autofocus: true,
-        autocorrect: false,
-        enableSuggestions: false,
-        keyboardType: TextInputType.url,
-        onSubmitted: (_) => _submit(),
-        style: Theme.of(context).textTheme.bodyMedium,
-        decoration: InputDecoration(
-          hintText: TranslationSettings.defaultBaseUrl,
-          helperText:
-              '任意 OpenAI Chat Completions 兼容地址；可带 /v1，'
-              '无需填写 /chat/completions（默认 DeepSeek，自动拼接）',
-          helperMaxLines: 3,
-          errorText: _error,
-          errorMaxLines: 2,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }

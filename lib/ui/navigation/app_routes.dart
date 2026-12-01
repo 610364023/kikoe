@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../data/models/work.dart';
 import '../player/player_page.dart';
 import '../settings/server_setup_page.dart';
+import '../shell/app_shell.dart';
+import '../welcome/welcome_page.dart';
 import '../work/work_detail_page.dart';
 
 /// 页面路由集中管理，避免各模块互相硬编码跳转。
@@ -44,6 +46,12 @@ class AppRoutes {
   static Route<void> serverSetup({bool firstRun = false}) =>
       MaterialPageRoute(builder: (_) => ServerSetupPage(firstRun: firstRun));
 
+  static Route<void> shell() =>
+      MaterialPageRoute(builder: (_) => const AppShell());
+
+  static Route<bool> welcome({bool firstRun = false}) =>
+      MaterialPageRoute<bool>(builder: (_) => WelcomePage(firstRun: firstRun));
+
   static Future<void> openWork(BuildContext context, Work work) =>
       Navigator.of(context).push(workDetail(work));
 
@@ -63,4 +71,13 @@ class AppRoutes {
     BuildContext context, {
     bool firstRun = false,
   }) => Navigator.of(context).push(serverSetup(firstRun: firstRun));
+
+  /// 在根 Navigator 上打开全屏欢迎引导页。
+  static Future<bool?> openWelcome(
+    BuildContext context, {
+    bool firstRun = false,
+  }) => Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push(welcome(firstRun: firstRun));
 }

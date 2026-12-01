@@ -23,13 +23,24 @@ class AppSettings extends ChangeNotifier {
   static Future<AppSettings> load() async {
     final prefs = await SharedPreferences.getInstance();
     Map<String, dynamic> values = {};
+    var hasExistingSettings = false;
     try {
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw);
-        if (decoded is Map<String, dynamic>) values = decoded;
+        if (decoded is Map<String, dynamic> && decoded.isNotEmpty) {
+          values = decoded;
+          hasExistingSettings = true;
+        }
       }
     } catch (_) {}
+    var needsSave = false;
+    // 已有本地配置的旧版本用户升级后自动跳过欢迎页；全新安装显式写入 false，
+    // 避免用户尚未完成引导就退出应用时在下次启动被误判为旧用户。
+    if (!values.containsKey('welcomeCompleted')) {
+      values['welcomeCompleted'] = hasExistingSettings;
+      needsSave = true;
+    }
     // 旧版默认单行 24 单位过短，升级后把未改过的旧默认迁移到 48；
     // 用户主动选择的值（非旧默认 24）保持不变。
     const migrationKey = 'asrLineLimitV2Migrated';
@@ -38,6 +49,9 @@ class AppSettings extends ChangeNotifier {
         values['asrMaxLineChars'] = 48;
       }
       values[migrationKey] = true;
+      needsSave = true;
+    }
+    if (needsSave) {
       try {
         await prefs.setString(_storageKey, jsonEncode(values));
       } catch (_) {}
@@ -47,7 +61,7 @@ class AppSettings extends ChangeNotifier {
 
   Map<String, dynamic> get raw => Map.unmodifiable(_values);
 
-  /// 从备份恢复设置：跳过服务器地址与任何疑似凭据字段。
+  /// 从备份恢复设置：跳过服务器地址、设备引导标记与任何疑似凭据字段。
   ///
   /// 备份只在用户主动导出时生成；登录 token / 密码存放在安全存储，不进入备份。
   void applyBackup(Map<String, dynamic> values) {
@@ -56,6 +70,7 @@ class AppSettings extends ChangeNotifier {
       final key = entry.key;
       final lower = key.toLowerCase();
       if (lower == 'serverurl' ||
+          lower == 'welcomecompleted' ||
           lower.contains('token') ||
           lower.contains('password') ||
           lower.contains('secret')) {
@@ -441,6 +456,16 @@ class AppSettings extends ChangeNotifier {
 
   set autoGuestLogin(bool value) {
     _values['autoGuestLogin'] = value;
+    _scheduleSave();
+    notifyListeners();
+  }
+
+  /// 是否已完成首次启动欢迎引导。
+  bool get welcomeCompleted => _values['welcomeCompleted'] == true;
+
+  set welcomeCompleted(bool value) {
+    if (_values['welcomeCompleted'] == value) return;
+    _values['welcomeCompleted'] = value;
     _scheduleSave();
     notifyListeners();
   }

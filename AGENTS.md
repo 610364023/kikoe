@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **903 / 903 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **914 / 914 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
-| 文档更新时间 | 2026-11-25（升级 Gradle 9.5.0 / AGP 9.3.1 / Kotlin 2.4.20 与 Dart ^3.14.0 适配 Flutter 3.50.1；同日 `dart format` 全量格式化与自动 CD `cd.yml`） |
+| 文档更新时间 | 2026-12-01（同步主分支 Flutter 3.50.1 / Gradle 9.5.0 / Dart ^3.14.0；重构为 5 步欢迎引导页 `WelcomePage`：登录页居中占主体+服务器在下方 / 四类设置各自独立成页并附功能说明；老用户升级自动跳过；「设置 → 关于 → 欢迎引导」支持重开） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -114,7 +114,7 @@ lib/ui  →  lib/state  →  lib/services + lib/data  →  lib/core
 | `lib/data` | API 门面 `KikoeruApi`、数据模型 `Work/Track/…` |
 | `lib/services` | 下载、缓存、播放媒体解析、ASR、翻译、字幕、标签、标记、文件树 |
 | `lib/state` | Provider 状态：设置/账号/搜索/下载/ASR/播放/歌单/评价 |
-| `lib/ui` | 页面与组件；按 home / work / library / player / downloads / profile / settings / asr / translation 分模块 |
+| `lib/ui` | 页面与组件；按 home / work / library / player / downloads / profile / settings / welcome / asr / translation 分模块 |
 | `lib/app.dart` | 根组件：Provider 注入、主题、AppShell/播放页路由 |
 | `lib/app_services.dart` | 构造期依赖容器（settings/auth/api/cache/stores） |
 
@@ -210,9 +210,10 @@ main()
 - 离线播放本地文件；存储管理（下载/音频缓存/歌词缓存分开统计与清理）。
 - 导出/导入 JSON 备份：收藏/歌单/历史/标记/设置；不导出下载清单与 ASR 任务（本地绝对路径无意义）。
 
-### 4.8 档案 / 设置
+### 4.8 档案 / 设置 / 欢迎引导
+- **欢迎引导（`WelcomePage`）**：全新安装（本地设置为空、安全存储无账号/服务器、SQLite 与本地 store 无历史数据）冷启动直接进入 5 步引导（`1 / 5 · 登录` → `2 / 5 · 外观与隐私` → `3 / 5 · 播放与下载` → `4 / 5 · AI 翻译` → `5 / 5 · ASR 歌词`）；升级老用户自动跳过。首屏以登录框为主体、不堆砌“免登录”小字说明、服务器选择置于登录框下方；支持账号登录或 ASMR One 游客登录（自动推进）及直接点「下一步」或「跳过」继续；四个设置分类各自独立成页，配顶部说明卡片与逐项功能介绍（所有 API Key 均为普通单行文本框）；底栏置于 `Scaffold.bottomNavigationBar`；支持从「设置 → 关于 → 欢迎引导」随时重开。
 - 档案：紧凑账号卡（用户名 + **服务器 Endpoint** + 登录/退出）、四项统计、我的内容、数据、详细设置、版本页脚。
-- 设置单页分组：账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于；卡片 + 图标标题 + 细分割线；无大面积灰字。
+- 设置单页分组：账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于（含「欢迎引导」重开入口）；卡片 + 图标标题 + 细分割线；无大面积灰字。
 - 外观：主题模式 / 主题色采用**标题一行、选项下一行**；主题模式 ChoiceChip 可换行，主题色 Wrap 色点。
 - API Key 输入：普通单行文本（可粘贴），不得用密码框；登录密码仍密码框。
 - 版本：档案页脚 `v<version>`；关于页版本行 `v<version>`；APK 命名 `kikoe-<version>+<build>.apk`。
@@ -518,6 +519,31 @@ main()
   2026-11-24 13:01:59 构建，Gradle 178.6s；合并清单已确认
   `enableOnBackInvokedCallback="false"`）。
 
+### 2026-12-01 · 五步欢迎引导页（登录前置重构 + 四页独立设置）
+- 新增 `lib/ui/welcome/welcome_page.dart` 与 `AppRoutes.welcome` / `openWelcome`：
+  冷启动由 `buildKikoeInitialHome` 依据 `AppSettings.welcomeCompleted` 决定首页；
+  「设置 → 关于 → 欢迎引导」走根 Navigator 重开。
+  引导流转重构为 5 步（删去原介绍页）：
+  1. `1 / 5 · 登录`：主登录框居中占主体，去除冗余“免登录”说明文案，服务器选择卡片
+     置于登录框下方；
+  2. `2 / 5 · 外观与隐私`、`3 / 5 · 播放与下载`、`4 / 5 · AI 翻译`、`5 / 5 · ASR 歌词`：
+     每个设置分类独立一页，配顶部 `_StepHeroBanner` 与各设置项功能说明，所有 API Key
+     保持普通单行文本输入与 `Index` / `2B`·`9B`·`35B-A3B` 规范。
+- 新增老用户升级识别：`AppSettings.load()` 区分全新空设置（写 `welcomeCompleted = false`
+  以防中途退出下次被跳过）与已有配置；`AppServices.bootstrap()` 额外检查 `AuthState` /
+  `SecureStore` / `MarkerStore` / 歌单 store / `AppDatabase.hasUserData()` 避免老用户
+  重装/无 prefs 时误弹欢迎页；备份导出/恢复排除 `welcomeCompleted`。
+- 抽取共享组件与状态：`lib/ui/settings/server_account_section.dart`（`ServerAccountController`、
+  `AuthStatusBanner`、`ServerSelectionCard`、`AccountLoginCard`，并修正空自定义地址下
+  `isAsmrOne` 误判）；`lib/ui/settings/settings_widgets.dart`（`SettingsSectionCard`
+  使用 `Material` 容器、`StackedSettingRow` 支持可选 `subtitle` 与 `Expanded` 标题、
+  `_PlainTextInputDialog` 托管控制器生命周期）；`TranslationController`
+  增加 `uniformTextProvider` / `setTextScenesProvider` / `flush`。
+- 同步主分支 `332f913` 后全量验证（Flutter 3.50.1 / Dart 3.14.0）：`dart format`
+  0 变更、`flutter analyze --no-fatal-infos --no-pub` 0 error / 0 warning、
+  `flutter test --no-pub` 在默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **914 / 914 全绿**
+  （含 `welcome_page_test.dart` 8 用例与 `320×640 + 1.8×` 五步无溢出）。
+
 ---
 
 ## 12. 已知限制 / 技术债（不要误判为 bug）
@@ -552,7 +578,7 @@ main()
 | ASR | `lib/state/asr_state.dart`、`lib/services/asr/`、`lib/ui/asr/` |
 | 翻译 | `lib/services/translation/`、`lib/ui/translation/` |
 | 下载/缓存 | `lib/services/download/`、`cache/`、`lib/state/downloads_state.dart` |
-| 设置/主题 | `lib/state/app_settings.dart`、`lib/ui/settings/`、`lib/core/theme/` |
+| 设置/主题/欢迎 | `lib/state/app_settings.dart`、`lib/ui/settings/`、`lib/ui/welcome/`、`lib/core/theme/` |
 | 档案 | `lib/ui/profile/profile_page.dart` |
 | DB | `lib/core/db/`、`docs/DB_SCHEMA.md` |
 | 测试 harness | `test/helpers/test_app.dart`、`test/helpers/test_data.dart` |

@@ -17,6 +17,7 @@ import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
 import 'package:kikoe/services/subtitle/lyric_cache.dart';
 import 'package:kikoe/services/subtitle/subtitle_repository.dart';
 import 'package:kikoe/services/tags/tag_catalog.dart';
+import 'package:kikoe/services/translation/translation_controller.dart';
 import 'package:kikoe/state/app_settings.dart';
 import 'package:kikoe/state/asr_state.dart';
 import 'package:kikoe/state/auth_state.dart';
@@ -62,7 +63,8 @@ class TestHarness {
     required this.dedicatedPlaylists,
     required this.playlists,
     required this.playbackSource,
-  });
+    this.translation,
+  }) : _ownsTranslation = translation != null;
 
   final Directory rootDir;
   final FakeKikoeruApi api;
@@ -84,6 +86,8 @@ class TestHarness {
   final DedicatedPlaylistStore dedicatedPlaylists;
   final PlaylistState playlists;
   final PlaybackSourceState playbackSource;
+  final TranslationController? translation;
+  final bool _ownsTranslation;
 
   /// 构造测试环境。
   ///
@@ -98,6 +102,7 @@ class TestHarness {
     SearchState Function(KikoeruApi api, int historyLimit)? searchBuilder,
     TagCatalog Function(KikoeruApi api)? tagCatalogBuilder,
     MarkerStore Function()? markerStoreBuilder,
+    TranslationController? translation,
   }) async {
     final root = await setUpTestEnvironment(preferences: preferences);
     await SecureStore.instance.deleteAll();
@@ -177,6 +182,7 @@ class TestHarness {
       dedicatedPlaylists: dedicatedPlaylists,
       playlists: playlists,
       playbackSource: playbackSource,
+      translation: translation,
     );
   }
 
@@ -216,8 +222,10 @@ class TestHarness {
     ThemeMode themeMode = ThemeMode.light,
     Key? repaintKey,
     bool wrapRepaintBoundary = false,
+    TranslationController? translation,
   }) {
     final seed = settings.seedColor;
+    final effectiveTranslation = translation ?? this.translation;
     final lightScheme = AppTheme.light(primary: seed).colorScheme;
     final darkScheme = AppTheme.dark(primary: seed).colorScheme;
     ThemeData withTestFont(ThemeData theme) => theme.copyWith(
@@ -252,6 +260,10 @@ class TestHarness {
         ChangeNotifierProvider<PlaybackSourceState>.value(
           value: playbackSource,
         ),
+        if (effectiveTranslation != null)
+          ChangeNotifierProvider<TranslationController>.value(
+            value: effectiveTranslation,
+          ),
       ],
       child: MaterialApp(
         title: AppInfo.appName,
@@ -297,6 +309,7 @@ class TestHarness {
     playbackList.dispose();
     playlists.dispose();
     playbackSource.dispose();
+    if (_ownsTranslation) translation?.dispose();
     dedicatedPlaylists.dispose();
     persistentPlaylist.dispose();
     auth.dispose();

@@ -14,9 +14,9 @@ Kikoe 是一个 Flutter 客户端，连接 Kikoeru / ASMR One 兼容服务端。
 
 ```
 ┌────────────────────────────── UI (lib/ui) ──────────────────────────────┐
-│ AppShell: 内部 Navigator + 3 Tab + MiniPlayer                            │
+│ AppShell: 内部 Navigator + 3 Tab + MiniPlayer（首次安装先进入 WelcomePage）│
 │ 页面：home / work / library / player / downloads / profile / settings    │
-│       asr / translation / search                                         │
+│       welcome / asr / translation / search                               │
 └───────────────▲──────────────────────────────────────────────────────────┘
                 │ context.watch/read（Provider）
 ┌───────────────┴──────────────── State（lib/state）──────────────────────┐
@@ -103,12 +103,17 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 `Index-Nailong-2B` + 整段 JSON 提示词，Bing/LLM 也支持整段；失败回退通用整段，
 再失败逐行。文档场景整篇一次请求（Index 文档走 Nailong 固定方向模板）。
 
-### 4.5 设置 / 档案 / 导航
+### 4.5 设置 / 档案 / 欢迎引导 / 导航
 - 设置由 `AppSettings` + `SettingsPage` 分组卡片构成；外观等宽选项采用
-  “标题一行、选项另起一行”的堆叠布局。
+  “标题一行、选项另起一行”的堆叠布局，公共设置卡片与账号区由 `settings_widgets.dart`
+  / `server_account_section.dart` 复用给 `WelcomePage` 与 `ServerSetupPage`。
+- 欢迎引导 `WelcomePage`（`lib/ui/welcome/`）按 `AppSettings.welcomeCompleted` 控制冷启动入口：
+  `AppServices.bootstrap()` 检测既有设置、`SecureStore` 与 `AppDatabase.hasUserData()`
+  为升级老用户补标完成；全新安装完成引导或点击「跳过」后落盘并进入主框架，此后亦可由
+  「设置 → 关于 → 欢迎引导」以根路由重开。
 - 档案页聚合账号（Endpoint/统计）、我的内容、数据与详细设置；详细设置从
   档案页二级进入。
-- AppShell 内部 Navigator + 3 Tab + 迷你播放器；播放页走根 Navigator；
+- AppShell 内部 Navigator + 3 Tab + 迷你播放器；播放页与重开的欢迎页走根 Navigator；
   所有路由集中在 `lib/ui/navigation/app_routes.dart`；返回键层级与调度集中在
   `lib/ui/navigation/app_back.dart`（见 §7）。
 
@@ -139,8 +144,9 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 
 ## 7. 导航
 
-- `MaterialApp.home = AppShell`；AppShell 内部 `Navigator` 承载详情/搜索/资料库子页，
-  底部导航与迷你播放器常驻。
+- `buildKikoeInitialHome(settings)` 依据 `settings.welcomeCompleted` 决定冷启动首页：
+  已完成为 `AppShell`（AppShell 内部 `Navigator` 承载详情/搜索/资料库子页，底部导航与
+  迷你播放器常驻），未完成（全新安装）为 `WelcomePage(firstRun: true)`，完成后切换或弹出进入 `AppShell`。
 - 播放页通过根 Navigator 全屏打开（`AppRoutes.openPlayer`），退出带下滑手势。
 - 路由工厂集中在 `lib/ui/navigation/app_routes.dart`；新增页面必须走该文件。
 - **返回键层级**（`lib/ui/navigation/app_back.dart`）：
@@ -168,7 +174,7 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 - Widget 测试：`TestHarness` 注入 fake API、fake 播放控制器、可注入 store。
 - 约束：widget 测试运行在 fake async 中，**禁止在 testWidgets 里 await 真实数据库 I/O**；
   DAO 操作在 `setUp` 或 `tester.runAsync` 中完成，UI 写操作保持 fire-and-forget。
-- 当前总量：**903 个用例**（2026-11-24，含返回键层级 10 用例与 ASR 主文件名回归）；全量门禁 `flutter analyze` + `flutter test`（含 `KIKOE_TEST_SKIP_FONTS=1` 无字体模式）。
+- 当前总量：**914 个用例**（2026-12-01，71 测试文件；含欢迎引导 8 用例与返回键层级 10 用例）；门禁 `flutter analyze --no-fatal-infos` 0 error/warning + `flutter test`（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均全绿，见 `QA.md`）。
 - 新增行为必须有回归测试；布局修复补窄屏/大字体场景；widget 测试禁止真实网络/DB。
 - 详见 [QA](QA.md) 的测试矩阵与轮次验收记录。
 

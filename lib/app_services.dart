@@ -1,5 +1,8 @@
 import 'package:flutter/foundation.dart';
 
+import 'core/constants.dart';
+import 'core/db/app_database.dart';
+import 'core/storage/secure_store.dart';
 import '../data/api/kikoeru_api.dart';
 import '../services/markers/marker_store.dart';
 import '../services/playback/persistent_playlist_store.dart';
@@ -81,6 +84,20 @@ class AppServices {
     await dedicatedPlaylists.initialize();
     // 只读本地会话，不发起网络请求；网络校验由 main() 在首帧后异步执行。
     await auth.restoreLocal();
+    // 兜底识别未写过 app_settings 的极早期旧版本用户：已有登录态、安全存储凭据
+    // 或本地数据库用户数据时自动跳过欢迎引导，避免打扰已在使用中的老用户。
+    if (!settings.welcomeCompleted) {
+      final isLegacyUser = await _hasExistingUserState(
+        auth: auth,
+        markerStore: markerStore,
+        persistentPlaylist: persistentPlaylist,
+        dedicatedPlaylists: dedicatedPlaylists,
+      );
+      if (isLegacyUser) {
+        settings.welcomeCompleted = true;
+        await settings.flush();
+      }
+    }
     return AppServices(
       settings: settings,
       auth: auth,
@@ -92,5 +109,30 @@ class AppServices {
       persistentPlaylist: persistentPlaylist,
       dedicatedPlaylists: dedicatedPlaylists,
     );
+  }
+
+  static Future<bool> _hasExistingUserState({
+    required AuthState auth,
+    required MarkerStore markerStore,
+    required PersistentPlaylistStore persistentPlaylist,
+    required DedicatedPlaylistStore dedicatedPlaylists,
+  }) async {
+    if (auth.isAuthenticated) return true;
+    if (markerStore.all.isNotEmpty ||
+        persistentPlaylist.tracks.isNotEmpty ||
+        dedicatedPlaylists.playlists.isNotEmpty) {
+      return true;
+    }
+    try {
+      for (final key in const <String>[
+        StorageKeys.secureToken,
+        StorageKeys.secureUserName,
+        StorageKeys.secureServerUrl,
+      ]) {
+        final value = await SecureStore.instance.read(key);
+        if (value != null && value.trim().isNotEmpty) return true;
+      }
+    } catch (_) {}
+    return AppDatabase.instance.hasUserData();
   }
 }

@@ -185,6 +185,29 @@ class AppDatabase {
     await db.delete('documents', where: 'scope = ?', whereArgs: [scope]);
   }
 
+  /// 是否已存在历史用户数据（用于区分旧版升级与全新安装）。
+  Future<bool> hasUserData() async {
+    try {
+      final db = await database;
+      const tables = <String>[
+        'favorites',
+        'history',
+        'playlists',
+        'dedicated_playlists',
+        'markers',
+        'search_history',
+        'documents',
+      ];
+      for (final table in tables) {
+        final rows = await db.rawQuery('SELECT 1 FROM $table LIMIT 1');
+        if (rows.isNotEmpty) return true;
+      }
+    } catch (error) {
+      debugPrint('[db] 检查历史用户数据失败: $error');
+    }
+    return false;
+  }
+
   /// 在事务中执行一组操作；异常时自动回滚。
   Future<T> transaction<T>(
     Future<T> Function(sqflite.Transaction txn) action,

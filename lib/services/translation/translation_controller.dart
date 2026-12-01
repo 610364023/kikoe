@@ -127,6 +127,21 @@ class TranslationController extends ChangeNotifier {
   TranslationProvider providerFor(TranslationScene scene) =>
       _s.providerFor(scene);
 
+  /// 所有文本场景（除图片外）是否统一使用同一个翻译渠道；不一致时返回 null。
+  TranslationProvider? get uniformTextProvider {
+    TranslationProvider? first;
+    for (final scene in TranslationScene.values) {
+      if (scene.isImage) continue;
+      final provider = providerFor(scene);
+      if (first == null) {
+        first = provider;
+      } else if (first != provider) {
+        return null;
+      }
+    }
+    return first;
+  }
+
   /// 场景当前是否可翻译：总开关开启、场景开启，且渠道可用
   /// （Bing 恒定可用；LLM 需要已配置 API Key）。
   bool isSceneAvailable(TranslationScene scene) {
@@ -566,10 +581,29 @@ class TranslationController extends ChangeNotifier {
     _notify();
   }
 
-  /// 设置场景渠道（LLM / Bing 免费）。
+  /// 设置场景渠道（LLM / Bing / Index）。
   void setSceneProvider(TranslationScene scene, TranslationProvider provider) {
     _s.setSceneProvider(scene, provider);
     _notify();
+  }
+
+  /// 统一设置全部文本场景（除图片外）的翻译渠道，仅触发一次通知。
+  void setTextScenesProvider(TranslationProvider provider) {
+    var changed = false;
+    for (final scene in TranslationScene.values) {
+      if (scene.isImage) continue;
+      if (_s.providerFor(scene) != provider) {
+        _s.setSceneProvider(scene, provider);
+        changed = true;
+      }
+    }
+    if (changed) _notify();
+  }
+
+  /// 立即把翻译设置与缓存写入本地存储。
+  Future<void> flush() async {
+    await _settings?.flush();
+    await _cache?.flush();
   }
 
   void setTargetLanguage(TranslationLanguage value) {

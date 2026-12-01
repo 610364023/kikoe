@@ -140,7 +140,7 @@ class BackupService {
 
   static bool _isExportable(String key) {
     final lower = key.toLowerCase();
-    if (lower == 'serverurl') return false;
+    if (lower == 'serverurl' || lower == 'welcomecompleted') return false;
     if (lower.contains('token') ||
         lower.contains('password') ||
         lower.contains('secret') ||

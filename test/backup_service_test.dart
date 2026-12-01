@@ -69,6 +69,7 @@ void main() {
     );
     await markers.add(_marker('m1', 1));
     settings.themeMode = ThemeMode.dark;
+    settings.welcomeCompleted = true;
 
     final decoded = jsonDecode(await service().exportJson()) as Map;
     expect(decoded['schema'], BackupService.schemaVersion);
@@ -79,6 +80,7 @@ void main() {
     final exportedSettings = decoded['settings'] as Map;
     expect(exportedSettings['themeMode'], 'dark');
     expect(exportedSettings.containsKey('serverUrl'), isFalse);
+    expect(exportedSettings.containsKey('welcomeCompleted'), isFalse);
   });
 
   test('导入为合并语义：新增缺失项、重复导入不重复', () async {
@@ -125,14 +127,16 @@ void main() {
     expect(markers.forWork(2).length, 1);
   });
 
-  test('设置导入跳过 serverUrl 与凭据字段', () async {
+  test('设置导入跳过 serverUrl、welcomeCompleted 与凭据字段', () async {
     final before = settings.serverUrl;
     settings.themeMode = ThemeMode.light;
+    settings.welcomeCompleted = false;
     final raw = jsonEncode(<String, dynamic>{
       'schema': 2,
       'settings': <String, dynamic>{
         'themeMode': 'dark',
         'serverUrl': 'http://evil.example',
+        'welcomeCompleted': true,
         'someApiKey': 'secret',
       },
     });
@@ -140,6 +144,7 @@ void main() {
     expect(result.settingsApplied, isTrue);
     expect(settings.themeMode, ThemeMode.dark);
     expect(settings.serverUrl, before);
+    expect(settings.welcomeCompleted, isFalse);
   });
 
   test('非法 JSON / 过新 schema 给出可读错误', () async {

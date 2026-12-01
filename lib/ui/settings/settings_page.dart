@@ -16,24 +16,17 @@ import '../../state/downloads_state.dart';
 import '../asr/asr_settings_section.dart';
 import '../common/states.dart';
 import '../downloads/download_settings_section.dart';
+import '../navigation/app_routes.dart';
 import '../translation/translation_settings_section.dart';
 import 'server_setup_page.dart';
+import 'settings_widgets.dart';
 
 // -----------------------------------------------------------------------------
 // 布局常量：设置页所有分区共用同一套间距 / 圆角，避免各区块松紧不一致。
 // -----------------------------------------------------------------------------
 
 /// 行内左右内边距（所有设置行统一）。
-const double _rowInset = 14;
-
-/// 分区卡片圆角（比全局卡片 16 略圆，层次更轻）。
-const BorderRadius _sectionRadius = BorderRadius.all(Radius.circular(18));
-
-/// 分区之间的固定纵向间距。
-const double _sectionGap = 16;
-
-/// 分区标题（图标 + 标题）与卡片之间的间距。
-const EdgeInsets _sectionHeaderPadding = EdgeInsets.fromLTRB(4, 0, 4, 8);
+const double _rowInset = settingsRowInset;
 
 /// 卡片内操作按钮行的内边距。
 const EdgeInsets _actionPadding = EdgeInsets.fromLTRB(
@@ -45,53 +38,6 @@ const EdgeInsets _actionPadding = EdgeInsets.fromLTRB(
 
 /// 行尾值的最大宽度：避免服务器地址 / Key 等长文本挤压标题。
 const double _trailingValueMaxWidth = 150;
-
-/// 设置页密度：整体字号略减、列表行更紧凑，降低长页面拥挤感。
-///
-/// 只作用于设置页（AppBar 与其它页面不受影响）：标题 14sp、行高约 50dp、
-/// leading 图标 20dp；行间分割线统一为 0.6dp 低对比细线。
-ThemeData _compactSettingsTheme(ThemeData base) {
-  final text = base.textTheme;
-  final scheme = base.colorScheme;
-  final compactText = text.copyWith(
-    bodyMedium: text.bodyMedium?.copyWith(fontSize: 13, height: 1.3),
-    bodySmall: text.bodySmall?.copyWith(fontSize: 11.5, height: 1.25),
-    labelLarge: text.labelLarge?.copyWith(fontSize: 12.5),
-    labelMedium: text.labelMedium?.copyWith(fontSize: 11.5),
-    labelSmall: text.labelSmall?.copyWith(fontSize: 10.5, height: 1.2),
-  );
-  return base.copyWith(
-    textTheme: compactText,
-    iconTheme: base.iconTheme.copyWith(size: 20),
-    listTileTheme: base.listTileTheme.copyWith(
-      dense: true,
-      visualDensity: VisualDensity.compact,
-      minTileHeight: 50,
-      minVerticalPadding: 2,
-      // 上下留白对称，标题块垂直居中（避免行内内容整体偏下/偏上）。
-      contentPadding: const EdgeInsets.symmetric(
-        horizontal: _rowInset,
-        vertical: 2,
-      ),
-      titleAlignment: ListTileTitleAlignment.center,
-      horizontalTitleGap: 12,
-      minLeadingWidth: 20,
-      titleTextStyle: compactText.bodyMedium?.copyWith(
-        fontSize: 14,
-        fontWeight: FontWeight.w500,
-        color: scheme.onSurface,
-      ),
-      subtitleTextStyle: compactText.bodySmall?.copyWith(
-        color: scheme.onSurfaceVariant,
-      ),
-    ),
-    dividerTheme: DividerThemeData(
-      color: scheme.outlineVariant.withValues(alpha: 0.35),
-      space: 0.6,
-      thickness: 0.6,
-    ),
-  );
-}
 
 /// 设置页：账号与服务器、外观、播放、歌词、翻译、下载、ASR、存储、关于。
 ///
@@ -108,17 +54,6 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  /// 可选主题色（第一个为品牌色）。
-  static const List<Color> _themeColors = [
-    AppTheme.seed,
-    Color(0xFFB8438C),
-    Color(0xFF7C5CD6),
-    Color(0xFF3D7EDB),
-    Color(0xFF2E9E8F),
-    Color(0xFF5D9C59),
-    Color(0xFFE08A3C),
-  ];
-
   /// 可选播放倍速。
   static const List<(double, String)> _playbackSpeeds = [
     (0.5, '0.5×'),
@@ -199,6 +134,16 @@ class _SettingsPageState extends State<SettingsPage> {
         .push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
     if (!mounted) return;
     // 服务器可能已切换，延迟结果不再有效。
+    setState(() {
+      _latencyLabel = null;
+      _testingConnection = false;
+    });
+    await _refreshStorage();
+  }
+
+  Future<void> _openWelcome() async {
+    await AppRoutes.openWelcome(context);
+    if (!mounted) return;
     setState(() {
       _latencyLabel = null;
       _testingConnection = false;
@@ -387,7 +332,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
       body: Theme(
-        data: _compactSettingsTheme(Theme.of(context)),
+        data: compactSettingsTheme(Theme.of(context)),
         child: Container(
           decoration: BoxDecoration(gradient: AppSurfaces.pageGradient(scheme)),
           child: ListView(
@@ -402,21 +347,21 @@ class _SettingsPageState extends State<SettingsPage> {
               _buildAppearanceSection(context, settings),
               _buildPlaybackSection(context, settings),
               _buildLyricSection(context, settings),
-              _SettingsSection(
+              const SettingsSectionCard(
                 title: '翻译',
                 icon: Icons.translate_rounded,
-                children: const [TranslationSettingsSection()],
+                children: [TranslationSettingsSection()],
               ),
               // 下载 / ASR 区块由对应模块实现，返回设置卡片内的 tile 片段。
-              _SettingsSection(
+              const SettingsSectionCard(
                 title: '下载',
                 icon: Icons.download_outlined,
-                children: const [DownloadSettingsSection()],
+                children: [DownloadSettingsSection()],
               ),
-              _SettingsSection(
+              const SettingsSectionCard(
                 title: 'ASR 歌词',
                 icon: Icons.graphic_eq_rounded,
-                children: const [AsrSettingsSection()],
+                children: [AsrSettingsSection()],
               ),
               _buildStorageSection(context),
               _buildAboutSection(context, auth),
@@ -431,7 +376,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildAccountSection(BuildContext context, AuthState auth) {
     final scheme = Theme.of(context).colorScheme;
     final status = _accountStatus(auth);
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '账号与服务器',
       icon: Icons.manage_accounts_outlined,
       children: [
@@ -493,60 +438,24 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 外观：主题模式 / 主题色 inline，隐私类开关去掉说明文字。
   Widget _buildAppearanceSection(BuildContext context, AppSettings settings) {
-    final selectedColor = settings.seedColorValue;
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '外观',
       icon: Icons.palette_outlined,
       children: [
-        _stackedSettingRow(
-          context,
+        StackedSettingRow(
           icon: Icons.contrast_rounded,
           title: '主题模式',
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final mode in const <(ThemeMode, String)>[
-                (ThemeMode.system, '跟随系统'),
-                (ThemeMode.light, '浅色'),
-                (ThemeMode.dark, '深色'),
-              ])
-                ChoiceChip(
-                  key: ValueKey<String>('settings-theme-mode-${mode.$1.name}'),
-                  label: Text(mode.$2),
-                  selected: settings.themeMode == mode.$1,
-                  showCheckmark: false,
-                  onSelected: (_) => settings.themeMode = mode.$1,
-                ),
-            ],
+          child: ThemeModeWrap(
+            selected: settings.themeMode,
+            onChanged: (mode) => settings.themeMode = mode,
           ),
         ),
-        _stackedSettingRow(
-          context,
+        StackedSettingRow(
           icon: Icons.color_lens_outlined,
           title: '主题色',
-          child: Wrap(
-            spacing: 0,
-            runSpacing: 4,
-            children: [
-              for (final color in _themeColors)
-                _ColorChoice(
-                  color: color,
-                  label: color.toARGB32() == AppTheme.seed.toARGB32()
-                      ? '品牌色'
-                      : '色调 ${_themeColors.indexOf(color)}',
-                  selected:
-                      selectedColor == color.toARGB32() ||
-                      (selectedColor == null &&
-                          color.toARGB32() == AppTheme.seed.toARGB32()),
-                  onTap: () {
-                    settings.seedColorValue =
-                        color.toARGB32() == AppTheme.seed.toARGB32()
-                        ? null
-                        : color.toARGB32();
-                  },
-                ),
-            ],
+          child: ThemeColorWrap(
+            seedColorValue: settings.seedColorValue,
+            onChanged: (value) => settings.seedColorValue = value,
           ),
         ),
         SwitchListTile(
@@ -571,46 +480,13 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 堆叠式设置行：标题单独一行，选项放在下一行并在窄屏自动换行。
-  ///
-  /// 「主题模式 / 主题色」的选项较宽，窄屏或大字体下放在 ListTile trailing
-  /// 容易把标题挤成竖列；统一改为上下布局，Wrap 负责自动换行。
-  Widget _stackedSettingRow(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required Widget child,
-  }) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(_rowInset, 8, 12, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 20, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: 10),
-              Text(
-                title,
-                style: theme.textTheme.bodyLarge?.copyWith(fontSize: 15),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          child,
-        ],
-      ),
-    );
-  }
-
   /// 播放：音质 / 倍速 inline，其余为无说明的紧凑开关。
   Widget _buildPlaybackSection(BuildContext context, AppSettings settings) {
     final quality = settings.preferLowQuality
         ? AudioQuality.compressed
         : AudioQuality.lossless;
     final speed = _nearestSpeed(settings.playbackSpeed);
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '播放',
       icon: Icons.play_circle_outline_rounded,
       children: [
@@ -619,7 +495,7 @@ class _SettingsPageState extends State<SettingsPage> {
           title: const Text('音质偏好'),
           trailing: SegmentedButton<AudioQuality>(
             showSelectedIcon: false,
-            style: _segmentedButtonStyle,
+            style: settingsSegmentedButtonStyle,
             segments: const [
               ButtonSegment(value: AudioQuality.lossless, label: Text('原声')),
               ButtonSegment(value: AudioQuality.compressed, label: Text('压缩')),
@@ -684,7 +560,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildLyricSection(BuildContext context, AppSettings settings) {
     final scheme = Theme.of(context).colorScheme;
     final fontSize = settings.lyricFontSize.clamp(12.0, 28.0);
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '歌词',
       icon: Icons.lyrics_outlined,
       children: [
@@ -752,7 +628,7 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 存储：三行用量 + 一行操作，去掉缓存说明段落。
   Widget _buildStorageSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '存储',
       icon: Icons.storage_rounded,
       children: [
@@ -826,7 +702,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final versionText = _buildNumber.isEmpty
         ? 'v$_version'
         : 'v$_version ($_buildNumber)';
-    return _SettingsSection(
+    return SettingsSectionCard(
       title: '关于',
       icon: Icons.info_outline_rounded,
       children: [
@@ -923,6 +799,17 @@ class _SettingsPageState extends State<SettingsPage> {
           onTap: () => _openUrl(AppInfo.projectUrl),
         ),
         ListTile(
+          key: const ValueKey<String>('settings-open-welcome'),
+          leading: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('欢迎引导'),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            size: 18,
+            color: scheme.onSurfaceVariant,
+          ),
+          onTap: _openWelcome,
+        ),
+        ListTile(
           leading: const Icon(Icons.description_outlined),
           title: const Text('开源许可'),
           trailing: Icon(
@@ -957,15 +844,6 @@ class _SettingsPageState extends State<SettingsPage> {
 // -----------------------------------------------------------------------------
 // 通用设置控件
 // -----------------------------------------------------------------------------
-
-/// 紧凑分段按钮样式：去掉额外触控留白，行高与设置行一致。
-const ButtonStyle _segmentedButtonStyle = ButtonStyle(
-  visualDensity: VisualDensity.compact,
-  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-  textStyle: WidgetStatePropertyAll(
-    TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-  ),
-);
 
 /// 紧凑按钮样式（存储等行的操作按钮）。
 final ButtonStyle _compactButtonStyle = ButtonStyle(
@@ -1035,136 +913,4 @@ Widget _compactDropdown<T>(
       onChanged: onChanged,
     ),
   );
-}
-
-/// 设置分区：小圆角图标标题 + 18 圆角卡片，行间统一 0.6dp 细分割线。
-///
-/// 所有分区共用同一套标题排版 / 卡片圆角 / 行距，避免各区块间距不一致。
-class _SettingsSection extends StatelessWidget {
-  const _SettingsSection({
-    required this.title,
-    required this.children,
-    required this.icon,
-  });
-
-  final String title;
-  final IconData icon;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: _sectionGap),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: _sectionHeaderPadding,
-            child: Row(
-              children: [
-                Container(
-                  width: 26,
-                  height: 26,
-                  decoration: BoxDecoration(
-                    color: scheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadius.sm),
-                  ),
-                  child: Icon(icon, size: 16, color: scheme.primary),
-                ),
-                const SizedBox(width: 10),
-                Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Material(
-            color: AppSurfaces.card(scheme),
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: _sectionRadius,
-              side: BorderSide(
-                color: scheme.outlineVariant.withValues(alpha: 0.35),
-                width: 0.8,
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _withRowDividers(children),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 行与行之间插入 0.6dp 低对比细线（DividerTheme 已统一颜色 / 粗细）。
-  static List<Widget> _withRowDividers(List<Widget> children) {
-    final rows = <Widget>[];
-    for (var index = 0; index < children.length; index++) {
-      if (index > 0) rows.add(const Divider());
-      rows.add(children[index]);
-    }
-    return rows;
-  }
-}
-
-/// 主题色圆点（紧凑 26dp，选中时描边 + 勾选）。
-class _ColorChoice extends StatelessWidget {
-  const _ColorChoice({
-    required this.color,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final Color color;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: label,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 18,
-        child: Container(
-          width: 26,
-          height: 26,
-          margin: const EdgeInsets.symmetric(horizontal: 3),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color,
-            border: Border.all(
-              color: selected ? scheme.onSurface : Colors.transparent,
-              width: 2,
-            ),
-          ),
-          child: selected
-              ? Icon(
-                  Icons.check_rounded,
-                  size: 14,
-                  // 浅色圆点用深色勾、深色圆点用白色勾：默认主题色是淡粉，
-                  // 白勾在淡粉上对比度不足。
-                  color:
-                      ThemeData.estimateBrightnessForColor(color) ==
-                          Brightness.light
-                      ? Colors.black87
-                      : Colors.white,
-                )
-              : null,
-        ),
-      ),
-    );
-  }
 }

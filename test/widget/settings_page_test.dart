@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart'
-    show Size, SwitchListTile, ThemeMode, ValueKey;
+    show Scrollable, Size, SwitchListTile, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
+import 'package:kikoe/ui/welcome/welcome_page.dart';
 
 import '../helpers/fake_downloads_state.dart';
 import '../helpers/settle.dart';
@@ -173,6 +174,33 @@ void main() {
     await tester.pump();
     expect(find.text('关于'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    await flushTimers(tester);
+  });
+
+  testWidgets('关于分组的「欢迎引导」可重开欢迎页并关闭返回', (tester) async {
+    await pumpSettings(tester);
+
+    final entry = find.byKey(const ValueKey<String>('settings-open-welcome'));
+    await tester.scrollUntilVisible(entry, 300);
+    await Scrollable.ensureVisible(tester.element(entry), alignment: 0.5);
+    await tester.pump();
+    expect(find.text('欢迎引导'), findsOneWidget);
+    await tester.tap(entry);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+
+    expect(find.byType(WelcomePage), findsOneWidget);
+    expect(find.text('1 / 5 · 登录'), findsOneWidget);
+    expect(find.text('关闭'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('welcome-skip')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+
+    expect(find.byType(WelcomePage), findsNothing);
+    expect(find.byType(SettingsPage), findsOneWidget);
     await flushTimers(tester);
   });
 }
