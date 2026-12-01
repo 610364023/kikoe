@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../data/models/work.dart';
 
 /// 详情页「标签区」：视觉与 `../../ui/common/work_card.dart` 的 `WorkMetaPills`
@@ -63,8 +64,8 @@ class WorkDetailMetaPills extends StatelessWidget {
       else
         _DetailPill(
           text: '全年龄',
-          background: tagBackground,
-          foreground: tagForeground,
+          background: AppTheme.safeBadgeFill(scheme),
+          foreground: AppTheme.onSafeBadgeFill(scheme),
         ),
       if (work.hasSubtitle)
         _DetailPill(

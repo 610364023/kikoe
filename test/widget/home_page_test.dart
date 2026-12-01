@@ -133,7 +133,7 @@ void main() {
     expect(cover.showRjBadge, isFalse);
     expect(cover.showDateBadge, isFalse);
     expect(cover.borderRadius, 0);
-    // 「全年龄」与普通标签一致的填充样式（无描边）。
+    // 「全年龄」使用淡绿色填充样式（无描边）。
     final agePillText = find.descendant(of: card, matching: find.text('全年龄'));
     expect(agePillText, findsOneWidget);
     final agePillBox = tester.widget<Container>(
@@ -141,7 +141,7 @@ void main() {
     );
     final agePillDecoration = agePillBox.decoration! as BoxDecoration;
     expect(agePillDecoration.border, isNull);
-    expect(agePillDecoration.color, scheme.surfaceContainerHighest);
+    expect(agePillDecoration.color, AppTheme.safeBadgeFill(scheme));
     expect(
       find.descendant(of: card, matching: find.textContaining('#')),
       findsNothing,
