@@ -43,6 +43,7 @@ class FakePlaybackController extends PlaybackController {
   SubtitleDocument? _subtitleLyric;
   SubtitleDocument? _asrLyric;
   LyricSource _lyricSource = LyricSource.none;
+  bool _monoChannelEnabled = false;
   final Map<int, Work> _works = {};
 
   // ---- 调用记录，便于交互断言 ----
@@ -719,6 +720,20 @@ class FakePlaybackController extends PlaybackController {
   Future<void> renameMarker(String id, String name) async {
     calls.add('renameMarker:$id:$name');
     await markerStore.rename(id, name);
+    notifyListeners();
+  }
+
+  @override
+  bool get monoChannelEnabled => _monoChannelEnabled;
+
+  @override
+  Future<void> setMonoChannelEnabled(bool enabled) async {
+    calls.add('setMonoChannelEnabled:$enabled');
+    _monoChannelEnabled = enabled;
+    final track = _current;
+    if (track != null) {
+      await services.audioChannels.setMonoForTrack(track, enabled);
+    }
     notifyListeners();
   }
 

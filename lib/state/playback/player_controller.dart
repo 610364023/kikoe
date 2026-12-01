@@ -27,6 +27,7 @@ import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
+import '../../services/audio/audio_channel_bridge.dart';
 import '../../services/audio/audio_keep_awake.dart';
 import '../../services/audio/audio_service_bootstrap.dart';
 import '../../services/audio/kiko_audio_handler.dart';
@@ -40,10 +41,12 @@ PlaybackController createPlaybackController(
   AppServices services, {
   MediaResolver? mediaResolver,
   void Function(HistoryEntry entry)? onHistory,
+  AudioChannelBridge? audioChannelBridge,
 }) => KikoPlaybackController(
   services,
   mediaResolver: mediaResolver ?? MediaResolver(services),
   onHistory: onHistory,
+  audioChannelBridge: audioChannelBridge,
 );
 
 /// 基于 just_audio + audio_service 的播放控制器。
@@ -61,8 +64,10 @@ class KikoPlaybackController extends PlaybackController
     this.services, {
     required this.mediaResolver,
     void Function(HistoryEntry entry)? onHistory,
+    AudioChannelBridge? audioChannelBridge,
   }) : _onHistory = onHistory,
-       _subtitles = services.subtitles {
+       _subtitles = services.subtitles,
+       _audioChannelBridge = audioChannelBridge ?? AudioChannelBridge() {
     _speed = services.settings.playbackSpeed.clamp(0.25, 3.0).toDouble();
     _audioAvailable = !_platformHasNoAudioSupport();
     _simulated = !_audioAvailable;
@@ -85,6 +90,7 @@ class KikoPlaybackController extends PlaybackController
   final AppServices services;
   final MediaResolver mediaResolver;
   final SubtitleRepository _subtitles;
+  final AudioChannelBridge _audioChannelBridge;
   final void Function(HistoryEntry entry)? _onHistory;
   late final LocalJsonStore _store;
 
@@ -135,6 +141,7 @@ class KikoPlaybackController extends PlaybackController
   AbLoopState _abLoop = AbLoopState.off;
   SubtitleDocument? _lyric;
   LyricSource _lyricSource = LyricSource.none;
+  bool _monoChannelEnabled = false;
 
   // ---------------------------------------------------------------------------
   // 定时器 / 节流
@@ -211,6 +218,9 @@ class KikoPlaybackController extends PlaybackController
 
   @override
   bool get shuffleEnabled => _shuffleEnabled;
+
+  @override
+  bool get monoChannelEnabled => _monoChannelEnabled;
 
   @override
   SleepTimerState get sleepTimer => _sleepTimer;
@@ -693,6 +703,7 @@ class KikoPlaybackController extends PlaybackController
     _errorMessage = null;
     _lyric = null;
     _lyricSource = LyricSource.none;
+    _syncMonoChannelForTrack(null);
     _lastNotificationSubtitle = null;
     _abLoop = AbLoopState.off;
     _resetSleepTimer();
@@ -963,6 +974,27 @@ class KikoPlaybackController extends PlaybackController
     }
   }
 
+  @override
+  Future<void> setMonoChannelEnabled(bool enabled) async {
+    if (_disposed) return;
+    final track = current;
+    if (_monoChannelEnabled != enabled) {
+      _monoChannelEnabled = enabled;
+      _notify(force: true);
+    }
+    unawaited(_audioChannelBridge.setMonoEnabled(enabled));
+    if (track != null) {
+      await services.audioChannels.setMonoForTrack(track, enabled);
+    }
+  }
+
+  void _syncMonoChannelForTrack(PlaybackTrack? track) {
+    final enabled =
+        track != null && services.audioChannels.isMonoForTrack(track);
+    _monoChannelEnabled = enabled;
+    unawaited(_audioChannelBridge.setMonoEnabled(enabled));
+  }
+
   // ---------------------------------------------------------------------------
   // AudioPlaybackDriver（通知栏 / 媒体按钮转发）
   // ---------------------------------------------------------------------------
@@ -1153,6 +1185,7 @@ class KikoPlaybackController extends PlaybackController
     );
     // 记录到「持久播放列表」（资料库播放列表页展示；自动去重）。
     unawaited(services.persistentPlaylist.record(track));
+    _syncMonoChannelForTrack(track);
     _position = initialPosition ?? Duration.zero;
     _duration = _estimatedDuration(track);
     _bufferedPosition = Duration.zero;
@@ -1777,6 +1810,7 @@ class KikoPlaybackController extends PlaybackController
           track.workId,
           () => _workFromTrack(track),
         );
+        _syncMonoChannelForTrack(track);
         unawaited(_loadLyric(track));
       }
       _loadedSourceKey = null;
@@ -2125,6 +2159,8 @@ class KikoPlaybackController extends PlaybackController
     }
     _subscriptions.clear();
     unawaited(AudioKeepAwake.release());
+    unawaited(_audioChannelBridge.setMonoEnabled(false));
+    unawaited(services.audioChannels.flush());
     unawaited(_store.flush());
     final player = _player;
     _player = null;

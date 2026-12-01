@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.ryanheise.audioservice.AudioServiceActivity
+import com.ryanheise.just_audio.MonoChannelConfig
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -25,6 +26,7 @@ import java.nio.charset.CodingErrorAction
 class MainActivity : AudioServiceActivity() {
     companion object {
         private const val CHANNEL = "kikoe/file_transfer"
+        private const val CHANNEL_AUDIO = "kikoe/audio_channel"
         private const val REQUEST_SAVE = 43001
         private const val REQUEST_PICK = 43002
         private const val MAX_IMPORT_BYTES = 32 * 1024 * 1024
@@ -41,6 +43,17 @@ class MainActivity : AudioServiceActivity() {
                 when (call.method) {
                     "saveText" -> handleSave(call, result)
                     "pickText" -> handlePick(call, result)
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL_AUDIO)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setMonoEnabled" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        MonoChannelConfig.setEnabled(enabled)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -113,3 +113,8 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+dependency_overrides:
+  # 本地覆写 just_audio，在 ExoPlayer AudioSink 中挂载声道合并处理器。
+  just_audio:
+    path: packages/just_audio

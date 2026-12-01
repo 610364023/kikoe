@@ -75,6 +75,7 @@
 | `download.manifest.<workId>` | `DownloadManifestStore` | 作品已下载文件清单 |
 | `asr_tasks` | `AsrTaskStore` | ASR 任务列表（不含音频/字幕正文） |
 | `playback_state` | `KikoPlaybackController` | 队列、索引、位置、模式 |
+| `audio_channel_preferences` | `AudioChannelStore` | 按文件（`workId/trackKey`）记录声道合并开关 |
 | `persistent_playlist` | `PersistentPlaylistStore` | 播放过的文件记录 |
 | `dedicated_playlists` | `DedicatedPlaylistStore` | 专门播放列表（待关系化） |
 | `work_track_cache` | `WorkTrackCache` | 作品文件树缓存（7 天 TTL） |

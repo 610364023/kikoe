@@ -320,4 +320,18 @@ abstract class PlaybackController extends ChangeNotifier {
 
   /// 是否正在使用外部字幕（供界面提示）。
   bool get hasLyric => lyric != null;
+
+  // ---------------------------------------------------------------------------
+  // 声道合并（单声道）
+  // ---------------------------------------------------------------------------
+
+  /// 当前曲目是否开启声道合并（按文件持久化）。
+  bool get monoChannelEnabled => false;
+
+  /// 设置当前曲目的声道合并开关并按文件记录。
+  Future<void> setMonoChannelEnabled(bool enabled);
+
+  /// 切换当前曲目的声道合并开关。
+  Future<void> toggleMonoChannel() =>
+      setMonoChannelEnabled(!monoChannelEnabled);
 }

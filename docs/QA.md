@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.50.1 · Dart 3.14.0 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-12-01（五步欢迎引导页重构；修复播放页下滑黑屏：播放页路由改非不透明，下滑透出下层原界面；新增真实路由 widget 回归；全量 915 / 915）
+> 负责人：qa-verifier · 最后更新：2026-12-01（新增播放页「合并声道」功能：Android ExoPlayer 实时单声道混音、按文件持久化、播放页次级行开关；全量 919 / 919）
 
 ## 1. 结论摘要
 
@@ -11,13 +11,13 @@
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning（Flutter 3.50+ 标记 `flutter/material.dart` 迁移提示为 info） |
 | `dart format` | ✅ `dart format --output=none --set-exit-if-changed lib test` 通过 |
-| `flutter test` | ✅ 全部通过（**915 / 915**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、播放页下滑透出下层回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
-| 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO + `AppDatabase.hasUserData()` 老用户升级识别） |
-| 测试文件 | **71 个测试文件 + 11 个 helper**（欢迎引导新增 `welcome_page_test.dart` 8 用例；本轮在 `test/widget/player_page_test.dart` 新增 1 个下滑渲染回归用例，不新增文件） |
+| `flutter test` | ✅ 全部通过（**919 / 919**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、播放页下滑透出下层回归、声道合并持久化与 UI 4 用例；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
+| 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO + `AppDatabase.hasUserData()` 老用户升级识别；新增 `audio_channel_preferences` scope） |
+| 测试文件 | **72 个测试文件 + 11 个 helper**（本轮新增 `test/audio_channel_store_test.dart` 2 用例，并在 `test/widget/player_page_test.dart` 新增 2 个声道合并用例） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
 | 构建产物 | ✅ 最近 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；**该包不包含欢迎引导页与 2026-12-01 播放页下滑修复，本轮未重新构建**；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
-| 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / CONVENTIONS / PROJECT_MANAGEMENT / ROADMAP 本轮已同步；`DB_SCHEMA.md` 无 schema/scope 变化；每轮实时更新为硬性 DoD |
+| 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / DB_SCHEMA 本轮已同步；每轮实时更新为硬性 DoD |
 | 已知问题 | 见 §6（预测式返回动画临时禁用及恢复条件；欢迎引导页与播放页下滑修复未重新打包，现有 alpha.12 APK 不含这些改动）；Android 16 模拟器设备验收与 alpha.11 A/B 对照见 §1.20 / §4 |
 
 ### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
