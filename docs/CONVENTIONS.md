@@ -71,7 +71,9 @@
   全屏图片预览 / 根级弹层）先关闭；AppShell 内部 Navigator 页面逐级 `maybePop`（页面自己的
   `PopScope` 优先，如首页全屏搜索预选框）；非首页标签切回首页；首页再退出应用。**禁止**
   下层 Navigator / 下层页面抢先处理返回；页面内返回按钮只关闭该页面自身（播放页顶栏返回 /
-  歌词关闭键显式 `pop` 根 Navigator 上的播放页）。Android 预测式（渐进式）返回动画临时禁用：
+  歌词关闭键显式 `pop` 根 Navigator 上的播放页）。播放页路由必须保持 `opaque: false`：
+  否则页内跟手下滑尚未触发路由反向动画时，下层 AppShell 已被 Overlay 移出舞台，下滑
+  露出的区域会变成黑屏；不得改回默认不透明路由。Android 预测式（渐进式）返回动画临时禁用：
   清单 `enableOnBackInvokedCallback="false"` 与主题 `ZoomPageTransitionsBuilder` 必须
   同时存在/恢复，禁止只改其中一处；详见 `lib/ui/navigation/app_back.dart`。
 - **详情页结构**：只有返回/更多行常驻（浮层随滚动淡入 surface 背景，下方**不画分割线**）；封面、

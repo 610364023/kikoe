@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **914 / 914 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
-| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored） |
-| APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395` |
-| 文档更新时间 | 2026-12-01（同步主分支 Flutter 3.50.1 / Gradle 9.5.0 / Dart ^3.14.0；重构为 5 步欢迎引导页 `WelcomePage`：登录页居中占主体+服务器在下方 / 四类设置各自独立成页并附功能说明；老用户升级自动跳过；「设置 → 关于 → 欢迎引导」支持重开） |
+| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **915 / 915 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复，待下一版重新打包验证） |
+| APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
+| 文档更新时间 | 2026-12-01（五步欢迎引导页；修复播放页下滑时黑屏：`AppRoutes.player` 保持非不透明路由，下滑透出下层原界面；新增回归用例，测试 915 / 915） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -184,6 +184,7 @@ main()
 - audio_service + just_audio；通知栏/锁屏控制、通知栏歌词。
 - 全屏播放页：封面模式 / 歌词模式；次级行：睡眠模式、A-B、收藏、选择字幕、作品详情；队列页与播放主体 AnimatedSwitcher 过渡。
 - **返回键**：播放页压在根 Navigator 上，系统返回只作用于播放页（先收起队列 → 歌词内部视图，再关闭播放页），绝不会把下面的 AppShell 页面弹出；顶栏返回 / 歌词页关闭按钮始终直接退出播放页。
+- **下滑退出**：`AppRoutes.player` 使用 `opaque: false` 的非不透明路由；页内跟手下滑（尚未触发路由反向动画）时下层 AppShell 保持渲染，透出原界面而不是黑屏；下层交互由路由 `ModalBarrier` 拦截。**不得改回默认不透明路由**。
 - 队列：长按拖动排序、更多菜单、左滑删除；无清空按钮；同作品不重复作品名。
 - 标记：A-B 单击三态；长按保存或打开暗色玻璃标记列表弹层；进度条标记吸附。
 - 睡眠模式：暗色玻璃底部弹层，预设/播完当前/关闭/淡出。
@@ -333,6 +334,7 @@ main()
 - **详情树**：无引导线；缩进/动画/分隔线规则见 §4.2；ASR/下载状态内联在副行，
   不贴右边缘；目录标题字重 w600 > 文件行 w500。
 - **播放页**：封面页顶栏无标题；歌词页标题区无封面；opaque 控件不整页重建。
+  播放页路由保持 `opaque: false`（见 §4.4），下滑时下层界面必须可见。
 - **返回键层级**：只作用于当前最上层页面（见 `lib/ui/navigation/app_back.dart` 与
   §4.1 / §4.4）；根 Navigator 覆盖层（播放页 / 全屏图片预览）先关闭，AppShell
   内部页面逐级返回，最后才切标签 / 退出。预测式返回动画已临时禁用：
@@ -543,6 +545,23 @@ main()
   0 变更、`flutter analyze --no-fatal-infos --no-pub` 0 error / 0 warning、
   `flutter test --no-pub` 在默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **914 / 914 全绿**
   （含 `welcome_page_test.dart` 8 用例与 `320×640 + 1.8×` 五步无溢出）。
+
+### 2026-12-01 · 修复播放页下滑时黑屏（alpha.12 代码线，未重新打包）
+- 现象：全屏播放页向下拖动时，播放页下方露出**纯黑背景**，看不到原本的首页 /
+  详情页；松手回弹或路由关闭后才恢复。
+- 根因：`AppRoutes.player` 的 `PageRouteBuilder` 默认 `opaque: true`，路由入场动画
+  完成后 Overlay 会把下层 AppShell 移出舞台；页内跟手下滑（`AnimatedSlide`）期间
+  还没有触发路由反向动画，所以下层根本没有被渲染，空白处即黑屏。
+- 修复：播放页路由显式 `opaque: false`；下层 AppShell 在播放页打开期间保持渲染，
+  下滑时透出原界面。路由自带 `ModalBarrier` 继续拦截下层点击/手势，
+  `barrierColor` 仍为 null，不额外压暗。
+- 回归：`test/widget/player_page_test.dart` 新增「真实播放页路由下滑过程中下层界面
+  保持渲染（非黑屏）」：走 `AppRoutes.openPlayer` 真实路由，打开后与下划 100dp 时
+  断言下层启动页仍在舞台（opaque 路由时该断言会失败），松手低于阈值回弹。
+- 质量：在欢迎引导页主分支基础上 `flutter test` **915 / 915**（系统字体与
+  `KIKOE_TEST_SKIP_FONTS=1` 两种模式均通过）；`flutter analyze --no-fatal-infos`
+  0 error / 0 warning。版本保持 `0.1.0-alpha.12+12`，本轮未重新构建 APK；
+  现有 alpha.12 APK 不包含本修复。
 
 ---
 

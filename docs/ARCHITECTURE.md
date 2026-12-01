@@ -148,6 +148,9 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
   已完成为 `AppShell`（AppShell 内部 `Navigator` 承载详情/搜索/资料库子页，底部导航与
   迷你播放器常驻），未完成（全新安装）为 `WelcomePage(firstRun: true)`，完成后切换或弹出进入 `AppShell`。
 - 播放页通过根 Navigator 全屏打开（`AppRoutes.openPlayer`），退出带下滑手势。
+  路由必须显式 `opaque: false`：页内跟手下滑期间尚未进入路由反向动画，不透明
+  路由会让 Overlay 提前把下层 AppShell 移出舞台，下滑露出的区域变成黑屏；
+  非不透明路由保持下层渲染，并由路由自带的 `ModalBarrier` 拦截下层交互。
 - 路由工厂集中在 `lib/ui/navigation/app_routes.dart`；新增页面必须走该文件。
 - **返回键层级**（`lib/ui/navigation/app_back.dart`）：
   1. 根 Navigator 覆盖路由（播放页 / 全屏图片预览 / 根级弹层）由根 Navigator 直接弹出；
@@ -174,7 +177,7 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 - Widget 测试：`TestHarness` 注入 fake API、fake 播放控制器、可注入 store。
 - 约束：widget 测试运行在 fake async 中，**禁止在 testWidgets 里 await 真实数据库 I/O**；
   DAO 操作在 `setUp` 或 `tester.runAsync` 中完成，UI 写操作保持 fire-and-forget。
-- 当前总量：**914 个用例**（2026-12-01，71 测试文件；含欢迎引导 8 用例与返回键层级 10 用例）；门禁 `flutter analyze --no-fatal-infos` 0 error/warning + `flutter test`（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均全绿，见 `QA.md`）。
+- 当前总量：**915 个用例**（2026-12-01，71 测试文件；含欢迎引导 8 用例、返回键层级 10 用例与播放页下滑透出下层回归）；门禁 `flutter analyze --no-fatal-infos` 0 error/warning + `flutter test`（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均全绿，见 `QA.md`）。
 - 新增行为必须有回归测试；布局修复补窄屏/大字体场景；widget 测试禁止真实网络/DB。
 - 详见 [QA](QA.md) 的测试矩阵与轮次验收记录。
 

@@ -23,7 +23,13 @@ class AppRoutes {
       MaterialPageRoute(builder: (_) => WorkDetailPage(work: work));
 
   /// 播放页：自底部上滑进入（退出时页面内可下滑关闭）。
+  ///
+  /// `opaque: false` 必须保持：播放页在页内跟手下滑时尚未触发路由反向动画，
+  /// 若路由为不透明，Overlay 会把下层 AppShell 移出舞台，滑动过程中只能看到
+  /// 黑色背景；保持非不透明才能透出原界面。下层交互由路由自带的
+  /// [ModalBarrier] 拦截（本路由 `barrierColor` 为 null，不额外压暗）。
   static Route<void> player() => PageRouteBuilder<void>(
+    opaque: false,
     transitionDuration: const Duration(milliseconds: 320),
     reverseTransitionDuration: const Duration(milliseconds: 260),
     pageBuilder: (_, __, ___) => const PlayerPage(),

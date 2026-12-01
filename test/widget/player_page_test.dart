@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/utils/lyric_key.dart';
@@ -10,6 +12,7 @@ import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
 import 'package:kikoe/ui/common/marquee_text.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
+import 'package:kikoe/ui/navigation/app_routes.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_common.dart';
 import 'package:kikoe/ui/player/player_page.dart';
@@ -34,6 +37,27 @@ class _PlayerLauncher extends StatelessWidget {
             context,
           ).push(MaterialPageRoute<void>(builder: (_) => const PlayerPage())),
           child: const Text('打开播放页'),
+        ),
+      ),
+    );
+  }
+}
+
+/// 用于验证播放页真实路由（[AppRoutes.player]）行为的入口页。
+///
+/// 与 [_PlayerLauncher] 的 [MaterialPageRoute] 不同，真实播放页路由带自底部
+/// 上滑过渡，且必须保持下层界面处于舞台中，才能在下滑时透出原界面。
+class _PlayerRouteLauncher extends StatelessWidget {
+  const _PlayerRouteLauncher();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: TextButton(
+          key: const Key('open-player-route'),
+          onPressed: () => unawaited(AppRoutes.openPlayer(context)),
+          child: const Text('打开播放页（真实路由）'),
         ),
       ),
     );
@@ -78,6 +102,22 @@ void main() {
 
   Future<void> openPlayerFromLauncher(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('open-player')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    await drainImageCacheTimers(tester);
+  }
+
+  Future<void> pumpRouteLauncher(WidgetTester tester) async {
+    await setPhoneSurface(tester);
+    await drainImageCacheTimers(tester);
+    await tester.pumpWidget(harness.app(const _PlayerRouteLauncher()));
+    await pumpFrames(tester, count: 4);
+  }
+
+  Future<void> openPlayerFromRoute(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('open-player-route')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await pumpFrames(tester, count: 8);
@@ -812,6 +852,44 @@ void main() {
 
     expect(find.byType(PlayerPage), findsNothing);
     expect(find.byKey(const Key('open-player')), findsOneWidget);
+  });
+
+  testWidgets('真实播放页路由下滑过程中下层界面保持渲染（非黑屏）', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpRouteLauncher(tester);
+    await openPlayerFromRoute(tester);
+
+    expect(find.byType(PlayerPage), findsOneWidget);
+    // 播放页路由必须保持下层页面处于舞台中（非 opaque）。若路由 opaque，
+    // Overlay 会把下层移出舞台，下滑时播放页下方只能看到黑色。
+    expect(
+      find.byKey(const Key('open-player-route')),
+      findsOneWidget,
+      reason: '播放页路由不应遮挡下层页面的渲染',
+    );
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('player-cover'))),
+    );
+    // 位移低于退出阈值（屏高 16%），松手后应回弹。
+    await gesture.moveBy(const Offset(0, 100));
+    await tester.pump();
+
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(
+      find.byKey(const Key('open-player-route')),
+      findsOneWidget,
+      reason: '下划过程中下层界面应保持可见',
+    );
+
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await pumpFrames(tester, count: 6);
+    await drainImageCacheTimers(tester);
+
+    expect(find.byType(PlayerPage), findsOneWidget);
+    expect(find.byKey(const Key('open-player-route')), findsOneWidget);
   });
 
   testWidgets('无歌词封面模式：不渲染歌词预览区，标题行正常显示', (tester) async {

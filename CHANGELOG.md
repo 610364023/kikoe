@@ -4,6 +4,27 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（修复播放页下滑黑屏）
+
+### Fixed
+- **播放页下滑过程背景为黑**：`AppRoutes.player` 的 `PageRouteBuilder` 使用默认
+  `opaque: true`，播放页入场动画完成后 Overlay 会把下层 AppShell 移出舞台；
+  页内跟手下滑（`AnimatedSlide`）期间尚未触发路由反向动画，因此播放页下滑
+  露出的区域只能渲染为黑色。路由改为 `opaque: false` 后，下层界面在播放页
+  打开期间保持渲染，下滑时正常透出原界面；路由自带的 `ModalBarrier` 继续
+  拦截下层交互，`barrierColor` 仍为 null，不额外压暗。
+- 新增 `test/widget/player_page_test.dart` 回归「真实播放页路由下滑过程中
+  下层界面保持渲染（非黑屏）」：走 `AppRoutes.openPlayer` 真实路由，打开后
+  与下划 100dp 时断言下层启动页仍在舞台（opaque 路由时断言失败），松手低于
+  阈值回弹。
+
+### Testing
+- 在五步欢迎引导页基础上 `flutter test` **915 / 915**（系统字体与
+  `KIKOE_TEST_SKIP_FONTS=1` 两种模式均通过）；`flutter analyze --no-fatal-infos`
+  0 error / 0 warning。
+- 本轮未重新构建 APK，版本保持 `0.1.0-alpha.12+12`；现有 alpha.12 APK 不包含
+  本次修复，设备视觉验收待下一版构建。
+
 ## [Unreleased] - 2026-12-01（五步欢迎引导页与初步设置）
 
 ### Added

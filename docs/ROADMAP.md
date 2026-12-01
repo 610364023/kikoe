@@ -13,7 +13,8 @@
 - [x] ASR 长句拆分新规则、整段字幕翻译、ASR 直链/同主文件名 MP3 上传。
 - [x] 文档翻译 Nailong、图片翻译面板清理。
 - [x] API Key 可粘贴、Index 文案、主题选项换行、搜索提示、档案 Endpoint。
-- [x] 版本规范到 `0.1.0-alpha.12+12`；返回键层级统一（`app_back.dart`）+ 临时禁用预测式返回动画；Android 16 / API 36 模拟器手势返回逐级验收 + alpha.11 A/B 复现对照通过；当前 71 文件 / 914 用例双字体全绿（见 `QA.md`）。
+- [x] 版本规范到 `0.1.0-alpha.12+12`；返回键层级统一（`app_back.dart`）+ 临时禁用预测式返回动画；Android 16 / API 36 模拟器手势返回逐级验收 + alpha.11 A/B 复现对照通过；当前 71 文件 / 915 用例双字体全绿（见 `QA.md`）。
+- [x] 播放页下滑黑屏修复：`AppRoutes.player` 路由 `opaque: false`，页内跟手下滑时下层 AppShell 保持渲染；未重新打包 APK。
 - [ ] 仍缺：`integration_test` 端到端、iOS 真机、播放器巨型文件继续拆分；
       **恢复 Android 预测式返回动画**（需先完成嵌套 Navigator 手势目标路由处理，
       并在 Android 16 设备复验）。
