@@ -20,7 +20,7 @@
 | 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **932 / 932 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复、UI/布局性能优化与合并声道功能，待下一版重新打包验证） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
-| 文档更新时间 | 2026-12-01（合入播放页「合并声道」功能：Android ExoPlayer `MonoDownmixAudioProcessor` 实时单声道混音、按文件 `workId/trackKey` 持久化、右上角三点菜单开启及次级行关闭；新增 4 个回归用例，测试 932 / 932） |
+| 文档更新时间 | 2026-12-01（重写 `README.md` 精简功能与使用介绍提升可读性，新增构建与贡献规范文档 `CONTRIBUTING.md`；此前已合入播放页「合并声道」功能，测试 932 / 932） |
 
 ### 0.1 文档更新契约（强制）
 
