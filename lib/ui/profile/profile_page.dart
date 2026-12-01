@@ -568,7 +568,7 @@ class _SectionHeader extends StatelessWidget {
             height: 22,
             decoration: BoxDecoration(
               color: scheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(AppRadius.xs),
+              borderRadius: AppRadius.radiusXs,
             ),
             child: Icon(icon, size: 14, color: scheme.primary),
           ),
@@ -837,7 +837,10 @@ class _ProfileRow extends StatelessWidget {
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 50),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: secondary == null ? 0 : 8,
+        ),
         child: Row(
           children: [
             Icon(icon, size: 20, color: scheme.primary),
@@ -859,18 +862,14 @@ class _ProfileRow extends StatelessWidget {
                   ),
                   if (secondary != null) ...[
                     const SizedBox(height: 1),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        secondary!,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w400,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                    Text(
+                      secondary!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w400,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ],

@@ -80,10 +80,12 @@ searchWorks` → `WorkPage`。`SearchState` 包一层结果页与搜索历史（
 UI → PlaybackController.playWork/playQueue
    → MediaResolver.resolve(track)   # 本地下载 → 流缓存 → 网络 URL
    → just_audio(AudioSource)        # 缓存文件或网络流
-   → 位置/缓冲/状态回调 → notifyListeners → UI
+   → 位置/缓冲回调 → positionListenable / bufferedPositionListenable（ValueListenable）
+   → 状态/队列变化 → notifyListeners → UI（MiniPlayer Selector / PlayerPage 局部监听）
 音频服务：audio_service 后台 + MediaSession；通知栏歌词由控制器写入 PlaybackState。
 ```
 - 队列、索引、循环/随机、A-B、睡眠定时、标记均在控制器内。
+- 播放进度与缓冲通过 `positionListenable` / `bufferedPositionListenable` 独立广播，进度条与歌词高亮不再引发播放页与 `MiniPlayer` 全树高频重建；`PlayerPage` 下滑退出也使用局部 `ValueNotifier` 驱动 `AnimatedSlide`。
 - 桌面（Windows/Linux）无音频输出：控制器进入模拟模式（计时推进），不得假设有声。
 
 ### 4.3 下载
@@ -177,7 +179,7 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 - Widget 测试：`TestHarness` 注入 fake API、fake 播放控制器、可注入 store。
 - 约束：widget 测试运行在 fake async 中，**禁止在 testWidgets 里 await 真实数据库 I/O**；
   DAO 操作在 `setUp` 或 `tester.runAsync` 中完成，UI 写操作保持 fire-and-forget。
-- 当前总量：**915 个用例**（2026-12-01，71 测试文件；含欢迎引导 8 用例、返回键层级 10 用例与播放页下滑透出下层回归）；门禁 `flutter analyze --no-fatal-infos` 0 error/warning + `flutter test`（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均全绿，见 `QA.md`）。
+- 当前总量：**928 个用例**（2026-12-01，72 测试文件；含欢迎引导 8 用例、返回键层级 10 用例、播放页下滑透出下层回归与 UI 布局/性能专项回归 13 用例）；门禁 `flutter analyze --no-fatal-infos` 0 error/warning + `flutter test`（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均全绿，见 `QA.md`）。
 - 新增行为必须有回归测试；布局修复补窄屏/大字体场景；widget 测试禁止真实网络/DB。
 - 详见 [QA](QA.md) 的测试矩阵与轮次验收记录。
 

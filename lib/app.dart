@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import 'app_services.dart';
 import 'core/constants.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/glass.dart';
 import 'data/models/collection.dart';
 import 'services/media/media_resolver.dart';
 import 'state/app_settings.dart';
@@ -58,6 +59,7 @@ class _KikoeAppState extends State<KikoeApp> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _services = widget.services;
+    AppEffects.glassEnabled = _services.settings.enableGlassEffects;
     _mediaResolver = MediaResolver(_services);
     _collection = CollectionState(api: _services.api, auth: _services.auth);
     _services.auth.addListener(_handleAuthChanged);

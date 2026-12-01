@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart'
-    show Key, NavigationBar, Theme, ValueKey, WidgetState;
+    show BackdropFilter, Key, NavigationBar, Theme, ValueKey, WidgetState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/player/mini_player.dart';
 import 'package:kikoe/ui/shell/app_shell.dart';
@@ -143,5 +143,19 @@ void main() {
     // 回到首页「最新」信息流；悬浮分段已移除。
     expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('底栏不再创建无透出内容的 BackdropFilter', (tester) async {
+    await pumpShell(tester);
+    final navBar = find.byType(NavigationBar);
+    expect(navBar, findsOneWidget);
+    expect(
+      find.descendant(of: navBar, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    expect(
+      find.ancestor(of: navBar, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
   });
 }

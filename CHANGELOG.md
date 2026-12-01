@@ -4,6 +4,32 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（UI 布局、性能与一致性专项优化）
+
+### Changed
+- **播放与页面重建优化**：
+  - `PlaybackController` 拆分独立的 `positionListenable` / `bufferedPositionListenable`（`ValueListenable<Duration>`），220ms 进度回调与缓冲更新不再触发整页 `ChangeNotifier.notifyListeners()`；
+  - `PlayerPage` 下滑退出改由局部 `ValueNotifier` + `ValueListenableBuilder(child: ...)` 驱动 `AnimatedSlide`，跟手拖动每帧不再重建整棵播放页；移除 `LayoutBuilder` 内写入 `_coverAreaHeight` 的布局期副作用；`AnimatedSwitcher` 切层补充 `RepaintBoundary` 与旧子树的 `IgnorePointer` + `ExcludeFocus`；
+  - `MiniPlayer` 移除 `IntrinsicHeight`，固定 `SizedBox(height: 62)` 并使用 `context.select` 精确订阅字段；`MarqueeText`、`PlayerBackground`、`MiniPlayer` 进度条、`PlayerLyricsPreview` 与 `_SmoothLineProgress` 增加 `RepaintBoundary`。
+- **玻璃效果统一与性能降级**：
+  - 新增 `AppGlass` 设计 token 与 `GlassContainer.pill` 工厂、`AppEffects.glassEnabledNotifier`，统一弹窗/胶囊/AppBar 的模糊半径与降级回退；
+  - 新增「设置 → 外观 → 毛玻璃效果」开关（`AppSettings.enableGlassEffects`），关闭或系统开启「减少动态效果」时自动跳过 `BackdropFilter` 创建（含 `glassAppBar`、`GlassContainer`、首页/资料库胶囊与 `showPlayerGlassSheet`）；
+  - `AppShell` 底栏在不透明主体场景下移除无效 `BackdropFilter`，改用半透明背景 + 顶边框以减少无内容模糊的 GPU 开销；`LyricSourceSheet` 与队列条目弹层统一改用 `showPlayerGlassSheet`；播放页右上角更多菜单移除半透明全屏遮罩，菜单自身背景改用 `GlassContainer` 毛玻璃（降级回落不透明），并调整为前置小图标左对齐、文字在图标后区域居中对齐；睡眠模式面板时长选择改为分钟数输入框 + 前后 20 分钟粗调与 5 分钟微调步进按钮。
+- **响应式与大字号适配**：
+  - `WorkSliverGrid` / `WorkGrid` 改用 `SliverLayoutBuilder` / `LayoutBuilder` 依据父约束宽度计算列数，适配分屏、窄窗与嵌套容器；
+  - 首页搜索输入行、已选词条行、联想行、通用 pill 与播放页进度时间行改用 `ConstrainedBox(minHeight: ...)` 或合理的 `1.3x` 输入/辅助标签缩放上限；
+  - `ProfilePage` 存储占用副标题移除 `FittedBox`，改用自动换行省略；`CollectionPage` 浮动胶囊改由实测高度派生列表底部留白与空态内边距，消除 8 处硬编码耦合；`WorkDetailPage` 顶部返回行加速淡入，消除初期透明重影；
+  - 首页词条与联想行 `ValueKey` 补充类型前缀（`home-token-<type>:<name>` / `home-suggest-<type>:<name>`），避免同名标签/声优/社团键冲突，历史回填按完整 `dslQuery` 去重。
+
+### Removed / Cleanup
+- 移除死代码 `CategoryListPage`、`WorkLayout` / `AppSettings.workLayout` / `WorkLayoutToggle`、`WorkRail` / `WorkRailSkeleton` 与重复 `AppSpacing.radius*`，统一使用 `AppRadius`；封面左右滑微调实验手势从 `PlayerPage` 主树抽离至 `CoverScrubHost`（`lib/ui/player/player_scrub_overlay.dart`）并保留完整恢复条件说明。
+
+### Fixed
+- `AGENTS.md` §7.1 同步修正：详情页返回行使用纯色渐变过渡，不使用 `BackdropFilter`。
+
+### Testing
+- 新增 `test/widget/work_grid_test.dart`（2 用例）并扩充 `home_search_test.dart`、`home_page_test.dart`、`app_shell_test.dart`、`collection_page_test.dart`、`mini_player_test.dart`、`player_page_test.dart`、`player_sheets_test.dart`、`profile_page_test.dart`、`settings_page_test.dart`（+13 用例，总计 **928 / 928**）；覆盖父约束分列、`1.8x` 大字号无溢出、同名标签/声优键隔离、毛玻璃降级、无 `IntrinsicHeight`、跟手下滑零整页重建；本轮未重新构建 APK，版本保持 `0.1.0-alpha.12+12`。
+
 ## [Unreleased] - 2026-12-01（修复播放页下滑黑屏）
 
 ### Fixed

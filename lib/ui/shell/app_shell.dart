@@ -6,7 +6,6 @@ import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/glass.dart';
 import '../home/home_page.dart';
 import '../library/collection_page.dart';
 import '../navigation/app_back.dart';
@@ -19,7 +18,7 @@ import '../profile/profile_page.dart';
 /// 详情 / 搜索 / 收藏子页等页面都压在**内部 Navigator** 上，因此
 /// 底部导航栏与迷你播放器在除播放页外的所有页面中常驻；
 /// 播放页由 [AppRoutes.openPlayer] 推到根 Navigator（全屏无导航栏）。
-/// 底部导航使用高斯模糊 + 半透明着色（低端/无障碍自动降级为纯色）。
+/// 底部导航下方只有 Scaffold 纯色底，不叠加无意义的 BackdropFilter 模糊。
 ///
 /// 返回键层级见 [AppBack]：根 Navigator 覆盖层（播放页 / 全屏图片预览）
 /// 先于本页被关闭；本页只负责内部 Navigator 页面、标签切换与退出应用。
@@ -119,10 +118,12 @@ class _AppShellState extends State<AppShell> {
             ),
             bottomNavigationBar: searchMode
                 ? null
-                : GlassContainer(
-                    blurSigma: 22,
-                    border: Border(
-                      top: BorderSide(color: AppSurfaces.glassBorder(scheme)),
+                : DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppSurfaces.glassFallback(scheme),
+                      border: Border(
+                        top: BorderSide(color: AppSurfaces.glassBorder(scheme)),
+                      ),
                     ),
                     child: ValueListenableBuilder<int>(
                       valueListenable: _index,

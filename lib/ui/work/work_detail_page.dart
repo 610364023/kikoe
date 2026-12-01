@@ -571,7 +571,8 @@ class _WorkDetailPageState extends State<WorkDetailPage> {
 /// 浮在详情页滚动内容上方的返回/更多行。
 ///
 /// 只有这一行常驻；封面与标题随内容滚动。滚动时背景从透明平滑淡入
-/// surface 色（封面经过行下方时文字/图标仍清晰），下方不额外画分割线。
+/// surface 色（采用 `easeOutCubic` 加速进入不透明，避免首屏刚滚动时图标与
+/// 封面/标题重叠透字），下方不额外画分割线。
 class _DetailTopBarOverlay extends StatelessWidget {
   const _DetailTopBarOverlay({
     required this.scrollController,
@@ -580,7 +581,7 @@ class _DetailTopBarOverlay extends StatelessWidget {
   });
 
   /// 背景完全淡入所需的滚动距离（逻辑像素）。
-  static const double _fadeDistance = 28;
+  static const double _fadeDistance = 24;
 
   final ScrollController scrollController;
   final Work work;
@@ -591,15 +592,17 @@ class _DetailTopBarOverlay extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return AnimatedBuilder(
       animation: scrollController,
-      builder: (context, _) {
+      child: WorkDetailTopBar(work: work, onReload: onReload),
+      builder: (context, child) {
         final offset = scrollController.hasClients
             ? scrollController.offset
             : 0.0;
-        final t = (offset / _fadeDistance).clamp(0.0, 1.0);
+        final linear = (offset / _fadeDistance).clamp(0.0, 1.0);
+        final t = Curves.easeOutCubic.transform(linear);
         return Material(
           key: const ValueKey<String>('detail-top-bar-overlay'),
           color: scheme.surface.withValues(alpha: t),
-          child: WorkDetailTopBar(work: work, onReload: onReload),
+          child: child,
         );
       },
     );

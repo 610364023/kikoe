@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/core/utils/lyric_key.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/models/playback_marker.dart';
@@ -15,6 +16,7 @@ import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/navigation/app_routes.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_common.dart';
+import 'package:kikoe/ui/player/player_cover_area.dart';
 import 'package:kikoe/ui/player/player_page.dart';
 import 'package:kikoe/ui/shell/app_shell.dart';
 import 'package:kikoe/ui/work/work_detail_page.dart';
@@ -1795,7 +1797,10 @@ void main() {
     });
   });
 
-  testWidgets('更多菜单不再全屏模糊（无 BackdropFilter）', (tester) async {
+  testWidgets('更多菜单：无全屏遮罩，菜单自身毛玻璃（降级回落不透明），小图标左对齐文字居中', (tester) async {
+    AppEffects.glassEnabled = true;
+    addTearDown(() => AppEffects.glassEnabled = true);
+
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
 
@@ -1803,9 +1808,60 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump();
-    expect(find.byKey(const Key('player-more-menu')), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNothing);
-    expect(find.text('睡眠模式'), findsWidgets);
+
+    final menu = find.byKey(const Key('player-more-menu'));
+    expect(menu, findsOneWidget);
+
+    // 无半透明全屏遮罩：仅菜单自身包含 BackdropFilter，无全屏 BackdropFilter。
+    expect(
+      find.descendant(of: menu, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(of: menu, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    final barriers = tester
+        .widgetList<ModalBarrier>(find.byType(ModalBarrier))
+        .where((b) => b.color != null && b.color!.a > 0)
+        .toList();
+    expect(barriers, isEmpty);
+
+    // 前置小图标左对齐、文字在图标右侧区域内居中对齐且无多余右侧大空白。
+    final menuRect = tester.getRect(menu);
+    final sleepIconRect = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('player-more-sleep')),
+        matching: find.byType(Icon),
+      ),
+    );
+    final volumeIconRect = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('player-more-volume')),
+        matching: find.byType(Icon),
+      ),
+    );
+    expect(sleepIconRect.left, closeTo(volumeIconRect.left, 0.5));
+
+    final sleepTextRect = tester.getRect(find.text('睡眠模式'));
+    final volumeTextRect = tester.getRect(find.text('音量'));
+    final qualityTextRect = tester.getRect(find.text('音质与缓存'));
+    expect(sleepTextRect.center.dx, closeTo(qualityTextRect.center.dx, 1.0));
+    expect(volumeTextRect.center.dx, closeTo(qualityTextRect.center.dx, 1.0));
+    expect(menuRect.right - qualityTextRect.right, lessThanOrEqualTo(18.0));
+
+    // 降级关闭毛玻璃：菜单移除 BackdropFilter，背景回落不透明。
+    AppEffects.glassEnabled = false;
+    await tester.pump();
+    expect(
+      find.descendant(of: menu, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    final decorated = tester.widget<DecoratedBox>(
+      find.descendant(of: menu, matching: find.byType(DecoratedBox)).first,
+    );
+    final boxColor = (decorated.decoration as BoxDecoration).color!;
+    expect(boxColor.a, equals(1.0));
 
     await tester.binding.handlePopRoute();
     await tester.pump();
@@ -1952,5 +2008,78 @@ void main() {
     await pumpFrames(tester, count: 10);
     expect(cueTimes, findsNothing);
     await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('下滑手势只更新位移通知器，不重建整页与 PlayerBackground', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+    await drainImageCacheTimers(tester);
+
+    final bgBefore = tester.widget<PlayerBackground>(
+      find.byType(PlayerBackground),
+    );
+    expect(
+      find.ancestor(
+        of: find.byType(PlayerBackground),
+        matching: find.byType(RepaintBoundary),
+      ),
+      findsWidgets,
+    );
+
+    final slideBefore = tester.widget<AnimatedSlide>(
+      find.byType(AnimatedSlide),
+    );
+    expect(slideBefore.offset, Offset.zero);
+
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('player-cover'))),
+    );
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 80));
+    await tester.pump();
+
+    final slideDuring = tester.widget<AnimatedSlide>(
+      find.byType(AnimatedSlide),
+    );
+    expect(slideDuring.offset.dy, greaterThan(0));
+    final bgDuring = tester.widget<PlayerBackground>(
+      find.byType(PlayerBackground),
+    );
+    expect(identical(bgBefore, bgDuring), isTrue);
+
+    await gesture.up();
+    await pumpFrames(tester, count: 6);
+    await drainImageCacheTimers(tester);
+  });
+
+  testWidgets('1.8x 字体缩放下播放页进度时间行不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    harness.playback.seedPlayingTrack();
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: const PlayerPage(),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    await pumpFrames(tester, count: 4);
+    await drainImageCacheTimers(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('player-seek')), findsOneWidget);
   });
 }

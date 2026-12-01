@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/format_utils.dart';
 import '../../core/utils/subtitle_parser.dart';
 import '../../data/models/playback_track.dart';
@@ -253,7 +254,7 @@ class _AsrSheetState extends State<AsrSheet> {
         color: configured
             ? theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.6)
             : theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.radiusMd,
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -448,7 +449,7 @@ class _AsrSheetState extends State<AsrSheet> {
         color: theme.colorScheme.surfaceContainerHighest.withValues(
           alpha: 0.45,
         ),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.radiusLg,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,7 +476,7 @@ class _AsrSheetState extends State<AsrSheet> {
           ),
           const SizedBox(height: 8),
           ClipRRect(
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: AppRadius.radiusXs,
             child: LinearProgressIndicator(
               key: const ValueKey<String>('asr-sheet-progress'),
               value: job.progress.clamp(0.0, 1.0),
@@ -496,7 +497,7 @@ class _AsrSheetState extends State<AsrSheet> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
               color: theme.colorScheme.primaryContainer.withValues(alpha: 0.4),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: AppRadius.radiusSm,
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -709,7 +710,7 @@ class _AsrSheetState extends State<AsrSheet> {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: theme.colorScheme.errorContainer.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: AppRadius.radiusLg,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -952,7 +953,7 @@ class _PreviewList extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: AppRadius.radiusMd,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

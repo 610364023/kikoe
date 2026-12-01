@@ -1,10 +1,10 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/dedicated_playlist.dart';
 import '../../state/downloads_state.dart';
@@ -49,20 +49,51 @@ enum _LibraryScope {
   final ReviewListFilter? filter;
 }
 
-/// 底部浮动 Tab 胶囊：距页面底部的外边距。
-const double _kFloatingTabsMargin = 12;
+/// 底部浮动 Tab 胶囊的派生留白指标（随胶囊实际渲染高度自动同步）。
+class _FloatingTabsMetrics {
+  const _FloatingTabsMetrics(this.barHeight);
 
-/// 底部浮动 Tab 胶囊占用的高度（内边距 + 胶囊高 38）。
-const double _kFloatingTabsHeight = 46;
+  final double barHeight;
 
-/// 滚动列表 / 网格底部预留高度：**小于胶囊占用高度**，让滚动到底时最后一行
-/// 也能部分位于胶囊之后（透过半透明玻璃可见），从而呈现「浮在内容上方」
-/// 而不是底部固定条的效果。
-const double _kFloatingTabsBottomPadding = _kFloatingTabsMargin + 22;
+  static const double margin = 12;
+  static const double defaultBarHeight = 46;
 
-/// 非滚动内容（空态 / 历史区）底部预留，避免被浮动胶囊压住。
-const double _kFloatingTabsBottomInset =
-    _kFloatingTabsMargin + _kFloatingTabsHeight + 14;
+  /// 滚动列表 / 网格底部预留高度：**小于胶囊占用高度**，让滚动到底时最后一行
+  /// 也能部分位于胶囊之后（透过半透明玻璃可见），呈现「浮在内容上方」的效果。
+  double get scrollBottomPadding => margin + barHeight * 0.48;
+
+  /// 非滚动内容（空态 / 错误 / 加载）底部预留，避免被浮动胶囊压住。
+  double get emptyBottomInset => margin + barHeight + 14;
+}
+
+/// 测量浮动胶囊渲染高度并通知更新（在 postFrame 中读取尺寸，避免布局期副作用）。
+class _MeasureHeight extends StatefulWidget {
+  const _MeasureHeight({required this.onMeasured, required this.child});
+
+  final ValueChanged<double> onMeasured;
+  final Widget child;
+
+  @override
+  State<_MeasureHeight> createState() => _MeasureHeightState();
+}
+
+class _MeasureHeightState extends State<_MeasureHeight> {
+  double? _lastHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final height = context.size?.height;
+      if (height == null || height <= 0) return;
+      if (_lastHeight == null || (height - _lastHeight!).abs() > 0.5) {
+        _lastHeight = height;
+        widget.onMeasured(height);
+      }
+    });
+    return widget.child;
+  }
+}
 
 /// 资料库：收藏（收藏夹）/ 播放列表 / 历史 三个 Tab。
 ///
@@ -83,6 +114,11 @@ class _CollectionPageState extends State<CollectionPage>
   /// 收藏页当前范围：我的评价 / 歌单 / 五个进度。
   _LibraryScope _scope = _LibraryScope.review;
 
+  final ValueNotifier<_FloatingTabsMetrics> _floatingMetrics =
+      ValueNotifier<_FloatingTabsMetrics>(
+        const _FloatingTabsMetrics(_FloatingTabsMetrics.defaultBarHeight),
+      );
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +128,7 @@ class _CollectionPageState extends State<CollectionPage>
 
   @override
   void dispose() {
+    _floatingMetrics.dispose();
     _tabController
       ..removeListener(_handleTabChange)
       ..dispose();
@@ -133,17 +170,18 @@ class _CollectionPageState extends State<CollectionPage>
       body: Stack(
         children: [
           Positioned.fill(
-            child: TabBarView(
-              controller: _tabController,
-              children: [
-                _buildFavoritesTab(context),
-                const _DedicatedPlaylistsTab(),
-                // 历史区网格底部留白与收藏列表一致：小于胶囊高度，滚动到底时
-                // 最后一行会部分位于半透明胶囊之后（浮在内容上）。
-                const HistorySection(
-                  bottomPadding: _kFloatingTabsBottomPadding,
-                ),
-              ],
+            child: ValueListenableBuilder<_FloatingTabsMetrics>(
+              valueListenable: _floatingMetrics,
+              builder: (context, metrics, _) => TabBarView(
+                controller: _tabController,
+                children: [
+                  _buildFavoritesTab(context, metrics),
+                  _DedicatedPlaylistsTab(metrics: metrics),
+                  // 历史区网格底部留白与收藏列表一致：小于胶囊高度，滚动到底时
+                  // 最后一行会部分位于半透明胶囊之后（浮在内容上）。
+                  HistorySection(bottomPadding: metrics.scrollBottomPadding),
+                ],
+              ),
             ),
           ),
           _buildFloatingTabs(context),
@@ -152,53 +190,38 @@ class _CollectionPageState extends State<CollectionPage>
     );
   }
 
-  /// 底部浮动常驻的胶囊切换：半透明玻璃（始终模糊，无实心背景/无阴影）。
+  /// 底部浮动常驻的胶囊切换：统一走 [GlassContainer.pill]（玻璃参数见 [AppGlass]）。
   ///
   /// 放在 [Stack] 中而不是 AppBar bottom / 列表底部，因此不随 Tab 内容滚动；
-  /// 左右留 16dp 边距、距底 12dp，水平居中，三个 Tab 的 key 与文案保持不变。
-  /// 不使用 [GlassContainer]（其在不支持模糊时回退为接近不透明的 surface
-  /// 色，在纯色页面上会变成「硬背景卡片」），这里始终用 BackdropFilter
-  /// 模糊并要求半透明着色，滚动内容经过胶囊下方时可见磨砂效果。
+  /// 支持“减少动态效果”与设置页毛玻璃开关降级。
   Widget _buildFloatingTabs(BuildContext context) {
     final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final tint = isDark
-        ? Colors.black.withValues(alpha: 0.30)
-        : Colors.white.withValues(alpha: 0.58);
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.92);
     return Positioned(
       left: 16,
       right: 16,
-      bottom: _kFloatingTabsMargin,
+      bottom: _FloatingTabsMetrics.margin,
       child: Center(
-        child: ClipRRect(
-          borderRadius: AppRadius.radiusPill,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-            child: DecoratedBox(
-              key: const ValueKey<String>('library-tab-floating'),
-              decoration: BoxDecoration(
-                color: tint,
-                borderRadius: AppRadius.radiusPill,
-                border: Border.all(color: borderColor, width: 0.8),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(4),
-                child: PillSegmented<int>(
-                  keyPrefix: 'library-tab',
-                  // 透明底让玻璃的半透明着色/模糊透出来。
-                  background: Colors.transparent,
-                  segments: const [
-                    PillSegment<int>(value: 0, label: '收藏'),
-                    PillSegment<int>(value: 1, label: '播放列表'),
-                    PillSegment<int>(value: 2, label: '历史'),
-                  ],
-                  selected: _index,
-                  onChanged: (value) => _tabController.animateTo(value),
-                ),
-              ),
+        child: _MeasureHeight(
+          onMeasured: (height) {
+            if ((height - _floatingMetrics.value.barHeight).abs() > 0.5) {
+              _floatingMetrics.value = _FloatingTabsMetrics(height);
+            }
+          },
+          child: GlassContainer.pill(
+            theme: theme,
+            surfaceKey: const ValueKey<String>('library-tab-floating'),
+            padding: const EdgeInsets.all(4),
+            child: PillSegmented<int>(
+              keyPrefix: 'library-tab',
+              // 透明底让玻璃的半透明着色/模糊透出来。
+              background: Colors.transparent,
+              segments: const [
+                PillSegment<int>(value: 0, label: '收藏'),
+                PillSegment<int>(value: 1, label: '播放列表'),
+                PillSegment<int>(value: 2, label: '历史'),
+              ],
+              selected: _index,
+              onChanged: (value) => _tabController.animateTo(value),
             ),
           ),
         ),
@@ -206,7 +229,10 @@ class _CollectionPageState extends State<CollectionPage>
     );
   }
 
-  Widget _buildFavoritesTab(BuildContext context) {
+  Widget _buildFavoritesTab(
+    BuildContext context,
+    _FloatingTabsMetrics metrics,
+  ) {
     final scope = _scope;
     final filter = scope.filter;
     // 收藏页范围与「我的评价 / 五个进度」同一行；「歌单」展示账号播放列表，
@@ -223,11 +249,11 @@ class _CollectionPageState extends State<CollectionPage>
         ),
         Expanded(
           child: filter == null
-              ? const _AccountPlaylistsView()
+              ? _AccountPlaylistsView(metrics: metrics)
               : ReviewListSection(
                   key: ValueKey<ReviewListFilter>(filter),
                   filter: filter,
-                  bottomPadding: _kFloatingTabsBottomInset,
+                  bottomPadding: metrics.emptyBottomInset,
                 ),
         ),
       ],
@@ -298,7 +324,9 @@ class _LibraryScopeChips extends StatelessWidget {
 /// 沿用原收藏页样式：标题 + 下拉菜单（切换歌单 / 新建 / 重命名 / 删除）+
 /// 下方作品卡片流。
 class _AccountPlaylistsView extends StatefulWidget {
-  const _AccountPlaylistsView();
+  const _AccountPlaylistsView({required this.metrics});
+
+  final _FloatingTabsMetrics metrics;
 
   @override
   State<_AccountPlaylistsView> createState() => _AccountPlaylistsViewState();
@@ -522,10 +550,14 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
         server.error == null) {
       _schedulePlaylists();
     }
+    final bottomInset = widget.metrics.emptyBottomInset;
+    Widget inset(Widget child) => Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: child,
+    );
     if (!loggedIn) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-        child: EmptyState(
+      return inset(
+        const EmptyState(
           key: ValueKey<String>('account-playlists-login'),
           title: '登录后查看账号歌单',
           icon: Icons.lock_outline_rounded,
@@ -533,25 +565,20 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
       );
     }
     if (server.isLoading && playlists.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-        child: LoadingView(message: '正在加载歌单…'),
-      );
+      return inset(const LoadingView(message: '正在加载歌单…'));
     }
     final error = server.error;
     if (error != null && playlists.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-        child: ErrorView(
+      return inset(
+        ErrorView(
           message: error,
           onRetry: () => unawaited(server.load(force: true)),
         ),
       );
     }
     if (playlists.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-        child: EmptyState(
+      return inset(
+        const EmptyState(
           key: ValueKey<String>('account-playlists-empty'),
           title: '还没有账号歌单',
           icon: Icons.queue_music_rounded,
@@ -593,14 +620,17 @@ class _AccountPlaylistsViewState extends State<_AccountPlaylistsView> {
       );
     }
     if (_works.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.only(bottom: _kFloatingTabsBottomInset),
-        child: EmptyState(title: '歌单还是空的', icon: Icons.queue_music_rounded),
+      return Padding(
+        padding: EdgeInsets.only(bottom: widget.metrics.emptyBottomInset),
+        child: const EmptyState(
+          title: '歌单还是空的',
+          icon: Icons.queue_music_rounded,
+        ),
       );
     }
     return WorkGrid(
       works: _works,
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, _kFloatingTabsBottomInset),
+      padding: EdgeInsets.fromLTRB(12, 4, 12, widget.metrics.emptyBottomInset),
       onTapWork: (work) => AppRoutes.openWork(context, work),
       onRefresh: () {
         final id = _selectedId;
@@ -717,7 +747,9 @@ class _AccountPlaylistHeader extends StatelessWidget {
 }
 
 class _DedicatedPlaylistsTab extends StatelessWidget {
-  const _DedicatedPlaylistsTab();
+  const _DedicatedPlaylistsTab({required this.metrics});
+
+  final _FloatingTabsMetrics metrics;
 
   @override
   Widget build(BuildContext context) {
@@ -765,9 +797,7 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
           child: playlists.isEmpty
               ? Padding(
                   // 空态整体上移，避免被底部浮动胶囊遮挡。
-                  padding: const EdgeInsets.only(
-                    bottom: _kFloatingTabsBottomInset,
-                  ),
+                  padding: EdgeInsets.only(bottom: metrics.emptyBottomInset),
                   child: EmptyState(
                     title: '还没有播放列表',
                     subtitle: '把多个作品里的文件收集成列表，可跨作品组合、随时调整顺序',
@@ -778,11 +808,11 @@ class _DedicatedPlaylistsTab extends StatelessWidget {
                 )
               : ReorderableListView.builder(
                   // 底部防遮挡：最后一张列表卡不被浮动胶囊压住。
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     12,
                     0,
                     12,
-                    _kFloatingTabsBottomPadding,
+                    metrics.scrollBottomPadding,
                   ),
                   buildDefaultDragHandles: false,
                   itemCount: playlists.length,
@@ -929,7 +959,7 @@ class _PlaylistCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     return Material(
       color: scheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(AppRadius.md),
+      borderRadius: AppRadius.radiusMd,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -970,9 +1000,7 @@ class _PlaylistCard extends StatelessWidget {
                             ),
                             decoration: BoxDecoration(
                               color: scheme.surfaceContainerHighest,
-                              borderRadius: BorderRadius.circular(
-                                AppRadius.pill,
-                              ),
+                              borderRadius: AppRadius.radiusPill,
                             ),
                             child: Text(
                               '跨作品',

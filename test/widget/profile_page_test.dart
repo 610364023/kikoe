@@ -1,7 +1,15 @@
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart'
-    show CircularProgressIndicator, Icons, Key, TextField;
+    show
+        Builder,
+        CircularProgressIndicator,
+        FittedBox,
+        Icons,
+        Key,
+        MediaQuery,
+        TextField,
+        TextScaler;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/ui/asr/asr_tasks_page.dart';
 import 'package:kikoe/ui/profile/profile_page.dart';
@@ -188,5 +196,38 @@ void main() {
     await settleRealAsync(tester, ms: 80);
     expect(tester.takeException(), isNull);
     expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('小屏 360x640 与 1.8x 字体缩放下无 overflow 且副标题不用 FittedBox', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: const ProfilePage(),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 10);
+    await settleRealAsync(tester, ms: 80);
+    expect(tester.takeException(), isNull);
+
+    expect(
+      find.ancestor(
+        of: find.textContaining('下载'),
+        matching: find.byType(FittedBox),
+      ),
+      findsNothing,
+    );
   });
 }

@@ -31,9 +31,40 @@ class _PlayerLyricsPreviewState extends State<PlayerLyricsPreview>
   static const double _travel = 34;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant PlayerLyricsPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.positionListenable.removeListener(
+        _onPositionChanged,
+      );
+      widget.controller.positionListenable.addListener(_onPositionChanged);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.positionListenable.removeListener(_onPositionChanged);
     _transition.dispose();
     super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final lyric = widget.controller.lyric;
+    if (lyric == null || lyric.cues.isEmpty || !lyric.isSynced || !mounted) {
+      return;
+    }
+    final nextCenter = lyric
+        .indexAt(widget.controller.position)
+        .clamp(0, lyric.cues.length - 1);
+    if (nextCenter != _renderedCenter) {
+      setState(() {});
+    }
   }
 
   void _syncCenter(int center) {
@@ -68,56 +99,58 @@ class _PlayerLyricsPreviewState extends State<PlayerLyricsPreview>
             : 1;
         _syncCenter(center);
 
-        return GestureDetector(
-          key: const Key('player-lyrics-preview'),
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: ShaderMask(
-            shaderCallback: (rect) => const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.transparent,
-                Colors.white,
-                Colors.white,
-                Colors.transparent,
-              ],
-              stops: [0, 0.18, 0.82, 1],
-            ).createShader(rect),
-            blendMode: BlendMode.dstIn,
-            child: AnimatedBuilder(
-              animation: _transition,
-              builder: (context, _) {
-                final t = Curves.easeOutCubic.transform(
-                  _transition.value.clamp(0.0, 1.0),
-                );
-                final previous = _previousCenter;
-                return Stack(
-                  alignment: Alignment.center,
-                  fit: StackFit.expand,
-                  children: [
-                    if (previous != null)
+        return RepaintBoundary(
+          child: GestureDetector(
+            key: const Key('player-lyrics-preview'),
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: ShaderMask(
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent,
+                ],
+                stops: [0, 0.18, 0.82, 1],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: AnimatedBuilder(
+                animation: _transition,
+                builder: (context, _) {
+                  final t = Curves.easeOutCubic.transform(
+                    _transition.value.clamp(0.0, 1.0),
+                  );
+                  final previous = _previousCenter;
+                  return Stack(
+                    alignment: Alignment.center,
+                    fit: StackFit.expand,
+                    children: [
+                      if (previous != null)
+                        _buildBlock(
+                          context,
+                          cues,
+                          previous,
+                          radius,
+                          opacity: 1 - t,
+                          translateY: -_direction * _travel * t,
+                        ),
                       _buildBlock(
                         context,
                         cues,
-                        previous,
+                        _renderedCenter ?? center,
                         radius,
-                        opacity: 1 - t,
-                        translateY: -_direction * _travel * t,
+                        opacity: previous == null ? 1 : t,
+                        translateY: previous == null
+                            ? 0
+                            : _direction * _travel * (1 - t),
                       ),
-                    _buildBlock(
-                      context,
-                      cues,
-                      _renderedCenter ?? center,
-                      radius,
-                      opacity: previous == null ? 1 : t,
-                      translateY: previous == null
-                          ? 0
-                          : _direction * _travel * (1 - t),
-                    ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         );

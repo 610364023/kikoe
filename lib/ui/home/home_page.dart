@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../app_services.dart';
 import '../../core/constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../../data/models/collection.dart';
 import '../../data/models/work.dart';
 import '../../services/tags/tag_catalog.dart';
@@ -398,20 +398,22 @@ class _HomePageState extends State<HomePage> {
     final pattern = RegExp(r'\$(tag|va|circle):([^$]+)\$');
     final catalog = context.read<TagCatalog>();
     final parsed = <TagSuggestion>[];
+    final seenDsl = <String>{};
     for (final match in pattern.allMatches(keyword)) {
       final type = TagSuggestionType.fromName(match.group(1));
       final name = match.group(2)!.trim();
       if (name.isEmpty) continue;
       // 历史里存的是搜索用原始名（可能是日语）；展示时换成用户语言的名称。
       final known = catalog.lookup(type, name);
-      parsed.add(
-        TagSuggestion(
-          name: name,
-          type: type,
-          displayName: known?.displayName,
-          aliases: known?.aliases ?? const [],
-        ),
+      final token = TagSuggestion(
+        name: name,
+        type: type,
+        displayName: known?.displayName,
+        aliases: known?.aliases ?? const [],
       );
+      if (seenDsl.add(token.dslQuery)) {
+        parsed.add(token);
+      }
     }
     final rest = keyword
         .replaceAll(pattern, ' ')
@@ -692,7 +694,7 @@ class _HomePageState extends State<HomePage> {
       curve: Curves.easeOutCubic,
       decoration: BoxDecoration(
         color: AppSurfaces.cardElevated(scheme),
-        borderRadius: BorderRadius.circular(AppRadius.lg),
+        borderRadius: AppRadius.radiusLg,
         border: Border.all(
           color: _showSuggestions
               ? scheme.primary.withValues(alpha: 0.55)
@@ -710,8 +712,8 @@ class _HomePageState extends State<HomePage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            height: 50,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 50),
             child: Row(
               children: [
                 const SizedBox(width: 2),
@@ -731,40 +733,43 @@ class _HomePageState extends State<HomePage> {
                     onPressed: _focusSearch,
                   ),
                 Expanded(
-                  child: Focus(
-                    onKeyEvent: _onSearchKey,
-                    child: TextField(
-                      key: const ValueKey('home-search-field'),
-                      controller: _searchText,
-                      focusNode: _searchFocus,
-                      textInputAction: TextInputAction.search,
-                      onChanged: (_) {
-                        setState(() {});
-                        _setSuggestionsVisible(true);
-                      },
-                      onSubmitted: (_) => _submitSearch(),
-                      onTap: () => _setSuggestionsVisible(true),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w500,
-                        color: scheme.onSurface,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '搜索',
-                        isDense: true,
-                        filled: false,
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 2,
-                          vertical: 10,
-                        ),
-                        hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: Focus(
+                      onKeyEvent: _onSearchKey,
+                      child: TextField(
+                        key: const ValueKey('home-search-field'),
+                        controller: _searchText,
+                        focusNode: _searchFocus,
+                        textInputAction: TextInputAction.search,
+                        onChanged: (_) {
+                          setState(() {});
+                          _setSuggestionsVisible(true);
+                        },
+                        onSubmitted: (_) => _submitSearch(),
+                        onTap: () => _setSuggestionsVisible(true),
+                        style: theme.textTheme.bodyMedium?.copyWith(
                           fontSize: 15,
-                          fontWeight: FontWeight.w400,
-                          color: scheme.onSurfaceVariant.withValues(
-                            alpha: 0.72,
+                          fontWeight: FontWeight.w500,
+                          color: scheme.onSurface,
+                        ),
+                        decoration: InputDecoration(
+                          hintText: '搜索',
+                          isDense: true,
+                          filled: false,
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 2,
+                            vertical: 10,
+                          ),
+                          hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w400,
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.72,
+                            ),
                           ),
                         ),
                       ),
@@ -818,40 +823,43 @@ class _HomePageState extends State<HomePage> {
               endIndent: 12,
               color: scheme.outlineVariant.withValues(alpha: 0.4),
             ),
-            SizedBox(
-              height: 44,
-              child: Row(
-                children: [
-                  const SizedBox(width: 12),
-                  Icon(
-                    Icons.sell_rounded,
-                    size: 15,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Row(
-                        children: [
-                          for (var i = 0; i < _tokens.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 6),
-                            Center(
-                              child: _SearchTokenChip(
-                                key: ValueKey<String>(
-                                  'home-token-${_tokens[i].name}',
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 12),
+                    Icon(
+                      Icons.sell_rounded,
+                      size: 15,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(right: 12),
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < _tokens.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              Center(
+                                child: _SearchTokenChip(
+                                  key: ValueKey<String>(
+                                    'home-token-${_tokens[i].type.name}:${_tokens[i].name}',
+                                  ),
+                                  token: _tokens[i],
+                                  onDeleted: () => _removeToken(_tokens[i]),
                                 ),
-                                token: _tokens[i],
-                                onDeleted: () => _removeToken(_tokens[i]),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -1046,7 +1054,7 @@ class _SearchTokenChip extends StatelessWidget {
       message: '删除标签',
       child: Material(
         color: scheme.primaryContainer,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.radiusPill,
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onDeleted,
@@ -1218,68 +1226,48 @@ class _FeedFloatingPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
-    final tint = isDark
-        ? Colors.black.withValues(alpha: 0.30)
-        : Colors.white.withValues(alpha: 0.58);
-    final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.92);
     final foreground = onTap == null
         ? scheme.primary.withValues(alpha: 0.55)
         : scheme.primary;
-    return ClipRRect(
-      borderRadius: AppRadius.radiusPill,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: tint,
-            borderRadius: AppRadius.radiusPill,
-            border: Border.all(color: borderColor, width: 0.8),
-          ),
-          child: Material(
-            type: MaterialType.transparency,
-            child: InkWell(
-              onTap: onTap,
-              borderRadius: AppRadius.radiusPill,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 9,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (loading)
-                      SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: foreground,
-                        ),
-                      )
-                    else
-                      Icon(icon, size: 18, color: foreground),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: foreground,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+    return GlassContainer.pill(
+      theme: theme,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppRadius.radiusPill,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (loading)
+                  SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: foreground,
                     ),
-                    if (trailingIcon != null)
-                      Icon(trailingIcon, size: 18, color: foreground),
-                  ],
+                  )
+                else
+                  Icon(icon, size: 18, color: foreground),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
-              ),
+                if (trailingIcon != null)
+                  Icon(trailingIcon, size: 18, color: foreground),
+              ],
             ),
           ),
         ),
@@ -1370,7 +1358,9 @@ class _SuggestionPanel extends StatelessWidget {
       for (final suggestion in suggestions) {
         addRow(
           _SuggestionRow(
-            key: ValueKey<String>('home-suggest-${suggestion.name}'),
+            key: ValueKey<String>(
+              'home-suggest-${suggestion.type.name}:${suggestion.name}',
+            ),
             icon: _suggestionIcon(suggestion.type),
             title: suggestion.title,
             trailing: suggestion.count > 0
@@ -1573,10 +1563,10 @@ class _SuggestionRow extends StatelessWidget {
     final scheme = theme.colorScheme;
     return InkWell(
       onTap: onTap,
-      child: SizedBox(
-        height: 50,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 50),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
           child: Row(
             children: [
               Icon(icon, size: 19, color: scheme.onSurfaceVariant),
@@ -1584,7 +1574,7 @@ class _SuggestionRow extends StatelessWidget {
               Expanded(
                 child: Text(
                   title,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(fontSize: 15),
                 ),
@@ -1799,7 +1789,7 @@ class _CardSkeleton extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppSurfaces.cardElevated(scheme),
-        borderRadius: BorderRadius.circular(AppRadius.md),
+        borderRadius: AppRadius.radiusMd,
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.55),
           width: 1,

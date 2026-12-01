@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/models/track.dart';
 import '../../data/models/work.dart';
 import '../common/states.dart';
@@ -158,7 +159,7 @@ class _WorkImageRailState extends State<WorkImageRail> {
               return GestureDetector(
                 onTap: () => _openGallery(context, images, index),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: AppRadius.radiusMd,
                   child: thumb,
                 ),
               );
@@ -326,7 +327,7 @@ class _ImageGalleryDialogState extends State<_ImageGalleryDialog> {
                 ),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: AppRadius.radiusPill,
                 ),
                 child: Text(
                   '${_index + 1} / ${widget.urls.length}',

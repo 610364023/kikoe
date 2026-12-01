@@ -2,6 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/data/models/playback_marker.dart';
 import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/state/playback/playback_controller.dart';
@@ -146,7 +147,7 @@ void main() {
   // 睡眠模式
   // ---------------------------------------------------------------------------
 
-  testWidgets('睡眠模式面板：暗色玻璃结构、标题、预设、操作与淡出开关', (tester) async {
+  testWidgets('睡眠模式面板：暗色玻璃结构、标题、分钟框、粗调/微调、操作与淡出开关', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpHost(tester);
     await openSleepSheet(tester);
@@ -163,14 +164,13 @@ void main() {
     expect(title.style?.color, Colors.white);
     expect(find.byKey(const Key('sleep-timer-close')), findsOneWidget);
 
-    // 预设与操作。
-    for (final minutes in SleepTimerSheet.presets) {
-      expect(
-        find.byKey(Key('sleep-timer-preset-$minutes')),
-        findsOneWidget,
-        reason: '缺少 $minutes 分钟预设',
-      );
-    }
+    // 分钟数框 + 粗调(±20) / 微调(±5) 步进按钮 + 应用按钮 + 操作行。
+    expect(find.byKey(const Key('sleep-timer-minutes-field')), findsOneWidget);
+    expect(find.byKey(const Key('sleep-timer-coarse-dec')), findsOneWidget);
+    expect(find.byKey(const Key('sleep-timer-fine-dec')), findsOneWidget);
+    expect(find.byKey(const Key('sleep-timer-fine-inc')), findsOneWidget);
+    expect(find.byKey(const Key('sleep-timer-coarse-inc')), findsOneWidget);
+    expect(find.byKey(const Key('sleep-timer-apply')), findsOneWidget);
     expect(find.text('播完当前曲目'), findsWidgets);
     expect(find.text('关闭睡眠'), findsOneWidget);
     expect(find.byKey(const Key('sleep-timer-end-of-track')), findsOneWidget);
@@ -186,19 +186,53 @@ void main() {
     expect(find.byKey(const Key('sleep-timer-sheet')), findsNothing);
   });
 
-  testWidgets('睡眠模式：选择预设应用到控制器并关闭面板', (tester) async {
+  testWidgets('睡眠模式：分钟数框与 20/5 分钟步进按钮联动并应用到控制器', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpHost(tester);
     await openSleepSheet(tester);
 
-    await tester.tap(find.byKey(const Key('sleep-timer-preset-15')));
+    String currentText() => tester
+        .widget<TextField>(find.byKey(const Key('sleep-timer-minutes-field')))
+        .controller!
+        .text;
+
+    expect(currentText(), '30');
+
+    // +20 分钟 -> 50，+5 分钟 -> 55，-20 分钟 -> 35，-5 分钟 -> 30。
+    await tester.tap(find.byKey(const Key('sleep-timer-coarse-inc')));
+    await tester.pump();
+    expect(currentText(), '50');
+
+    await tester.tap(find.byKey(const Key('sleep-timer-fine-inc')));
+    await tester.pump();
+    expect(currentText(), '55');
+
+    await tester.tap(find.byKey(const Key('sleep-timer-coarse-dec')));
+    await tester.pump();
+    expect(currentText(), '35');
+
+    await tester.tap(find.byKey(const Key('sleep-timer-fine-dec')));
+    await tester.pump();
+    expect(currentText(), '30');
+
+    // 手动输入 42 分钟后再 +5 -> 47 分钟并应用。
+    await tester.enterText(
+      find.byKey(const Key('sleep-timer-minutes-field')),
+      '42',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('sleep-timer-fine-inc')));
+    await tester.pump();
+    expect(currentText(), '47');
+
+    await tester.tap(find.byKey(const Key('sleep-timer-apply')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await tester.pump();
 
     expect(harness.playback.calls, contains('setSleepTimer:duration'));
     expect(harness.playback.sleepTimer.mode, SleepTimerMode.duration);
-    expect(harness.playback.sleepTimer.remaining, const Duration(minutes: 15));
+    expect(harness.playback.sleepTimer.remaining, const Duration(minutes: 47));
     expect(harness.playback.sleepTimer.fadeOut, harness.settings.sleepFadeOut);
     expect(find.byKey(const Key('sleep-timer-sheet')), findsNothing);
   });
@@ -412,5 +446,28 @@ void main() {
 
     await closeSheet(tester, const Key('marker-panel-close'));
     expect(find.byKey(const Key('marker-panel')), findsNothing);
+  });
+
+  testWidgets('播放弹层响应毛玻璃降级开关，移除 BackdropFilter 并保留暗色兜底遮罩', (tester) async {
+    AppEffects.glassEnabled = false;
+    addTearDown(() => AppEffects.glassEnabled = true);
+
+    harness.playback.seedPlayingTrack();
+    await pumpHost(tester);
+    await openSleepSheet(tester);
+
+    final sheet = find.byKey(const Key('sleep-timer-sheet'));
+    expect(sheet, findsOneWidget);
+    expect(find.byType(BackdropFilter), findsNothing);
+
+    final fallbackBoxes = tester
+        .widgetList<ColoredBox>(
+          find.ancestor(of: sheet, matching: find.byType(ColoredBox)),
+        )
+        .where((box) => box.color.a > 0.85)
+        .toList();
+    expect(fallbackBoxes, isNotEmpty);
+
+    await closeSheet(tester, const Key('sleep-timer-close'));
   });
 }

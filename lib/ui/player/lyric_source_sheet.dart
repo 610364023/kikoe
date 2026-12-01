@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -12,50 +11,21 @@ import '../../state/playback/playback_controller.dart';
 import '../asr/asr_sheet.dart';
 import '../common/states.dart';
 import 'player_common.dart';
+import 'player_sheet_style.dart';
 
 /// 「选择字幕」底部菜单：
 /// - 内嵌字幕 / ASR 歌词 / ASR 译文 / 关闭歌词（带语言标注）；
 /// - 生成 ASR 歌词；
 /// - 手动把 ASR 原文歌词翻译成用户语言，生成可切换的译文歌词。
 ///
-/// 浅色 App 下也使用暗色模糊层，避免亮白弹窗突兀。
+/// 浅色 App 下也使用暗色玻璃层，避免亮白弹窗突兀。
 Future<void> showLyricSourceSheet(
   BuildContext context,
   PlaybackController controller,
 ) async {
-  final baseTheme = Theme.of(context);
-  final darkTheme = ThemeData(
-    useMaterial3: true,
-    brightness: Brightness.dark,
-    colorScheme: ColorScheme.fromSeed(
-      seedColor: baseTheme.colorScheme.primary,
-      brightness: Brightness.dark,
-    ),
-    textTheme: baseTheme.textTheme,
-  );
-  final action = await showModalBottomSheet<_LyricSourceAction>(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: false,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    builder: (_) => Theme(
-      data: darkTheme,
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-          child: ColoredBox(
-            color: Colors.black.withValues(alpha: 0.78),
-            child: Material(
-              type: MaterialType.transparency,
-              child: _LyricSourceSheet(controller: controller),
-            ),
-          ),
-        ),
-      ),
-    ),
+  final action = await showPlayerGlassSheet<_LyricSourceAction>(
+    context,
+    builder: (_) => _LyricSourceSheet(controller: controller),
   );
   if (!context.mounted) return;
   switch (action) {

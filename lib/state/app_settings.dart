@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/constants.dart';
+import '../core/theme/glass.dart';
 import '../services/asr/asr_filetrans_models.dart';
 
 import 'package:uuid/uuid.dart';
@@ -56,7 +57,9 @@ class AppSettings extends ChangeNotifier {
         await prefs.setString(_storageKey, jsonEncode(values));
       } catch (_) {}
     }
-    return AppSettings._(prefs, values);
+    final settings = AppSettings._(prefs, values);
+    AppEffects.glassEnabled = settings.enableGlassEffects;
+    return settings;
   }
 
   Map<String, dynamic> get raw => Map.unmodifiable(_values);
@@ -80,6 +83,7 @@ class AppSettings extends ChangeNotifier {
       changed = true;
     }
     if (!changed) return;
+    AppEffects.glassEnabled = enableGlassEffects;
     _scheduleSave();
     notifyListeners();
   }
@@ -184,19 +188,19 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ---------------------------------------------------------------------------
-  // 浏览 / 列表
-  // ---------------------------------------------------------------------------
+  /// 是否启用毛玻璃模糊效果（关闭后降级为纯色背景以降低 GPU 合成开销）。
+  bool get enableGlassEffects => _values['enableGlassEffects'] != false;
 
-  /// 作品集展示布局：卡片流 / 列表。
-  WorkLayout get workLayout =>
-      WorkLayout.fromValue(_values['workLayout']?.toString());
-
-  set workLayout(WorkLayout value) {
-    _values['workLayout'] = value.value;
+  set enableGlassEffects(bool value) {
+    _values['enableGlassEffects'] = value;
+    AppEffects.glassEnabled = value;
     _scheduleSave();
     notifyListeners();
   }
+
+  // ---------------------------------------------------------------------------
+  // 浏览 / 列表
+  // ---------------------------------------------------------------------------
 
   int get pageSize => extra<int>('pageSize', ApiDefaults.pageSize);
 

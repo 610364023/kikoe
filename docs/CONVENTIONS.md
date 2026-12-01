@@ -45,9 +45,9 @@
   `AppTheme.brandFill(scheme)` + `AppTheme.onBrandFill(scheme)`（浅色模式为
   `primaryContainer` 淡粉、深色模式为 `primary` 浅粉），禁止在各页面硬编码粉色；
   文字 / 图标等前景强调仍用 `primary`（浅色模式 tone 40 深粉），以保证 ≥ 4.5:1 对比度。
-- 圆角：`AppRadius.xs/sm/md/lg/xl/pill`；间距：`AppSpacing`。
-- 文本：优先 `Theme.of(context).textTheme.*`；新增硬编码 `fontSize` 需说明理由。
-- 动画：`AnimationController` 必须 `dispose`；避免整页每帧 `setState`。
+- 圆角：`AppRadius.xs/sm/md/lg/xl/pill`（已移除重复 `AppSpacing.radius*`）；间距：`AppSpacing`；毛玻璃：`AppGlass` token + `GlassContainer` / `GlassContainer.pill` / `glassAppBar` / `showPlayerGlassSheet`（统一判断 `AppEffects.isGlassAvailable`）。
+- 文本：优先 `Theme.of(context).textTheme.*`；新增硬编码 `fontSize` 需说明理由；可变文本行用 `ConstrainedBox(minHeight: ...)` 而非固定 `SizedBox(height: ...)`，长副标题禁止用 `FittedBox(scaleDown)`。
+- 动画：`AnimationController` 必须 `dispose`；避免整页每帧 `setState`（高帧率位移/进度驱动使用局部 `ValueNotifier` / `ValueListenable` 并对跑马灯/背景/进度条加 `RepaintBoundary`）。
 - 列表：> 50 项用 `ListView.builder` / `SliverList`；图片传 `memCacheWidth`。
 - **作品卡片**：统一用 `WorkCard`（masonry 场景）；卡片**无阴影**，用 `outlineVariant` α0.55 的
   1px 淡描边；圆角 12、标题 13sp；信息区顺序固定为「编号 + 日期同一行（编号左、日期右）→ 标题 →
@@ -93,11 +93,7 @@
   同样套 `ClipRect`，动画未就绪时显示起点文本）；父级尺寸后置（首帧 0 宽/offstage）时必须重试
   测量并自动启动滚动，文本/样式/textScaler 变化需重测。因会重建 `AnimationController`，State 用
   `TickerProviderStateMixin`（不能用 SingleTicker 版本）。
-- **资料库底部浮动切换**：底部常驻胶囊使用**始终生效的 `BackdropFilter` + 半透明着色 + 细描边**
-  （不要用 `GlassContainer`：其不支持模糊时回退到接近不透明的 surface 色，在纯色页面上会变成
-  「硬背景卡片」）；**不使用阴影**；列表/网格内部底部留白要**小于胶囊占用高度**，滚动到底时
-  最后一行可部分位于胶囊之后（透过半透明玻璃可见），以形成「浮在内容上」的效果；空态用
-  非滚动内边距避免被遮挡。
+- **资料库底部浮动切换**：底部常驻胶囊统一走 `GlassContainer.pill`（`AppGlass.pillSigma = 26` + 半透明着色 + 细描边，无阴影）；启用毛玻璃且未开启系统「减少动态效果」时保持 `BackdropFilter` 透视模糊，降级时回退至 `AppGlass.pillFallbackTint`；列表/网格底部留白与空态内边距由实测胶囊高度动态派生，使正常滚动内容可在不产生硬编码耦合的前提下自然浮现于胶囊之后。
 - **图片翻译面板**：翻译结果必须与图片预览**并列同时展示**（`ImageTranslationPanel`）——竖屏
   图片在上 / 译文在下，横屏图片在左 / 译文在右；**禁止使用弹窗、BottomSheet 或任何遮挡图片的
   浮层**。展开 / 收起会改变 PageView 视口高度，需在帧末校准回当前页；切换图片时重建面板自动

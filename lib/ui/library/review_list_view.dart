@@ -182,7 +182,7 @@ class _ReviewListSectionState extends State<ReviewListSection> {
               key: const ValueKey<String>('review-sort-dropdown'),
               value: state.sort,
               isDense: true,
-              borderRadius: BorderRadius.circular(AppRadius.md),
+              borderRadius: AppRadius.radiusMd,
               style: theme.textTheme.labelMedium?.copyWith(
                 color: scheme.onSurface,
               ),

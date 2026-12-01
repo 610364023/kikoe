@@ -1,6 +1,19 @@
 import 'package:flutter/material.dart'
-    show AnimatedBuilder, Key, Scaffold, ShaderMask, Text;
+    show
+        AnimatedBuilder,
+        Builder,
+        IntrinsicHeight,
+        Key,
+        LinearProgressIndicator,
+        MediaQuery,
+        RepaintBoundary,
+        Scaffold,
+        ShaderMask,
+        Size,
+        Text,
+        TextScaler;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/ui/common/marquee_text.dart';
 import 'package:kikoe/ui/player/mini_player.dart';
 import 'package:kikoe/ui/player/player_page.dart';
 
@@ -157,5 +170,58 @@ void main() {
     await pumpMini(tester);
 
     expect(find.textContaining('雨夜咖啡馆'), findsOneWidget);
+  });
+
+  testWidgets('MiniPlayer 固定高度无 IntrinsicHeight、独立进度监听且 1.8x 不溢出', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    harness.playback.seedPlayingTrack();
+    harness.playback.seed(duration: const Duration(seconds: 100));
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: const Scaffold(body: MiniPlayer()),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.takeException(), isNull);
+    final miniFinder = find.byType(MiniPlayer);
+    expect(
+      find.descendant(of: miniFinder, matching: find.byType(IntrinsicHeight)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MarqueeText),
+        matching: find.byType(RepaintBoundary),
+      ),
+      findsWidgets,
+    );
+    expect(tester.getSize(miniFinder).height, inInclusiveRange(62.0, 66.0));
+
+    await harness.playback.seek(const Duration(seconds: 50));
+    await tester.pump();
+
+    final progress = tester.widget<LinearProgressIndicator>(
+      find.descendant(
+        of: miniFinder,
+        matching: find.byType(LinearProgressIndicator),
+      ),
+    );
+    expect(progress.value, closeTo(0.5, 0.01));
+    expect(tester.takeException(), isNull);
   });
 }

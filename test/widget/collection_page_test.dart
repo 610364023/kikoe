@@ -5,11 +5,16 @@ import 'package:flutter/material.dart'
         BackdropFilter,
         BoxDecoration,
         BoxShadow,
+        Builder,
         CircularProgressIndicator,
         DecoratedBox,
+        MediaQuery,
+        Size,
         TextField,
+        TextScaler,
         ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/data/models/dedicated_playlist.dart';
 import 'package:kikoe/data/models/review.dart';
 import 'package:kikoe/data/models/server_playlist.dart';
@@ -269,5 +274,48 @@ void main() {
     await pumpFrames(tester, count: 6);
     expect(find.textContaining('最近播放 · 1 条'), findsWidgets);
     expect(find.text(work.title), findsWidgets);
+  });
+
+  testWidgets('资料库浮动切换随毛玻璃开关降级且大字号下自适应留白不溢出', (tester) async {
+    AppEffects.glassEnabled = true;
+    addTearDown(() => AppEffects.glassEnabled = true);
+
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: const CollectionPage(),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester);
+    await flushTimers(tester);
+
+    expect(tester.takeException(), isNull);
+    final floatingTab = find.byKey(const ValueKey('library-tab-floating'));
+    expect(floatingTab, findsOneWidget);
+    expect(
+      find.ancestor(of: floatingTab, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+
+    harness.settings.enableGlassEffects = false;
+    await tester.pump();
+    expect(
+      find.ancestor(of: floatingTab, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    await flushTimers(tester);
   });
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:kikoe/app_services.dart';
 import 'package:kikoe/core/utils/subtitle_parser.dart';
 import 'package:kikoe/data/api/kikoeru_api.dart';
@@ -30,6 +31,12 @@ class FakePlaybackController extends PlaybackController {
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _buffered = Duration.zero;
+  final ValueNotifier<Duration> _positionNotifier = ValueNotifier<Duration>(
+    Duration.zero,
+  );
+  final ValueNotifier<Duration> _bufferedNotifier = ValueNotifier<Duration>(
+    Duration.zero,
+  );
   double _speed = 1;
   double _volume = 1;
   bool _hasError = false;
@@ -78,10 +85,25 @@ class FakePlaybackController extends PlaybackController {
   Duration get position => _position;
 
   @override
+  ValueListenable<Duration> get positionListenable => _positionNotifier;
+
+  @override
   Duration get duration => _duration;
 
   @override
   Duration get bufferedPosition => _buffered;
+
+  @override
+  ValueListenable<Duration> get bufferedPositionListenable => _bufferedNotifier;
+
+  void _syncProgressNotifiers() {
+    if (_positionNotifier.value != _position) {
+      _positionNotifier.value = _position;
+    }
+    if (_bufferedNotifier.value != _buffered) {
+      _bufferedNotifier.value = _buffered;
+    }
+  }
 
   @override
   double get speed => _speed;
@@ -200,6 +222,7 @@ class FakePlaybackController extends PlaybackController {
     if (currentWork != null) _currentWork = currentWork;
     if (lyric != null) _lyric = lyric;
     if (lyricSource != null) _lyricSource = lyricSource;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -223,6 +246,7 @@ class FakePlaybackController extends PlaybackController {
     _lyricSource = withLyric ? LyricSource.subtitle : LyricSource.none;
     _currentWork = TestData.work(0);
     _works[current.workId] = TestData.work(0);
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -270,6 +294,7 @@ class FakePlaybackController extends PlaybackController {
     _playing = _queue.isNotEmpty;
     _position = Duration.zero;
     _shuffle = shuffle;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -292,6 +317,7 @@ class FakePlaybackController extends PlaybackController {
       _playing = play;
     }
     _position = Duration.zero;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -314,6 +340,7 @@ class FakePlaybackController extends PlaybackController {
     _position = Duration.zero;
     _playing = true;
     _works[track.workId] ??= TestData.work(0, id: track.workId);
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -346,6 +373,7 @@ class FakePlaybackController extends PlaybackController {
     _current = _queue[_currentIndex];
     _duration = _current!.duration;
     _position = Duration.zero;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -357,6 +385,7 @@ class FakePlaybackController extends PlaybackController {
     _current = _queue[_currentIndex];
     _duration = _current!.duration;
     _position = Duration.zero;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -364,7 +393,7 @@ class FakePlaybackController extends PlaybackController {
   Future<void> seek(Duration position) async {
     calls.add('seek:${position.inMilliseconds}');
     _position = position;
-    notifyListeners();
+    _syncProgressNotifiers();
   }
 
   @override
@@ -400,6 +429,7 @@ class FakePlaybackController extends PlaybackController {
     calls.add('stop');
     _playing = false;
     _position = Duration.zero;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -412,6 +442,7 @@ class FakePlaybackController extends PlaybackController {
     _duration = _current!.duration;
     _position = Duration.zero;
     _playing = true;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -705,6 +736,7 @@ class FakePlaybackController extends PlaybackController {
     _position = Duration.zero;
     _duration = _current!.duration;
     _playing = true;
+    _syncProgressNotifiers();
     notifyListeners();
   }
 
@@ -728,5 +760,12 @@ class FakePlaybackController extends PlaybackController {
     final work = _currentWork;
     if (work == null) return null;
     return markerStore.exportToFile(workId: work.id);
+  }
+
+  @override
+  void dispose() {
+    _positionNotifier.dispose();
+    _bufferedNotifier.dispose();
+    super.dispose();
   }
 }

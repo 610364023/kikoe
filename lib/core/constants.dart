@@ -299,27 +299,6 @@ enum AudioQuality {
   final String value;
 }
 
-/// 作品集展示布局。
-enum WorkLayout {
-  /// 卡片流（网格）。
-  card('card', '卡片流'),
-
-  /// 列表（单列）。
-  list('list', '列表');
-
-  const WorkLayout(this.value, this.label);
-
-  final String value;
-  final String label;
-
-  static WorkLayout fromValue(String? raw) {
-    for (final layout in WorkLayout.values) {
-      if (layout.value == raw || layout.name == raw) return layout;
-    }
-    return WorkLayout.card;
-  }
-}
-
 /// 内置路径 / 存储键。
 class StorageKeys {
   StorageKeys._();
@@ -336,7 +315,7 @@ class StorageKeys {
   static const String secureServerUrl = 'server_url';
 }
 
-/// 通用 padding / 圆角，保证整个 App 的视觉节奏统一。
+/// 通用 padding，保证整个 App 的视觉节奏统一（圆角统一取 `AppRadius`）。
 class AppSpacing {
   AppSpacing._();
 
@@ -346,9 +325,5 @@ class AppSpacing {
   static const double lg = 16;
   static const double xl = 24;
   static const double xxl = 32;
-  static const double radiusSm = 8;
-  static const double radiusMd = 12;
-  static const double radiusLg = 16;
-  static const double radiusXl = 24;
   static const double pagePadding = 16;
 }

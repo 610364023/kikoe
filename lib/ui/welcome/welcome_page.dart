@@ -422,7 +422,7 @@ class _WelcomePageState extends State<WelcomePage> {
           surfaceTintColor: Colors.transparent,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: AppRadius.radiusLg,
             side: BorderSide(
               color: scheme.outlineVariant.withValues(alpha: 0.35),
               width: 0.8,
@@ -1247,7 +1247,7 @@ class _StepHeroBanner extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: scheme.primaryContainer.withValues(alpha: 0.4),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: AppRadius.radiusLg,
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.3),
           width: 0.8,

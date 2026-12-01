@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **915 / 915 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
-| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复，待下一版重新打包验证） |
+| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **928 / 928 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复与 UI/布局性能优化，待下一版重新打包验证） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
-| 文档更新时间 | 2026-12-01（五步欢迎引导页；修复播放页下滑时黑屏：`AppRoutes.player` 保持非不透明路由，下滑透出下层原界面；新增回归用例，测试 915 / 915） |
+| 文档更新时间 | 2026-12-01（UI 布局、性能与一致性优化：播放位置/缓冲/下滑手势独立 ValueNotifier、MiniPlayer 去 IntrinsicHeight、底栏去无效模糊、AppGlass 与毛玻璃降级开关、RepaintBoundary 隔离、WorkGrid 父约束分列、1.8x 大字号适配、详情栏过渡与文档对齐、死代码清理与 Typed ValueKey；测试 928 / 928） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -187,7 +187,7 @@ main()
 - **下滑退出**：`AppRoutes.player` 使用 `opaque: false` 的非不透明路由；页内跟手下滑（尚未触发路由反向动画）时下层 AppShell 保持渲染，透出原界面而不是黑屏；下层交互由路由 `ModalBarrier` 拦截。**不得改回默认不透明路由**。
 - 队列：长按拖动排序、更多菜单、左滑删除；无清空按钮；同作品不重复作品名。
 - 标记：A-B 单击三态；长按保存或打开暗色玻璃标记列表弹层；进度条标记吸附。
-- 睡眠模式：暗色玻璃底部弹层，预设/播完当前/关闭/淡出。
+- 睡眠模式：暗色玻璃底部弹层，分钟数框 + 左右双箭头粗调（20 分钟）+ 加减号微调（5 分钟）/ 播完当前 / 关闭 / 淡出。
 - 歌词：内嵌 VTT/LRC/SRT；ASR 歌词/译文切换；4 秒自动跟随；左右滑返回封面。
 
 ### 4.5 ASR 歌词
@@ -215,7 +215,7 @@ main()
 - **欢迎引导（`WelcomePage`）**：全新安装（本地设置为空、安全存储无账号/服务器、SQLite 与本地 store 无历史数据）冷启动直接进入 5 步引导（`1 / 5 · 登录` → `2 / 5 · 外观与隐私` → `3 / 5 · 播放与下载` → `4 / 5 · AI 翻译` → `5 / 5 · ASR 歌词`）；升级老用户自动跳过。首屏以登录框为主体、不堆砌“免登录”小字说明、服务器选择置于登录框下方；支持账号登录或 ASMR One 游客登录（自动推进）及直接点「下一步」或「跳过」继续；四个设置分类各自独立成页，配顶部说明卡片与逐项功能介绍（所有 API Key 均为普通单行文本框）；底栏置于 `Scaffold.bottomNavigationBar`；支持从「设置 → 关于 → 欢迎引导」随时重开。
 - 档案：紧凑账号卡（用户名 + **服务器 Endpoint** + 登录/退出）、四项统计、我的内容、数据、详细设置、版本页脚。
 - 设置单页分组：账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于（含「欢迎引导」重开入口）；卡片 + 图标标题 + 细分割线；无大面积灰字。
-- 外观：主题模式 / 主题色采用**标题一行、选项下一行**；主题模式 ChoiceChip 可换行，主题色 Wrap 色点。
+- 外观：主题模式 / 主题色采用**标题一行、选项下一行**；主题模式 ChoiceChip 可换行，主题色 Wrap 色点；支持「毛玻璃效果」开关（同步 `AppEffects.glassEnabledNotifier`）。
 - API Key 输入：普通单行文本（可粘贴），不得用密码框；登录密码仍密码框。
 - 版本：档案页脚 `v<version>`；关于页版本行 `v<version>`；APK 命名 `kikoe-<version>+<build>.apk`。
 
@@ -321,7 +321,7 @@ main()
 
 - 主题：Material 3；品牌种子色 `#F8BBD0`（淡粉）；品牌填充用
   `AppTheme.brandFill` / `onBrandFill`，禁止页面硬编码粉色。
-- 卡片大圆角 16 / 控件 12 / 小标签 6–8；设置卡片 18；详情/设置 AppBar 高斯模糊。
+- 卡片大圆角 16 / 控件 12 / 小标签 6–8；设置卡片 18；档案/设置/服务器 AppBar 高斯模糊（详情返回行使用纯色渐变过渡，不使用 `BackdropFilter`）；玻璃参数统一收口 `AppGlass`（`lib/core/theme/glass.dart`），并受「设置 → 外观 → 毛玻璃效果」与系统「减少动态效果」降级控制。
 - 表面：`AppSurfaces`；文字：`textTheme`；圆角：`AppRadius`；间距：`AppSpacing`。
 - UI 图标：Material Icons（无 SVG / CupertinoIcons / 自绘图标字体）。
 - 启动图标：Material Symbols earbuds，白色图形 + `#F8BBD0` 纯色背景，生成脚本
@@ -562,6 +562,32 @@ main()
   `KIKOE_TEST_SKIP_FONTS=1` 两种模式均通过）；`flutter analyze --no-fatal-infos`
   0 error / 0 warning。版本保持 `0.1.0-alpha.12+12`，本轮未重新构建 APK；
   现有 alpha.12 APK 不包含本修复。
+
+### 2026-12-01 · UI 布局、性能与一致性专项优化（alpha.12 代码线，未重新打包）
+- **播放与重建隔离**：`PlaybackController` 拆分 `positionListenable` /
+  `bufferedPositionListenable`（220ms 进度与缓冲不再触发整控制器通知）；
+  `PlayerPage` 下滑退出改由局部 `_pageDrag` `ValueNotifier` + `ValueListenableBuilder`
+  驱动，移除 `LayoutBuilder` 写 `_coverAreaHeight` 副作用，补充 `RepaintBoundary` 与切层
+  `IgnorePointer`/`ExcludeFocus`；`MiniPlayer` 移除 `IntrinsicHeight`，改用固定高度与
+  `Selector` + 跑马灯/进度条 `RepaintBoundary`。
+- **玻璃效果与性能降级**：新增 `AppGlass` 设计 token 与 `GlassContainer.pill`，
+  `AppEffects.glassEnabled` 升级为 `glassEnabledNotifier`，设置页外观分区新增
+  「毛玻璃效果」开关（`AppSettings.enableGlassEffects`），与系统「减少动态效果」共同控制
+  `BackdropFilter`；`AppShell` 底栏在不透明主体下移除无效模糊，改用半透明填充 + 顶边框；
+  `LyricSourceSheet` 与队列菜单统一复用 `showPlayerGlassSheet`；播放页右上角更多菜单
+  移除半透明全屏遮罩，菜单自身改用 `GlassContainer` 毛玻璃（降级回落不透明），
+  前置小图标左对齐、文字居中对齐。
+- **自适应布局与设计收敛**：`WorkSliverGrid` / `WorkGrid` 依据父约束宽度计算列数；
+  首页搜索/词条/联想行、通用 pill 与播放进度时间行改用可变最小高度与 `1.8×` 无溢出；
+  `CollectionPage` 浮动胶囊改由实测高度派生列表留白；`ProfilePage` 副标题移除 `FittedBox`
+  改自然换行；详情顶栏加速淡入；首页词条与联想键增加类型前缀防止同名冲突。
+- **清理与文档同步**：移除 `CategoryListPage`、`WorkLayout` / `WorkLayoutToggle` /
+  `WorkRail`、`AppSpacing.radius*`；封面左右滑实验手势抽离为 `CoverScrubHost`；
+  同步修正 §7.1 详情 AppBar 描述与各 docs 文档。
+- **质量**：新增 `test/widget/work_grid_test.dart` 并扩充 9 份 widget 测试（+13 用例）；
+  `dart format`、`flutter analyze --no-fatal-infos` 0 error/warning，
+  `flutter test` 在系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **928 / 928 全绿**。
+  本轮未重新构建 APK，版本保持 `0.1.0-alpha.12+12`。
 
 ---
 

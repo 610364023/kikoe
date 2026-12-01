@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart' hide RepeatMode;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:provider/provider.dart';
 
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/glass.dart';
 import '../../core/utils/format_utils.dart';
 import '../../data/models/playback_marker.dart';
 import '../../data/models/playback_track.dart';
@@ -28,7 +29,7 @@ import 'player_common.dart';
 import 'player_cover_area.dart';
 import 'player_lyrics_preview.dart';
 import 'player_queue_list.dart';
-import 'player_scrub_overlay.dart';
+import 'player_sheet_style.dart';
 import 'player_translated_text.dart';
 import 'sleep_timer_sheet.dart';
 
@@ -120,29 +121,12 @@ class _PlayerPageState extends State<PlayerPage>
   int _lyricsSwipeSign = 1;
   double _lyricsDragAccum = 0;
 
-  // 播放页下滑退出手势。
-  double _pageDragOffset = 0;
-  bool _pageDragging = false;
-
-  // 封面区左右滑动微调进度。
-  final GlobalKey _bottomControlsKey = GlobalKey();
-  double _coverAreaHeight = 1;
-  bool _scrubbing = false;
-  Duration _scrubOriginal = Duration.zero;
-  Duration _scrubTarget = Duration.zero;
-  bool _scrubWasPlaying = false;
-  double _scrubStartDx = 0;
-  double _scrubDx = 0;
-  int _scrubZone = 1;
-  DateTime _lastPreviewAt = DateTime.fromMillisecondsSinceEpoch(0);
-  int _previewToken = 0;
-
-  static const List<int> _scrubZoneSeconds = <int>[1, 5, 15];
-  static const List<String> _scrubZoneLabels = <String>[
-    '精细 · 1 秒/格',
-    '标准 · 5 秒/格',
-    '快速 · 15 秒/格',
-  ];
+  // 播放页下滑退出手势（独立通知，拖动时只移动位移层，不触发整页重建）。
+  final ValueNotifier<({double offset, bool dragging})> _pageDrag =
+      ValueNotifier<({double offset, bool dragging})>((
+        offset: 0,
+        dragging: false,
+      ));
 
   @override
   void initState() {
@@ -218,6 +202,7 @@ class _PlayerPageState extends State<PlayerPage>
   void dispose() {
     _controller?.removeListener(_handleControllerEvent);
     _lyricsSwipe.dispose();
+    _pageDrag.dispose();
     super.dispose();
   }
 
@@ -317,127 +302,23 @@ class _PlayerPageState extends State<PlayerPage>
   }
 
   // ---------------------------------------------------------------------------
-  // 封面区左右滑动微调进度
-  // ---------------------------------------------------------------------------
-
-  int _zoneForOffset(double localY) {
-    final ratio = (localY / math.max(_coverAreaHeight, 1)).clamp(0.0, 0.999);
-    if (ratio < 1 / 3) return 0;
-    if (ratio < 2 / 3) return 1;
-    return 2;
-  }
-
-  void _startScrub(PlaybackController controller, DragStartDetails details) {
-    if (_scrubbing) return;
-    _scrubWasPlaying = controller.isPlaying;
-    _scrubOriginal = controller.position;
-    _scrubTarget = _scrubOriginal;
-    _scrubStartDx = details.globalPosition.dx;
-    _scrubDx = 0;
-    _scrubZone = _zoneForOffset(details.localPosition.dy);
-    _scrubbing = true;
-    if (_scrubWasPlaying) unawaited(controller.pause());
-    unawaited(HapticFeedback.selectionClick());
-    setState(() {});
-  }
-
-  void _updateScrub(PlaybackController controller, DragUpdateDetails details) {
-    if (!_scrubbing) return;
-    final zone = _zoneForOffset(details.localPosition.dy);
-    final dx = details.globalPosition.dx - _scrubStartDx;
-    final ticks = (dx / kScrubTickSpacing).round();
-    final total = controller.duration;
-    final adjust = Duration(seconds: ticks * _scrubZoneSeconds[zone]);
-    var target = _scrubOriginal + adjust;
-    if (target < Duration.zero) target = Duration.zero;
-    if (total > Duration.zero && target > total) target = total;
-    if (dx == _scrubDx && zone == _scrubZone) return;
-    setState(() {
-      _scrubDx = dx;
-      _scrubZone = zone;
-      _scrubTarget = target;
-    });
-    _maybePreviewScrub(controller);
-  }
-
-  /// 拖动中约每 300ms 做一次「seek + 短暂播放」的实时音频预览。
-  void _maybePreviewScrub(PlaybackController controller) {
-    final now = DateTime.now();
-    if (now.difference(_lastPreviewAt).inMilliseconds < 300) return;
-    _lastPreviewAt = now;
-    final token = ++_previewToken;
-    final target = _scrubTarget;
-    unawaited(() async {
-      try {
-        await controller.seek(target);
-        if (!mounted || !_scrubbing || token != _previewToken) return;
-        await controller.play();
-      } catch (_) {
-        return;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 320));
-      if (!mounted || !_scrubbing || token != _previewToken) return;
-      await controller.pause();
-    }());
-  }
-
-  void _finishScrub(PlaybackController controller, DragEndDetails details) {
-    if (!_scrubbing) return;
-    _previewToken++;
-    final bottomRect = _bottomControlsRect();
-    final cancelled =
-        bottomRect != null && bottomRect.contains(details.globalPosition);
-    final target = cancelled ? _scrubOriginal : _scrubTarget;
-    _scrubbing = false;
-    setState(() {});
-    unawaited(controller.seek(target));
-    if (_scrubWasPlaying) unawaited(controller.play());
-    unawaited(HapticFeedback.lightImpact());
-  }
-
-  void _cancelScrub(PlaybackController controller) {
-    if (!_scrubbing) return;
-    _previewToken++;
-    _scrubbing = false;
-    setState(() {});
-    unawaited(controller.seek(_scrubOriginal));
-    if (_scrubWasPlaying) unawaited(controller.play());
-  }
-
-  Rect? _bottomControlsRect() {
-    final bottomContext = _bottomControlsKey.currentContext;
-    if (bottomContext == null) return null;
-    final renderObject = bottomContext.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.hasSize) return null;
-    return renderObject.localToGlobal(Offset.zero) & renderObject.size;
-  }
-
-  String _formatScrubDelta(Duration value) {
-    if (value == Duration.zero) return '±00:00';
-    final sign = value.isNegative ? '-' : '+';
-    return '$sign${FormatUtils.duration(value.abs())}';
-  }
-
-  // ---------------------------------------------------------------------------
   // 页面下滑退出（配合 AppRoutes 的上滑进入路由）
   // ---------------------------------------------------------------------------
 
   Future<void> _endPageDrag(BuildContext context, double velocityY) async {
+    final current = _pageDrag.value;
     final height = MediaQuery.sizeOf(context).height;
-    final shouldPop = _pageDragOffset > height * 0.16 || velocityY > 700;
+    final shouldPop = current.offset > height * 0.16 || velocityY > 700;
     if (!shouldPop) {
-      setState(() {
-        _pageDragging = false;
-        _pageDragOffset = 0;
-      });
+      _pageDrag.value = (offset: 0, dragging: false);
       return;
     }
     // 保持手指拖出的位移，交给路由反向动画继续下滑，避免回弹抖动。
-    setState(() => _pageDragging = false);
+    _pageDrag.value = (offset: current.offset, dragging: false);
     final navigator = Navigator.of(context);
     final popped = await navigator.maybePop();
     if (!popped && mounted) {
-      setState(() => _pageDragOffset = 0);
+      _pageDrag.value = (offset: 0, dragging: false);
     }
   }
 
@@ -530,10 +411,12 @@ class _PlayerPageState extends State<PlayerPage>
                                         -24 * t * _lyricsSwipeSign,
                                         0,
                                       ),
-                                      child: _buildCoverMiddle(
-                                        context,
-                                        controller,
-                                        compact: compact,
+                                      child: RepaintBoundary(
+                                        child: _buildCoverMiddle(
+                                          context,
+                                          controller,
+                                          compact: compact,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -550,10 +433,12 @@ class _PlayerPageState extends State<PlayerPage>
                                         (1 - t) * width * _lyricsSwipeSign,
                                         0,
                                       ),
-                                      child: _buildLyricsMiddle(
-                                        context,
-                                        controller,
-                                        compact: compact,
+                                      child: RepaintBoundary(
+                                        child: _buildLyricsMiddle(
+                                          context,
+                                          controller,
+                                          compact: compact,
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -578,7 +463,8 @@ class _PlayerPageState extends State<PlayerPage>
       );
     }
 
-    // 队列页 ↔ 播放主体切换：淡入 + 轻微水平滑入，避免整块界面瞬间跳变。
+    // 队列页 ↔ 播放主体切换：淡入 + 轻微水平滑入，避免整块界面瞬间跳变；
+    // 退出的旧子树屏蔽触摸/焦点且包入 RepaintBoundary，减少过渡期重绘与误触。
     final body = AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
       reverseDuration: const Duration(milliseconds: 220),
@@ -586,7 +472,11 @@ class _PlayerPageState extends State<PlayerPage>
       switchOutCurve: Curves.easeInCubic,
       layoutBuilder: (currentChild, previousChildren) => Stack(
         fit: StackFit.expand,
-        children: [...previousChildren, if (currentChild != null) currentChild],
+        children: [
+          for (final prev in previousChildren)
+            IgnorePointer(child: ExcludeFocus(child: prev)),
+          if (currentChild != null) currentChild,
+        ],
       ),
       transitionBuilder: (child, animation) {
         final curve = CurvedAnimation(
@@ -604,7 +494,7 @@ class _PlayerPageState extends State<PlayerPage>
           ),
         );
       },
-      child: KeyedSubtree(
+      child: RepaintBoundary(
         key: ValueKey<String>(_queueMode ? 'queue' : 'player'),
         child: bodyContent,
       ),
@@ -630,32 +520,44 @@ class _PlayerPageState extends State<PlayerPage>
     final lyricsOpen = _lyricsMode;
     final hasInnerLayer = overlayOpen || lyricsOpen;
     Widget page;
-    if (overlayOpen || _lyricsSwipe.value > 0.001) {
+    if (overlayOpen || lyricsOpen) {
       page = themed;
     } else {
-      // 封面模式下支持下滑手势退出播放页（上滑进入由路由负责）。
-      final height = MediaQuery.sizeOf(context).height;
-      page = AnimatedSlide(
-        offset: Offset(0, (_pageDragOffset / height).clamp(0.0, 1.0)),
-        duration: _pageDragging
-            ? Duration.zero
-            : const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onVerticalDragStart: (_) => setState(() => _pageDragging = true),
-          onVerticalDragUpdate: (details) {
-            final delta = details.delta.dy;
-            if (delta <= 0 && _pageDragOffset <= 0) return;
-            setState(() {
-              _pageDragOffset = math.max(0, _pageDragOffset + delta);
-            });
-          },
-          onVerticalDragCancel: () => _endPageDrag(context, 0),
-          onVerticalDragEnd: (details) =>
-              _endPageDrag(context, details.primaryVelocity ?? 0),
-          child: themed,
-        ),
+      // 封面模式下支持下滑手势退出播放页（上滑进入由路由负责）：
+      // 位移层通过 ValueNotifier 局部驱动，拖动每帧不再重建整页树。
+      final dragChild = GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragStart: (_) {
+          _pageDrag.value = (offset: _pageDrag.value.offset, dragging: true);
+        },
+        onVerticalDragUpdate: (details) {
+          final delta = details.delta.dy;
+          final current = _pageDrag.value;
+          if (delta <= 0 && current.offset <= 0) return;
+          _pageDrag.value = (
+            offset: math.max(0, current.offset + delta),
+            dragging: true,
+          );
+        },
+        onVerticalDragCancel: () => _endPageDrag(context, 0),
+        onVerticalDragEnd: (details) =>
+            _endPageDrag(context, details.primaryVelocity ?? 0),
+        child: themed,
+      );
+      page = ValueListenableBuilder<({double offset, bool dragging})>(
+        valueListenable: _pageDrag,
+        child: dragChild,
+        builder: (context, drag, child) {
+          final height = MediaQuery.sizeOf(context).height;
+          return AnimatedSlide(
+            offset: Offset(0, (drag.offset / height).clamp(0.0, 1.0)),
+            duration: drag.dragging
+                ? Duration.zero
+                : const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: child,
+          );
+        },
       );
     }
 
@@ -821,7 +723,7 @@ class _PlayerPageState extends State<PlayerPage>
     ];
   }
 
-  /// 沉浸式更多菜单：暗色圆角面板 + 普通遮罩（不做全屏模糊）。
+  /// 沉浸式更多菜单：自身背景采用暗色毛玻璃（降级时回落不透明），无全屏遮罩。
   Future<void> _showMoreMenu(
     BuildContext context,
     PlaybackController controller,
@@ -831,7 +733,7 @@ class _PlayerPageState extends State<PlayerPage>
       context: context,
       barrierDismissible: true,
       barrierLabel: '更多',
-      barrierColor: Colors.black.withValues(alpha: 0.32),
+      barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 180),
       pageBuilder: (dialogContext, _, __) {
         return Align(
@@ -839,43 +741,62 @@ class _PlayerPageState extends State<PlayerPage>
           child: SafeArea(
             child: Padding(
               padding: const EdgeInsets.only(top: 50, right: 12),
-              child: Material(
+              child: GlassContainer(
                 key: const Key('player-more-menu'),
-                color: Colors.black.withValues(alpha: 0.86),
-                elevation: 0,
-                borderRadius: BorderRadius.circular(18),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final item in _moreMenuItems(controller))
-                        InkWell(
-                          key: Key('player-more-${item.$3.name}'),
-                          onTap: () => Navigator.of(dialogContext).pop(item.$3),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 11,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(item.$1, size: 19, color: Colors.white70),
-                                const SizedBox(width: 10),
-                                Text(
-                                  item.$2,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                  ),
+                blurSigma: AppGlass.sheetSigma,
+                tint: Colors.black.withValues(alpha: 0.62),
+                fallbackTint: const Color(0xFF1C1C22),
+                borderRadius: AppRadius.radiusLg,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  width: 0.8,
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: IntrinsicWidth(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final item in _moreMenuItems(controller))
+                            InkWell(
+                              key: Key('player-more-${item.$3.name}'),
+                              onTap: () =>
+                                  Navigator.of(dialogContext).pop(item.$3),
+                              borderRadius: AppRadius.radiusMd,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
                                 ),
-                              ],
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      item.$1,
+                                      size: 18,
+                                      color: Colors.white70,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        item.$2,
+                                        textAlign: TextAlign.center,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                              color: Colors.white,
+                                              fontSize: 14,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -1000,8 +921,8 @@ class _PlayerPageState extends State<PlayerPage>
 
   /// 封面窗口：按真实比例完整显示；切歌时做淡入+缩放过渡。
   ///
-  /// 本轮**暂时禁用**封面左右滑动微调（实现保留，外层用 [IgnorePointer]
-  /// 关闭手势），恢复时去掉 IgnorePointer 即可。
+  /// 封面左右滑动微调实验组件已抽离至 `CoverScrubHost`（见 `player_scrub_overlay.dart`），
+  /// 当前因手势冲突未启用，避免每帧无意义构建 `IgnorePointer` + `LayoutBuilder`。
   Widget _buildCoverWindow(
     BuildContext context,
     PlaybackController controller,
@@ -1020,42 +941,7 @@ class _PlayerPageState extends State<PlayerPage>
       ),
       child: KeyedSubtree(
         key: ValueKey<String>(track?.trackKey ?? 'none'),
-        child: LayoutBuilder(
-          builder: (context, coverConstraints) {
-            _coverAreaHeight = coverConstraints.maxHeight;
-            return IgnorePointer(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onHorizontalDragStart: (details) =>
-                    _startScrub(controller, details),
-                onHorizontalDragUpdate: (details) =>
-                    _updateScrub(controller, details),
-                onHorizontalDragEnd: (details) =>
-                    _finishScrub(controller, details),
-                onHorizontalDragCancel: () => _cancelScrub(controller),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    PlayerCoverArea(controller: controller),
-                    if (_scrubbing)
-                      IgnorePointer(
-                        child: PlayerScrubOverlay(
-                          controller: controller,
-                          dx: _scrubDx,
-                          zoneLabel: _scrubZoneLabels[_scrubZone],
-                          target: _scrubTarget,
-                          original: _scrubOriginal,
-                          deltaLabel: _formatScrubDelta(
-                            _scrubTarget - _scrubOriginal,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
+        child: PlayerCoverArea(controller: controller),
       ),
     );
   }
@@ -1089,7 +975,6 @@ class _PlayerPageState extends State<PlayerPage>
     required bool compact,
   }) {
     return Container(
-      key: _bottomControlsKey,
       padding: EdgeInsets.fromLTRB(18, compact ? 0 : 2, 18, compact ? 6 : 10),
       child: Column(
         key: const Key('player-bottom-controls'),
@@ -1216,65 +1101,41 @@ class _PlayerPageState extends State<PlayerPage>
     int index,
   ) async {
     if (index < 0 || index >= controller.queue.length) return;
-    final baseTheme = Theme.of(context);
-    final dark = ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: baseTheme.colorScheme.primary,
-        brightness: Brightness.dark,
-      ),
-      textTheme: baseTheme.textTheme,
-    );
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      showDragHandle: false,
-      builder: (_) => Theme(
-        data: dark,
-        child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-            child: Material(
-              color: Colors.black.withValues(alpha: 0.82),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    ListTile(
-                      key: const Key('player-queue-menu-next'),
-                      leading: const Icon(Icons.playlist_play_rounded),
-                      title: const Text('下一首播放'),
-                      onTap: () => Navigator.of(context).pop('next'),
-                    ),
-                    ListTile(
-                      key: const Key('player-queue-menu-up'),
-                      enabled: index > 0,
-                      leading: const Icon(Icons.arrow_upward_rounded),
-                      title: const Text('上移'),
-                      onTap: () => Navigator.of(context).pop('up'),
-                    ),
-                    ListTile(
-                      key: const Key('player-queue-menu-down'),
-                      enabled: index < controller.queue.length - 1,
-                      leading: const Icon(Icons.arrow_downward_rounded),
-                      title: const Text('下移'),
-                      onTap: () => Navigator.of(context).pop('down'),
-                    ),
-                    ListTile(
-                      key: const Key('player-queue-menu-remove'),
-                      leading: const Icon(Icons.delete_outline_rounded),
-                      title: const Text('从队列移除'),
-                      onTap: () => Navigator.of(context).pop('remove'),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
-              ),
+    final action = await showPlayerGlassSheet<String>(
+      context,
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('player-queue-menu-next'),
+              leading: const Icon(Icons.playlist_play_rounded),
+              title: const Text('下一首播放'),
+              onTap: () => Navigator.of(sheetContext).pop('next'),
             ),
-          ),
+            ListTile(
+              key: const Key('player-queue-menu-up'),
+              enabled: index > 0,
+              leading: const Icon(Icons.arrow_upward_rounded),
+              title: const Text('上移'),
+              onTap: () => Navigator.of(sheetContext).pop('up'),
+            ),
+            ListTile(
+              key: const Key('player-queue-menu-down'),
+              enabled: index < controller.queue.length - 1,
+              leading: const Icon(Icons.arrow_downward_rounded),
+              title: const Text('下移'),
+              onTap: () => Navigator.of(sheetContext).pop('down'),
+            ),
+            ListTile(
+              key: const Key('player-queue-menu-remove'),
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: const Text('从队列移除'),
+              onTap: () => Navigator.of(sheetContext).pop('remove'),
+            ),
+            const SizedBox(height: 8),
+          ],
         ),
       ),
     );
@@ -1898,7 +1759,7 @@ class _RoundAction extends StatelessWidget {
                     ),
                     decoration: BoxDecoration(
                       color: theme.colorScheme.primary,
-                      borderRadius: BorderRadius.circular(999),
+                      borderRadius: AppRadius.radiusPill,
                     ),
                     child: Text(
                       badge!,
@@ -1946,10 +1807,17 @@ class _ProgressRowState extends State<_ProgressRow> {
 
   @override
   Widget build(BuildContext context) {
-    // 标记变化（新增/删除/重命名）时刷新进度条上的标记与吸附信息。
-    return ListenableBuilder(
-      listenable: widget.controller.markerStore,
-      builder: (context, _) => _buildRow(context),
+    // 独立订阅位置 / 缓冲 / 标记与控制器，避免位置高频推进触发整页重建。
+    return RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: Listenable.merge([
+          widget.controller,
+          widget.controller.positionListenable,
+          widget.controller.bufferedPositionListenable,
+          widget.controller.markerStore,
+        ]),
+        builder: (context, _) => _buildRow(context),
+      ),
     );
   }
 
@@ -1976,191 +1844,196 @@ class _ProgressRowState extends State<_ProgressRow> {
 
     return SizedBox(
       height: 40,
-      child: Row(
-        children: [
-          SizedBox(
-            width: 44,
-            child: Text(
-              FormatUtils.duration(displayed),
-              textAlign: TextAlign.left,
-              style: timeStyle,
+      child: MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.3,
+        child: Row(
+          children: [
+            SizedBox(
+              width: 44,
+              child: Text(
+                FormatUtils.duration(displayed),
+                textAlign: TextAlign.left,
+                style: timeStyle,
+              ),
             ),
-          ),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                const trackInset = _sliderTrackInset;
-                final usable = math.max(width - trackInset * 2, 1.0);
-                return Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // 用户标记：时间段用色带，时间点用细竖线。
-                    for (final marker in markers)
-                      if (marker.isSegment)
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  const trackInset = _sliderTrackInset;
+                  final usable = math.max(width - trackInset * 2, 1.0);
+                  return Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      // 用户标记：时间段用色带，时间点用细竖线。
+                      for (final marker in markers)
+                        if (marker.isSegment)
+                          Positioned(
+                            key: Key('progress-marker-${marker.id}'),
+                            left: trackInset + ratio(marker.start) * usable,
+                            width: math.max(
+                              (ratio(marker.end!) - ratio(marker.start)) *
+                                  usable,
+                              1.0,
+                            ),
+                            child: IgnorePointer(
+                              child: Container(
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.tertiary.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ),
+                          )
+                        else
+                          Positioned(
+                            key: Key('progress-marker-${marker.id}'),
+                            left:
+                                trackInset + ratio(marker.start) * usable - 1.0,
+                            child: IgnorePointer(
+                              child: Container(
+                                width: 2,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.tertiary.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  borderRadius: BorderRadius.circular(1),
+                                ),
+                              ),
+                            ),
+                          ),
+                      if (loop.isComplete)
                         Positioned(
-                          key: Key('progress-marker-${marker.id}'),
-                          left: trackInset + ratio(marker.start) * usable,
+                          key: const Key('progress-ab-band'),
+                          left: trackInset + ratio(loop.a!) * usable,
                           width: math.max(
-                            (ratio(marker.end!) - ratio(marker.start)) * usable,
+                            (ratio(loop.b!) - ratio(loop.a!)) * usable,
                             1.0,
                           ),
                           child: IgnorePointer(
                             child: Container(
-                              height: 4,
+                              height: 6,
                               decoration: BoxDecoration(
-                                color: theme.colorScheme.tertiary.withValues(
-                                  alpha: 0.35,
+                                color: Colors.orangeAccent.withValues(
+                                  alpha: 0.28,
                                 ),
-                                borderRadius: BorderRadius.circular(2),
+                                borderRadius: BorderRadius.circular(3),
                               ),
                             ),
                           ),
-                        )
-                      else
+                        ),
+                      SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          trackHeight: 3,
+                          activeTrackColor: Colors.white,
+                          inactiveTrackColor: Colors.white.withValues(
+                            alpha: 0.22,
+                          ),
+                          secondaryActiveTrackColor: Colors.white.withValues(
+                            alpha: 0.45,
+                          ),
+                          thumbColor: Colors.white,
+                          overlayColor: Colors.white24,
+                          thumbShape: const RoundSliderThumbShape(
+                            enabledThumbRadius: 6,
+                          ),
+                          overlayShape: const RoundSliderOverlayShape(
+                            overlayRadius: 14,
+                          ),
+                        ),
+                        child: Slider(
+                          key: const Key('player-seek'),
+                          min: 0,
+                          max: totalMs.toDouble(),
+                          value: valueMs,
+                          secondaryTrackValue: bufferedMs,
+                          onChangeStart: _updateDrag,
+                          onChanged: _updateDrag,
+                          onChangeEnd: (value) {
+                            final target = _snappedMarker == null
+                                ? Duration(milliseconds: value.round())
+                                : _dragValue;
+                            setState(() {
+                              _dragging = false;
+                              _dragValue = Duration.zero;
+                              _snappedMarker = null;
+                            });
+                            unawaited(controller.seek(target));
+                          },
+                        ),
+                      ),
+                      if (loop.a != null)
                         Positioned(
-                          key: Key('progress-marker-${marker.id}'),
-                          left: trackInset + ratio(marker.start) * usable - 1.0,
+                          key: const Key('progress-ab-a'),
+                          left: trackInset + ratio(loop.a!) * usable - 7,
+                          top: 0,
+                          bottom: 0,
+                          child: _AbMarker(
+                            enabled: loop.enabled,
+                            label: 'A',
+                            color: Colors.amber,
+                          ),
+                        ),
+                      if (loop.b != null)
+                        Positioned(
+                          key: const Key('progress-ab-b'),
+                          left: trackInset + ratio(loop.b!) * usable - 7,
+                          top: 0,
+                          bottom: 0,
+                          child: _AbMarker(
+                            enabled: loop.enabled,
+                            label: 'B',
+                            color: Colors.orangeAccent,
+                          ),
+                        ),
+                      if (_snappedMarker != null)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
                           child: IgnorePointer(
-                            child: Container(
-                              width: 2,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: theme.colorScheme.tertiary.withValues(
-                                  alpha: 0.8,
+                            child: Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1,
                                 ),
-                                borderRadius: BorderRadius.circular(1),
-                              ),
-                            ),
-                          ),
-                        ),
-                    if (loop.isComplete)
-                      Positioned(
-                        key: const Key('progress-ab-band'),
-                        left: trackInset + ratio(loop.a!) * usable,
-                        width: math.max(
-                          (ratio(loop.b!) - ratio(loop.a!)) * usable,
-                          1.0,
-                        ),
-                        child: IgnorePointer(
-                          child: Container(
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: Colors.orangeAccent.withValues(
-                                alpha: 0.28,
-                              ),
-                              borderRadius: BorderRadius.circular(3),
-                            ),
-                          ),
-                        ),
-                      ),
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        activeTrackColor: Colors.white,
-                        inactiveTrackColor: Colors.white.withValues(
-                          alpha: 0.22,
-                        ),
-                        secondaryActiveTrackColor: Colors.white.withValues(
-                          alpha: 0.45,
-                        ),
-                        thumbColor: Colors.white,
-                        overlayColor: Colors.white24,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 6,
-                        ),
-                        overlayShape: const RoundSliderOverlayShape(
-                          overlayRadius: 14,
-                        ),
-                      ),
-                      child: Slider(
-                        key: const Key('player-seek'),
-                        min: 0,
-                        max: totalMs.toDouble(),
-                        value: valueMs,
-                        secondaryTrackValue: bufferedMs,
-                        onChangeStart: _updateDrag,
-                        onChanged: _updateDrag,
-                        onChangeEnd: (value) {
-                          final target = _snappedMarker == null
-                              ? Duration(milliseconds: value.round())
-                              : _dragValue;
-                          setState(() {
-                            _dragging = false;
-                            _dragValue = Duration.zero;
-                            _snappedMarker = null;
-                          });
-                          unawaited(controller.seek(target));
-                        },
-                      ),
-                    ),
-                    if (loop.a != null)
-                      Positioned(
-                        key: const Key('progress-ab-a'),
-                        left: trackInset + ratio(loop.a!) * usable - 7,
-                        top: 0,
-                        bottom: 0,
-                        child: _AbMarker(
-                          enabled: loop.enabled,
-                          label: 'A',
-                          color: Colors.amber,
-                        ),
-                      ),
-                    if (loop.b != null)
-                      Positioned(
-                        key: const Key('progress-ab-b'),
-                        left: trackInset + ratio(loop.b!) * usable - 7,
-                        top: 0,
-                        bottom: 0,
-                        child: _AbMarker(
-                          enabled: loop.enabled,
-                          label: 'B',
-                          color: Colors.orangeAccent,
-                        ),
-                      ),
-                    if (_snappedMarker != null)
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: IgnorePointer(
-                          child: Center(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.55),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '吸附「${_snappedMarker!.name}」',
-                                softWrap: true,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.tertiary,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.55),
+                                  borderRadius: AppRadius.radiusPill,
+                                ),
+                                child: Text(
+                                  '吸附「${_snappedMarker!.name}」',
+                                  softWrap: true,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.tertiary,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                  ],
-                );
-              },
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          SizedBox(
-            width: 44,
-            child: Text(
-              FormatUtils.duration(Duration(milliseconds: totalMs)),
-              textAlign: TextAlign.right,
-              style: timeStyle,
+            SizedBox(
+              width: 44,
+              child: Text(
+                FormatUtils.duration(Duration(milliseconds: totalMs)),
+                textAlign: TextAlign.right,
+                style: timeStyle,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

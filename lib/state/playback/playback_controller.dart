@@ -144,9 +144,15 @@ abstract class PlaybackController extends ChangeNotifier {
 
   Duration get position;
 
+  /// 仅订阅播放位置变化的高频通知器（避免进度推进触发整页重建）。
+  ValueListenable<Duration> get positionListenable;
+
   Duration get duration;
 
   Duration get bufferedPosition;
+
+  /// 仅订阅缓冲进度变化的高频通知器。
+  ValueListenable<Duration> get bufferedPositionListenable;
 
   double get speed;
 

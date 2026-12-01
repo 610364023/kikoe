@@ -124,6 +124,12 @@ class KikoPlaybackController extends PlaybackController
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   Duration _bufferedPosition = Duration.zero;
+  final ValueNotifier<Duration> _positionNotifier = ValueNotifier<Duration>(
+    Duration.zero,
+  );
+  final ValueNotifier<Duration> _bufferedNotifier = ValueNotifier<Duration>(
+    Duration.zero,
+  );
   double _speed = 1.0;
   double _volume = 1.0;
   double _appliedVolume = 1.0;
@@ -145,6 +151,7 @@ class KikoPlaybackController extends PlaybackController
   Timer? _simTicker;
   final Random _random = Random();
   DateTime _lastNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastPositionNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastBufferedSyncAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPersistAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastLyricNotifyAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -188,11 +195,17 @@ class KikoPlaybackController extends PlaybackController
   Duration get position => _position;
 
   @override
+  ValueListenable<Duration> get positionListenable => _positionNotifier;
+
+  @override
   Duration get duration =>
       _duration > Duration.zero ? _duration : _estimatedDuration(current);
 
   @override
   Duration get bufferedPosition => _bufferedPosition;
+
+  @override
+  ValueListenable<Duration> get bufferedPositionListenable => _bufferedNotifier;
 
   @override
   double get speed => _speed;
@@ -386,9 +399,8 @@ class KikoPlaybackController extends PlaybackController
         }
       }
     }
-    _positionChanged();
+    _positionChanged(force: true);
     _syncPlaybackState();
-    _notify(force: true);
     _persist(immediate: true);
   }
 
@@ -460,6 +472,8 @@ class KikoPlaybackController extends PlaybackController
     _buffering = false;
     _position = Duration.zero;
     _bufferedPosition = Duration.zero;
+    _syncPositionNotifier(force: true);
+    _syncBufferedNotifier();
     _resetSleepTimer();
     _stopHistoryTicker();
     _evaluateWakelock();
@@ -686,6 +700,8 @@ class KikoPlaybackController extends PlaybackController
     _position = Duration.zero;
     _duration = Duration.zero;
     _bufferedPosition = Duration.zero;
+    _syncPositionNotifier(force: true);
+    _syncBufferedNotifier();
     _playing = false;
     _loading = false;
     _buffering = false;
@@ -1156,6 +1172,8 @@ class KikoPlaybackController extends PlaybackController
     _position = initialPosition ?? Duration.zero;
     _duration = _estimatedDuration(track);
     _bufferedPosition = Duration.zero;
+    _syncPositionNotifier(force: true);
+    _syncBufferedNotifier();
     _loading = true;
     _buffering = false;
     _hasError = false;
@@ -1180,6 +1198,7 @@ class KikoPlaybackController extends PlaybackController
     if (!_audioAvailable) {
       _loading = false;
       _bufferedPosition = _duration;
+      _syncBufferedNotifier();
       _syncPlaybackState();
       _notify(force: true);
       if (autoPlay) _simulatePlay();
@@ -1246,11 +1265,13 @@ class KikoPlaybackController extends PlaybackController
     if (atEnd) {
       // 已播到结尾时再次播放：从头开始，避免 just_audio 立刻再次 completed。
       _position = Duration.zero;
+      _syncPositionNotifier(force: true);
     }
     if (!_audioAvailable) {
       if (atEnd) {
         _duration = total;
         _bufferedPosition = Duration.zero;
+        _syncBufferedNotifier();
       }
       _simulatePlay();
       return;
@@ -1340,7 +1361,7 @@ class KikoPlaybackController extends PlaybackController
     if (_disposed) return;
     if (value == _bufferedPosition) return;
     _bufferedPosition = value;
-    _notify();
+    _syncBufferedNotifier();
     _syncPlaybackStateThrottled();
   }
 
@@ -1427,6 +1448,7 @@ class KikoPlaybackController extends PlaybackController
     _duration = _estimatedDuration(current);
     _bufferedPosition = _duration;
     _loadedSourceKey = null;
+    _syncBufferedNotifier();
     _syncPlaybackState();
     _notify(force: true);
     if (resumePlayback) _simulatePlay();
@@ -1477,7 +1499,7 @@ class KikoPlaybackController extends PlaybackController
     final next = _position + Duration(milliseconds: stepMs);
     if (total > Duration.zero && next >= total) {
       _position = total;
-      _positionChanged();
+      _positionChanged(force: true);
       unawaited(_handleCompletion());
       return;
     }
@@ -1499,6 +1521,7 @@ class KikoPlaybackController extends PlaybackController
       _simTicker?.cancel();
       _simTicker = null;
       _position = duration;
+      _syncPositionNotifier(force: true);
       _reportHistory(track, duration);
 
       // 定时关闭：播完当前曲目。
@@ -1564,12 +1587,31 @@ class KikoPlaybackController extends PlaybackController
   // 内部：位置 / A-B / 歌词联动
   // ---------------------------------------------------------------------------
 
-  void _positionChanged() {
+  void _positionChanged({bool force = false}) {
     if (_disposed) return;
     _applyAbLoopIfNeeded();
     _maybeUpdateNotificationLyric();
-    _notify();
+    _syncPositionNotifier(force: force);
     _persist();
+  }
+
+  void _syncPositionNotifier({bool force = false}) {
+    if (_disposed) return;
+    final now = DateTime.now();
+    if (!force && now.difference(_lastPositionNotifyAt).inMilliseconds < 220) {
+      return;
+    }
+    _lastPositionNotifyAt = now;
+    if (_positionNotifier.value != _position) {
+      _positionNotifier.value = _position;
+    }
+  }
+
+  void _syncBufferedNotifier() {
+    if (_disposed) return;
+    if (_bufferedNotifier.value != _bufferedPosition) {
+      _bufferedNotifier.value = _bufferedPosition;
+    }
   }
 
   void _applyAbLoopIfNeeded() {
@@ -1771,6 +1813,8 @@ class KikoPlaybackController extends PlaybackController
       _duration = _estimatedDuration(current);
       _position = _clampPosition(storedPosition);
       _bufferedPosition = Duration.zero;
+      _syncPositionNotifier(force: true);
+      _syncBufferedNotifier();
       final track = current;
       if (track != null) {
         _currentWork = _workCache.putIfAbsent(
@@ -2126,6 +2170,8 @@ class KikoPlaybackController extends PlaybackController
     _subscriptions.clear();
     unawaited(AudioKeepAwake.release());
     unawaited(_store.flush());
+    _positionNotifier.dispose();
+    _bufferedNotifier.dispose();
     final player = _player;
     _player = null;
     if (player != null) {

@@ -3,17 +3,22 @@ import 'package:flutter/material.dart'
         AnimatedContainer,
         BorderRadius,
         BoxDecoration,
+        Builder,
         Divider,
         FocusManager,
         ListTile,
+        MediaQuery,
         Scrollable,
+        Size,
         TextField,
         TextInputAction,
+        TextScaler,
         ValueKey;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
+import 'package:kikoe/services/tags/tag_catalog.dart';
 import 'package:kikoe/ui/home/home_page.dart';
 
 import '../helpers/fake_search_state.dart';
@@ -194,13 +199,13 @@ void main() {
     );
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
     await unfocus(tester);
-    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:耳かき')));
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsNothing);
   });
 
   testWidgets('左侧 X：面板展开/搜索结果时出现，点击清空并回到首页信息流', (tester) async {
@@ -299,8 +304,11 @@ void main() {
     await pumpFrames(tester, count: 4);
 
     // 联想结果仍在。
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-suggest-耳元工作室')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-suggest-circle:耳元工作室')),
+      findsOneWidget,
+    );
 
     // 第十九轮：联想态下联想结果下方始终展示搜索历史区域。
     expect(find.byKey(const ValueKey('home-history-header')), findsOneWidget);
@@ -314,7 +322,9 @@ void main() {
     expect(
       tester.getRect(find.byKey(const ValueKey('home-history-header'))).top,
       greaterThanOrEqualTo(
-        tester.getRect(find.byKey(const ValueKey('home-suggest-耳元工作室'))).bottom,
+        tester
+            .getRect(find.byKey(const ValueKey('home-suggest-circle:耳元工作室')))
+            .bottom,
       ),
     );
 
@@ -341,13 +351,13 @@ void main() {
     expect(find.byKey(const ValueKey('home-history-旧关键词')), findsNothing);
     expect(search.history.any((e) => e.keyword == '旧关键词'), isFalse);
     expect(find.text('搜索历史'), findsOneWidget, reason: '还剩一条历史');
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
 
     await dismissHistory(tester, r'$tag:耳かき$');
     expect(find.text('搜索历史'), findsNothing);
     expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
     expect(search.history, isEmpty);
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
   });
 
   testWidgets('无搜索历史时联想态不出现历史区', (tester) async {
@@ -361,7 +371,7 @@ void main() {
     await tester.pump();
     await pumpFrames(tester, count: 4);
 
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
     expect(find.text('搜索历史'), findsNothing);
     expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
   });
@@ -377,7 +387,7 @@ void main() {
     await pumpFrames(tester, count: 4);
 
     // 「旧」匹配不到任何标签 / 社团 / 声优联想，但历史仍需展示。
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsNothing);
     expect(find.text('没有匹配的标签 / 社团 / 声优，可直接回车搜索'), findsOneWidget);
     expect(find.byKey(const ValueKey('home-history-header')), findsOneWidget);
     expect(find.text('搜索历史'), findsOneWidget);
@@ -394,20 +404,20 @@ void main() {
     );
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
     // 联想项展示用户语言（中文），不是日语原文「耳かき」。
     expect(find.text('掏耳'), findsOneWidget);
     expect(find.text('耳かき'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:耳かき')));
     await tester.pump();
     await pumpFrames(tester, count: 4);
 
     // token chip 使用友好名，输入框清空；选中联想后显式收起面板。
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsOneWidget);
     expect(find.text('掏耳'), findsOneWidget);
     expect(inputText(tester), isEmpty);
-    expect(find.byKey(const ValueKey('home-suggest-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
 
     await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -421,7 +431,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('home-search-clear')));
     await pumpFrames(tester, count: 8);
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsNothing);
     expect(inputText(tester), isEmpty);
     // 热门/推荐信息流与底部悬浮分段已移除，回到首页只看到最新流卡片。
     expect(find.text('最新'), findsNothing);
@@ -439,7 +449,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey(r'home-history-$tag:耳かき$')));
     await tester.pump();
     await pumpFrames(tester, count: 8);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsOneWidget);
     expect(find.text('掏耳'), findsOneWidget);
     expect(search.lastQuery?.keyword, r'$tag:耳かき$');
     expect(find.byKey(const ValueKey('home-search-clear')), findsOneWidget);
@@ -448,7 +458,7 @@ void main() {
     await tester.tap(find.byTooltip('删除标签'));
     await tester.pump();
     await pumpFrames(tester, count: 6);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-clear')), findsNothing);
     expect(find.byKey(const ValueKey('home-search-leading')), findsOneWidget);
   });
@@ -463,17 +473,17 @@ void main() {
     );
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:耳かき')));
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsOneWidget);
 
     // 输入框获得焦点时，backspace 删除最后一个内嵌标签（best-effort）。
     await focusSearch(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    expect(find.byKey(const ValueKey('home-token-耳かき')), findsNothing);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsNothing);
   });
 
   testWidgets('选中标签后：输入行保持单行，标签收在卡片底部独立行', (tester) async {
@@ -486,7 +496,7 @@ void main() {
     );
     await tester.pump();
     await pumpFrames(tester, count: 4);
-    await tester.tap(find.byKey(const ValueKey('home-suggest-耳かき')));
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:耳かき')));
     await tester.pump();
     await pumpFrames(tester, count: 4);
 
@@ -497,7 +507,7 @@ void main() {
       find.byKey(const ValueKey('home-search-field')),
     );
     final chipRect = tester.getRect(
-      find.byKey(const ValueKey('home-token-耳かき')),
+      find.byKey(const ValueKey('home-token-tag:耳かき')),
     );
     // 卡片高度 = 输入行 50 + 细分隔线 + 标签行 44，不再被标签撑成多行。
     expect(barRect.height, lessThan(105));
@@ -666,5 +676,98 @@ void main() {
     expect(keyword, contains(r'$age:general$'));
     expect(keyword, contains(r'$lang:JPN$'));
     expect(keyword, contains('雨'));
+  });
+
+  testWidgets('1.8x 字体缩放下搜索框、词条行与联想行不溢出', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await drainImageCacheTimers(tester);
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: const HomePage(),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester, ms: 60);
+    await pumpFrames(tester, count: 4);
+    await drainImageCacheTimers(tester);
+    expect(tester.takeException(), isNull);
+
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-suggest-circle:耳元工作室')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:耳かき')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '耳机',
+    );
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('home-token-tag:耳かき')), findsOneWidget);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('home-token-tag:耳かき'))).height,
+      greaterThanOrEqualTo(32),
+    );
+  });
+
+  testWidgets('同名标签与声优并存时联想行与已选词条不发生 ValueKey 冲突', (tester) async {
+    (harness.tagCatalog as FakeTagCatalog).seed(
+      suggestions: const [
+        TagSuggestion(name: '同名词条', type: TagSuggestionType.tag, count: 12),
+        TagSuggestion(name: '同名词条', type: TagSuggestionType.va, count: 8),
+      ],
+    );
+
+    await pumpHome(tester);
+    await focusSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '同名',
+    );
+    await tester.pump();
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('home-suggest-tag:同名词条')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-suggest-va:同名词条')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home-suggest-tag:同名词条')));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const ValueKey('home-search-field')),
+      '同名',
+    );
+    await pumpFrames(tester, count: 4);
+
+    await tester.tap(find.byKey(const ValueKey('home-suggest-va:同名词条')));
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('home-token-tag:同名词条')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-token-va:同名词条')), findsOneWidget);
   });
 }

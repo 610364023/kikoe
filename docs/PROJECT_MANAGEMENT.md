@@ -46,7 +46,7 @@
 任何合并/发布必须满足：
 
 1. `flutter analyze --no-fatal-infos` → **0 error / 0 warning**（Flutter 3.50+ 迁移提示为 info）
-2. `flutter test` → **全部通过**（当前 915 用例）
+2. `flutter test` → **全部通过**（当前 928 用例）
 3. 新增/修改持久化 → 有迁移说明与测试
 4. 用户可见变化 → `CHANGELOG.md` 已更新
 5. 无新增密钥/token；日志不含敏感信息

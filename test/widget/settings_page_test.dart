@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart'
     show Scrollable, Size, SwitchListTile, ThemeMode, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/state/downloads_state.dart';
 import 'package:kikoe/ui/settings/settings_page.dart';
 import 'package:kikoe/ui/welcome/welcome_page.dart';
@@ -201,6 +202,37 @@ void main() {
 
     expect(find.byType(WelcomePage), findsNothing);
     expect(find.byType(SettingsPage), findsOneWidget);
+    await flushTimers(tester);
+  });
+
+  testWidgets('毛玻璃效果开关写入设置并同步 AppEffects.glassEnabled', (tester) async {
+    AppEffects.glassEnabled = true;
+    addTearDown(() => AppEffects.glassEnabled = true);
+
+    await pumpSettings(tester);
+    final switchFinder = find.byKey(
+      const ValueKey<String>('settings-enable-glass'),
+    );
+    await tester.scrollUntilVisible(
+      switchFinder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(
+      tester.element(switchFinder),
+      alignment: 0.5,
+    );
+    await pumpFrames(tester, count: 4);
+
+    expect(tester.widget<SwitchListTile>(switchFinder).value, isTrue);
+    expect(AppEffects.glassEnabled, isTrue);
+
+    await tester.tap(switchFinder);
+    await pumpFrames(tester, count: 4);
+
+    expect(harness.settings.enableGlassEffects, isFalse);
+    expect(AppEffects.glassEnabled, isFalse);
+    expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
     await flushTimers(tester);
   });
 }

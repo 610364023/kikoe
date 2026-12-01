@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.50.1 · Dart 3.14.0 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-12-01（五步欢迎引导页重构；修复播放页下滑黑屏：播放页路由改非不透明，下滑透出下层原界面；新增真实路由 widget 回归；全量 915 / 915）
+> 负责人：qa-verifier · 最后更新：2026-12-01（UI 布局、性能与一致性专项优化：位置/缓冲与下拉手势拆分 ValueNotifier、MiniPlayer 去 IntrinsicHeight、底栏去无效模糊、AppGlass 与毛玻璃降级开关、RepaintBoundary 隔离、父约束分列、1.8x 大字号无溢出、Typed Key 防冲突、死代码清理；全量 928 / 928）
 
 ## 1. 结论摘要
 
@@ -11,14 +11,14 @@
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning（Flutter 3.50+ 标记 `flutter/material.dart` 迁移提示为 info） |
 | `dart format` | ✅ `dart format --output=none --set-exit-if-changed lib test` 通过 |
-| `flutter test` | ✅ 全部通过（**915 / 915**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、播放页下滑透出下层回归；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
+| `flutter test` | ✅ 全部通过（**928 / 928**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、播放页下滑透出下层回归、UI 布局与性能专项回归 13 用例；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO + `AppDatabase.hasUserData()` 老用户升级识别） |
-| 测试文件 | **71 个测试文件 + 11 个 helper**（欢迎引导新增 `welcome_page_test.dart` 8 用例；本轮在 `test/widget/player_page_test.dart` 新增 1 个下滑渲染回归用例，不新增文件） |
+| 测试文件 | **72 个测试文件 + 11 个 helper**（本轮新增 `test/widget/work_grid_test.dart` 2 用例，扩充 9 份既有 widget 测试文件共 +11 用例） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
-| 构建产物 | ✅ 最近 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；**该包不包含欢迎引导页与 2026-12-01 播放页下滑修复，本轮未重新构建**；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
+| 构建产物 | ✅ 最近 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；**该包不包含欢迎引导页、播放页下滑修复与本次 UI 布局/性能优化，本轮未重新构建**；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |
 | 文档同步 | ✅ AGENTS.md / README / CHANGELOG / QA / ARCHITECTURE / CONVENTIONS / PROJECT_MANAGEMENT / ROADMAP 本轮已同步；`DB_SCHEMA.md` 无 schema/scope 变化；每轮实时更新为硬性 DoD |
-| 已知问题 | 见 §6（预测式返回动画临时禁用及恢复条件；欢迎引导页与播放页下滑修复未重新打包，现有 alpha.12 APK 不含这些改动）；Android 16 模拟器设备验收与 alpha.11 A/B 对照见 §1.20 / §4 |
+| 已知问题 | 见 §6（预测式返回动画临时禁用及恢复条件；欢迎引导页、播放页下滑修复与 UI 优化未重新打包，现有 alpha.12 APK 不含这些改动）；Android 16 模拟器设备验收与 alpha.11 A/B 对照见 §1.20 / §4 |
 
 ### 1.1 第十四轮：Alpha 0.1.0 地基改造（2026-11-04）
 
@@ -311,6 +311,15 @@ AppShell 移出舞台（`_Theater.skipCount`）；页内跟手下滑由 `Animate
 **结论**：黑屏根因与修复均在真实路由的 widget 回归中可复现/验证（修复前用例
 失败，修复后通过）；由于未重新打包，未在 Android 模拟器上做本次视觉验收。
 
+### 1.25 UI 布局、性能与一致性专项优化（2026-12-01，alpha.12 代码线未重新打包）
+
+| 类别 | 验证内容 | 测试 / 证据 |
+| --- | --- | --- |
+| 播放重建与边界 | `PlaybackController` 拆出 `positionListenable` / `bufferedPositionListenable`；`PlayerPage` 下滑改局部 `_pageDrag` `ValueNotifier`（验证下滑中 `PlayerBackground` 未重建）、切层补充 `IgnorePointer`/`ExcludeFocus` 与 `RepaintBoundary`；`MiniPlayer` 移除 `IntrinsicHeight` 改固定 62dp 高度并仅订阅必要字段 | `player_page_test`「下滑手势只更新位移通知器，不重建整页与 PlayerBackground」；`mini_player_test`「MiniPlayer 固定高度无 IntrinsicHeight、独立进度监听且 1.8x 不溢出」 |
+| 毛玻璃统一与降级 | 抽离 `AppGlass`、`GlassContainer.pill` 与 `AppEffects.glassEnabledNotifier`；新增设置页「毛玻璃效果」开关，与系统「减少动态效果」共同控制首页胶囊、资料库胶囊、`glassAppBar` 与 `showPlayerGlassSheet`；`AppShell` 底栏移除无效 `BackdropFilter` | `settings_page_test`「毛玻璃效果开关写入设置…」；`home_page_test` 胶囊降级用例；`collection_page_test` 浮动切换降级用例；`player_sheets_test` 弹层降级用例；`app_shell_test` 底栏无 `BackdropFilter` |
+| 自适应布局与 Key | `WorkGrid`/`WorkSliverGrid` 改按父约束宽度分列；首页搜索/词条/联想行与 `ProfilePage` 副标题支持 1.8× 字体无溢出且移除副标题 `FittedBox`；`CollectionPage` 浮动胶囊留白由实测高度派生；首页标签/声优词条键改 `type:name` 防同名冲突；清理 `CategoryListPage`/`WorkLayout`/`CoverScrubHost` | `work_grid_test`（2 用例）；`home_search_test`（1.8x 与同名标签/声优冲突 2 用例）；`profile_page_test`（1.8x 无溢出且无 `FittedBox`）；`home_page_test`（无死布局切换） |
+| 门禁 | `dart format` 0 变更；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **928 / 928**（系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿） | §3 / §4 |
+
 ## 2. 测试矩阵
 
 ### 2.1 单元 / 服务 / 翻译 / 主题测试（42 个文件 / 660 用例）
@@ -353,32 +362,33 @@ AppShell 移出舞台（`_Theater.skipCount`）；页内跟手下滑由 `Animate
 | `asr_translation_test.dart` | 8 | **新增**：ASR 后手动翻译（译文 LRC/SRT/meta 写入、running/done/failed、无自动翻译） |
 | `theme_test.dart` | 6 | **新增（淡粉主题守卫）**：默认种子色 `#F8BBD0` 且浅色 `primary`/`primaryContainer` 对比度达标、默认主题表面层次带粉色倾向、用户自选主题色不套用淡粉表面、品牌填充（浅色 `primaryContainer` / 深色 `primary`）对比度 > 7:1、FilledButton / 底部导航 / 分段胶囊使用品牌淡粉 |
 
-### 2.2 Widget 测试（29 个文件 / 255 用例）
+### 2.2 Widget 测试（30 个文件 / 268 用例）
 
 | 文件 | 用例数 | 覆盖页面 / 交互 |
 | --- | --- | --- |
-| `app_shell_test.dart` | 4 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根、**首页全屏搜索隐藏底栏/迷你播放器并可由返回键恢复** |
-| `home_page_test.dart` | 9 | 首页默认「最新收录」信息流、热门 / 推荐区块与去重、关闭个性化推荐后不请求、仅字幕重建信息流、搜索卡片、masonry 卡片、`WorkMetaPills` 标签、隐藏 NSFW、进详情、错误态；**底部左右浮动胶囊（数据源/排序、随心听）位置与不随滚动、随机排序下拉刷新换 seed 重载第 1 页** |
-| `home_search_test.dart` | 19 | **重写**：搜索卡片、全屏预选框、失焦不收起、历史左滑删除、联想 token、DSL 提交、排序预设选择（信息流 / 筛选 / 高级搜索）、筛选/高级搜索、**评分 / 年龄 / 语言 DSL 拼接提交**；**联想态同时展示搜索历史（历史区在联想下方、可点击/删除、无历史不显示）** |
-| `player_page_test.dart` | 51 | 封面模式单屏（真实比例、封面页顶部无标题、有/无歌词封面同宽）、**歌词页标题区无封面 + 作品名可换行不跑马灯 + 文件名 16-17sp 完整换行**、4 秒自动跟随、更多菜单无模糊、队列同作品不重复作品名、长按拖动排序（无提示文案）、无「清空」、播放/字幕/A-B/标记/歌词/错误、无 overflow；**睡眠模式面板（原定时关闭）暗色玻璃底部弹层、播放标记改为同款弹层不占满页面、队列页切换 AnimatedSwitcher 过渡**；**真实 `AppRoutes.player` 路由下滑时下层界面保持渲染（非黑屏）回归** |
+| `app_shell_test.dart` | 6 | 3 Tab（首页/资料库/**档案**）、无 AppShell 顶部搜索栏、搜索框仅首页、切 Tab 导航+迷你播放器常驻、同 Tab 回根、**首页全屏搜索隐藏底栏/迷你播放器并可由返回键恢复**、**底栏不再创建无透出 BackdropFilter** |
+| `home_page_test.dart` | 10 | 首页默认「最新收录」信息流、热门 / 推荐区块与去重、关闭个性化推荐后不请求、仅字幕重建信息流、搜索卡片、masonry 卡片（无死布局切换）、`WorkMetaPills` 标签、隐藏 NSFW、进详情、错误态；**底部左右浮动胶囊位置/不随滚动及 `enableGlassEffects` / `disableAnimations` 降级** |
+| `home_search_test.dart` | 21 | **重写**：搜索卡片、全屏预选框、失焦不收起、历史左滑删除、联想 token、DSL 提交、排序预设选择、筛选/高级搜索、**评分 / 年龄 / 语言 DSL 拼接提交**、联想态下方历史区；**`1.8x` 字体缩放无溢出、同名标签与声优 `type:name` ValueKey 防冲突** |
+| `player_page_test.dart` | 54 | 封面模式单屏、**歌词页标题区无封面 + 作品名/文件名完整换行**、4 秒自动跟随、**更多菜单无全屏遮罩/自身毛玻璃（降级不透明）/小图标左对齐文字居中**、队列同作品不重复作品名、长按拖动排序、无「清空」、播放/字幕/A-B/标记/歌词/错误、无 overflow；**睡眠/标记暗色玻璃底部弹层、队列切层过渡**；**真实 `AppRoutes.player` 路由下滑下层保持渲染、下滑局部 `ValueNotifier` 零整页重建与 `RepaintBoundary`、进度时间行 `1.8x` 无溢出** |
 | `marquee_text_test.dart` | 9 | 短文本静态不滚动、超宽文本创建循环动画（手动 pump，不 settle）、边缘渐隐 ShaderMask、**停靠时隐藏左过渡（仅右侧渐隐）+ 默认停靠时间 ≥3s**、横向位移、文本变化重测、**长文本始终被裁切在控件内（不越界）、父级宽度从 0 变为有界后仍能启动滚动** |
-| `mini_player_test.dart` | 7 | 无播放隐藏、曲目 + 作品标题跑马灯（**停靠时隐藏左过渡**）、播放键、播放列表键、左右滑切歌、点击进播放页、播放来源列表名优先 + 长标题不截断 |
+| `mini_player_test.dart` | 9 | 无播放隐藏、曲目 + 作品标题跑马灯（**停靠时隐藏左过渡** + `RepaintBoundary`）、播放键、播放列表键、左右滑切歌、点击进播放页、播放来源列表名优先 + 长标题不截断；**固定高度无 `IntrinsicHeight`、`positionListenable` 独立更新进度且 `1.8x` 不溢出** |
 | `work_detail_page_test.dart` | 15 | **只有返回/更多行常驻浮层（随滚动背景淡入过渡，无分割线）**，封面/标题/评分/标签/操作行/文件列表在同一滚动视图；标题 16sp；**点击标签：回到首页并以该标签展示标准搜索结果页（搜索卡片出现可删除标签 token，无单独标签列表页）**；目录音频点击队列=所在目录全部直接音频；专辑/原始双模式、播放全部、收藏、长标题不 overflow、失败重试 |
 | `detail_file_tree_test.dart` | 24 | **缩进式文件树**：图片行 40dp 前置预览图、文件夹开合 folder/folder_open 图标、子文件夹概览空心图标排最后、主副行字号字重颜色分级、**文件夹行复用文件行行距/对齐（图标垂直居中、目录标题字重更重 w600 > 文件 w500）、图标与名称间距 10dp / 缩进步长 30dp、子项标题与父文件夹名左对齐、目录展开/收起 180ms 高度动画**、目录播放键无外圈、**分隔线缩进取相邻两行较浅层（能盖住两行）**、**副行中点分隔统一（字幕前也有 `·`）**、**字幕扩展名不带点 `vtt`**、时长在大小前、字幕合并、图片行点击开图集；**深树相对缩进：最深可见层 ≤3 时每级 30dp，>3 时每级 = 90dp / 最深可见层（最深处绝对缩进恒 90dp），展开/收起缩进 180ms 平滑动画，含公式单测与动画中途断言**；**音频副行内联 ASR 字幕小图标（生效范围判定）与已下载状态图标（跟随文字换行、不再贴行尾）** |
 | `detail_meta_search_test.dart` | 2 | **新增**：详情页社团 / 声优 pill 点击后回首页，分别以 `$circle:` / `$va:` DSL 搜索结果，搜索卡片显示可删除 token，不出现独立列表页 |
 | `icon_policy_test.dart` | 2 | **新增（第十一轮设计规范守卫）**：扫描 `lib/` 禁止 `flutter_svg`/`SvgPicture`/`AppSvg`/`AppSvgIcon`/`CupertinoIcons`/自定义 `fontFamily`/`Image.asset`/`AssetImage`；`pubspec.yaml` 不得依赖 `flutter_svg`/`cupertino_icons`/`font_awesome_flutter`/`flutter_icons`，且 `uses-material-design: true` |
 | `detail_album_test.dart` | 4 | **新增**：无命名列表时默认列表（编号条目、无标题/播放全部/菜单、点击播放默认列表）、有命名列表时默认列表置顶+卡片在下、默认/命名编号字号 15 灰色基线对齐、双空态保留 |
-| `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**收藏/播放列表/历史切换浮动常驻于页面底部（AppBar 无切换、滚动后位置不变、无阴影、始终 BackdropFilter 模糊 + 半透明着色、底部留白小于胶囊高度使内容可位于胶囊之后、内容底部留白防遮挡）** |
+| `collection_page_test.dart` | 6 | 资料库标题、下载管理二级入口、无布局切换、收藏/播放列表/历史三 Tab 空态、新建收藏夹、专门播放列表卡片→详情→播放全部；**底部浮动切换走 `GlassContainer.pill` 并随毛玻璃开关降级、由实测高度派生留白、`1.8x` 不溢出** |
 | `downloads_page_test.dart` | 3 | 空态、进行中任务与已完成作品、存储统计、暂停/取消 |
-| `settings_page_test.dart` | 8 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式与详情页标题开关、存储与关于（**含「欢迎引导」重开并返回**）、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
+| `settings_page_test.dart` | 9 | **重做后**：紧凑分组（账号与服务器 / 外观 / 播放 / 歌词 / 翻译 / 下载 / ASR / 存储 / 关于）、主题模式/详情页标题与**毛玻璃效果开关（同步 `AppEffects.glassEnabled`）**、存储与关于（**含「欢迎引导」重开并返回**）、下载并发数；**删除分区灰字说明、行尾状态值、360dp 窄屏无 overflow** |
 | `work_card_test.dart` | 8 | **新增**：卡片无阴影/淡描边 1px/圆角 12、封面无编号/日期徽章、**编号与日期同一行（编号左对齐、日期右对齐）**、标题 13sp、**社团灰字带组/社团小图标（非 pill）**、无评分/销量、日期缺失隐藏；**编号 + 日期元信息硬约束（2.5× / 3.0× 系统字号、120dp 窄卡片下不重叠 / 不截断 / 缩放封顶 1.2×）**；**暗色模式标签提亮 + 细描边、底色亮度高于卡片** |
+| `work_grid_test.dart` | 2 | **本轮新增**：宽屏（1200dp）窄父容器（400dp）下 `WorkGrid` 与 `WorkSliverGrid` 均按父约束宽度而非屏幕宽度排成 2 列 |
 | `cloud_sync_status_icon_test.dart` | 2 | **新增**：未登录/同步成功不显示图标；已登录同步失败显示 `cloud_off` 离线图标（error 色），点击触发重试且失败后图标保留 |
-| `profile_page_test.dart` | 7 | **重做后**：紧凑账号卡（未登录/已登录 + 退出确认）、一行统计 4 项、我的内容（下载 / ASR 任务 / 本地内容 / 导出 / 导入）、数据（存储 / 清理缓存确认）、详细设置二级入口、360×640 无 overflow |
+| `profile_page_test.dart` | 8 | **重做后**：紧凑账号卡（未登录/已登录 + 退出确认）、一行统计 4 项、我的内容（下载 / ASR 任务 / 本地内容 / 导出 / 导入）、数据（存储 / 清理缓存确认）、详细设置二级入口、**360×640 与 `1.8x` 无 overflow 且副标题不用 `FittedBox`** |
 | `asr_sheet_test.dart` | 8 | **新增**：ASR 弹窗已配置/未配置/进行中/失败重试/关闭/生成入口三态 |
 | `asr_settings_section_test.dart` | 7 | **新增**：百炼模型/语言 chips/自动保存、模型选择弹层、OpenAI 兼容旧设置、**已删除敏感词开关（旧存储键忽略、内部固定关闭）** |
 | `asr_tasks_page_test.dart` | 7 | **新增**：空态、进行中任务卡（进度/取消）、终态卡（句数/错误/打开作品/删除记录）、**歌词语言与译文状态行**、清除历史 |
 | `asr_subtitle_library_test.dart` | 5 | **新增**：字幕文件页列表/来源/句数/生效范围、导出菜单三格式、生效范围空列表提示与重试、资料库右上角入口、编辑页改文本保存并标记已编辑 |
-| `player_sheets_test.dart` | 7 | **新增**：睡眠模式暗色玻璃弹层（预设/播完当前/关闭睡眠/淡出/状态）、播放标记列表弹层（空态/列表/导出/清除/重命名/长按菜单，最大 72% 高度不占满页面） |
+| `player_sheets_test.dart` | 8 | **新增**：睡眠模式暗色玻璃弹层（分钟数框 + 20 分粗调 / 5 分微调步进按钮联动 / 播完当前 / 关闭睡眠 / 淡出 / 状态）、播放标记列表弹层（空态/列表/导出/清除/重命名/长按菜单，最大 72% 高度不占满页面）、**`AppEffects.glassEnabled = false` 降级移除 `BackdropFilter` 并保留暗色兜底遮罩** |
 | `script_document_sheet_test.dart` | 4 | **新增**：文档查看器无「台本 / 文本文档 · 编码」副信息行、Scrollbar 正文、翻译切换、错误重试、编码菜单 |
 | `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
 | `welcome_page_test.dart` | 8 | **本轮新增**：五步引导流转与系统返回逐级回退、登录页主框优先/无冗余免登录说明/服务器位于下方、账号登录自动推进与失败提示、ASMR One 游客登录与自定义服务器隐藏/保存、四页独立设置配置生效（含普通文本 API Key、Index 命名与 `2B`/`9B`/`35B-A3B`）、「进入 Kikoe」冷启动入口切换、跳过不被空自定义地址阻塞、`320×640 + 1.8×` 五步无溢出 |
@@ -406,26 +416,26 @@ $ flutter analyze --no-fatal-infos --no-pub
 0 error / 0 warning (Flutter 3.50.1)
 
 $ flutter test --no-pub
-All tests passed!   (915 / 915)
+All tests passed!   (928 / 928)
 
 $ KIKOE_TEST_SKIP_FONTS=1 flutter test --no-pub   # 模拟 CI（无系统 CJK 字体）
-All tests passed!   (915 / 915)
+All tests passed!   (928 / 928)
 ```
 
 | 统计项 | 数值 |
 | --- | --- |
-| 测试文件 | 71（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
-| 用例总数 | **915**（单元测试 660；widget 测试 255） |
-| 通过率 | **100%**（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均 915 / 915，0 失败 / 0 跳过） |
+| 测试文件 | 72（单元 / 服务 / 翻译 / 主题 / widget 全量测试文件） |
+| 用例总数 | **928**（单元测试 660；widget 测试 268） |
+| 通过率 | **100%**（默认字体与 `KIKOE_TEST_SKIP_FONTS=1` 均 928 / 928，0 失败 / 0 跳过） |
 
-> 说明：`test/helpers/` 为测试基础设施，不含用例；2026-12-01 同步主分支 Flutter 3.50.1 适配并完成 `WelcomePage` 五步重构，新增 `welcome_page_test.dart`（8 用例），扩充 `state_test.dart`（+2）与 `settings_page_test.dart`（+1）。
+> 说明：`test/helpers/` 为测试基础设施，不含用例；2026-12-01 UI 布局、性能与一致性专项优化新增 `test/widget/work_grid_test.dart`（2 用例）并扩充 9 份既有 widget 测试（共 +13 用例，总计 928）。
 
 ## 4. 构建与运行验证
 
 | 项目 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态分析 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning |
-| 测试 | `flutter test` | ✅ 915 / 915（系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式） |
+| 测试 | `flutter test` | ✅ 928 / 928（系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式） |
 | Android Release APK（工具链升级验证） | `flutter build apk --release`（Flutter 3.50.1 / Gradle 9.5.0 / AGP 9.3.1 / KGP 2.4.20） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**70,837,167 bytes / 67.6 MB**，**2026-11-25** 构建，Gradle 182.8s，SHA256 `0A82576BA6E3383F5CFD44981FB2716A9173D417C874A35257EDE2E47EC131D6`）；R8/shrink 开启；本机无 `android/key.properties`，为 debug 签名（仅本地验证） |
 | Android Release APK（第二十三轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:26:42** 构建，Gradle 127.1s，SHA256 `E3ED90FE203807A5483DA0D50264CD0F05DE4020589750D22C998D8B0AD417DA`）；归档 `dist/kikoe-0.1.0-alpha.10+10.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
 | Android Release APK（第二十二轮） | `flutter build apk --release`（**未带任何 `--dart-define`**） | ✅ `build/app/outputs/flutter-apk/app-release.apk`（**67,391,278 bytes / 64.27 MB**，**2026-11-04 20:18:39** 构建，Gradle 116.2s，SHA256 `9B805DA0C49774E074172B29CCDE206784E989AF56AB9B696C71D963AE761CB7`）；归档 `dist/kikoe-0.1.0-alpha.9+9.apk`；R8/shrink 开启；本机无 `android/key.properties`，仍为 debug 签名（仅本地验证） |
@@ -569,7 +579,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 | 低 | 歌词页文件名不限行数 | 文件名完整换行显示；极端超长文件名（数百字）可能使标题区过高挤压歌词区，正常曲目名不会触发 |
 | 低 | 登录输入框中文 IME 自动化测试限制 | widget 测试用 `enterText` 注入文本，不模拟真机中文输入法候选过程；真机可正常输入 |
 | 低 | 封面真实比例需要一次图片解码 | 首屏 4:3 占位，解码后按真实比例渲染并缓存（上限 800 条）；弱网首屏可能有轻微比例切换 |
-| 低 | 毛玻璃 AppBar 覆盖范围 | 第五轮已用于档案/设置/服务器页与底部导航；其余页面（首页/资料库/详情/播放）仍为不透明 AppBar，后续可按 `glassAppBar()` 逐步接入 |
+| 低 | 毛玻璃 AppBar 覆盖范围 | 已统一采用 `AppGlass` 接入档案 / 设置 / 服务器页 AppBar（受设置「毛玻璃效果」与减少动态效果控制）；AppShell 底栏因主体不透明已改半透明填充无模糊，详情返回行采用纯色渐变过渡，首页 / 资料库 / 播放仍为常规顶栏 |
 | 低 | 首页搜索 backspace 删标签 | 输入框聚焦时按退格删除卡片底部标签行的最后一个标签为 best-effort（依赖焦点与键盘事件），点击胶囊删除始终可靠 |
 | 低 | 跑马灯动画不可 pumpAndSettle | 播放页顶栏与迷你播放器作品标题为循环跑马灯，自动化测试需手动 pump 帧（已按此编写，不阻塞用户） |
 | 中 | ASR 模型可用性 | `qwen3-asr-flash-filetrans` 需百炼业务空间专属域名，通用域名暂不可用（设置页不列出）；`paraformer-v2` 较旧、日语效果一般 |
@@ -613,7 +623,7 @@ ASR 验收截图（本地、gitignored，不提交）：`v1_02/…`、`v1_11_lyr
 ```bash
 flutter pub get
 flutter analyze --no-fatal-infos  # 0 error / 0 warning
-flutter test                      # 915 / 915 全绿
+flutter test                      # 928 / 928 全绿
 flutter run -d windows   # 桌面预览（无音频）
 flutter run              # Android 真机 / 模拟器
 flutter build apk --release  # 发布包（不要注入任何 API Key）

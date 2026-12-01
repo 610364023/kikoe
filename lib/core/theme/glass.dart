@@ -1,24 +1,89 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
 
+/// 玻璃质感设计 token（统一模糊半径、圆角与遮罩参数）。
+class AppGlass {
+  AppGlass._();
+
+  /// 常规毛玻璃容器默认模糊半径。
+  static const double surfaceSigma = 18;
+
+  /// 毛玻璃 AppBar 模糊半径。
+  static const double appBarSigma = 20;
+
+  /// 首页 / 资料库底部浮动胶囊模糊半径。
+  static const double pillSigma = 26;
+
+  /// 底部浮动胶囊描边宽度。
+  static const double pillBorderWidth = 0.8;
+
+  /// 播放页暗色玻璃弹层模糊半径。
+  static const double sheetSigma = 24;
+
+  /// 播放页暗色玻璃弹层顶部圆角。
+  static const double sheetTopRadius = 22;
+
+  /// 播放页暗色玻璃弹层遮罩透明度（降级时提高不透明度）。
+  static const double sheetOverlayAlpha = 0.78;
+  static const double sheetFallbackAlpha = 0.94;
+
+  static const BorderRadius sheetBorderRadius = BorderRadius.vertical(
+    top: Radius.circular(sheetTopRadius),
+  );
+
+  /// 浮动胶囊的半透明着色（模糊可用时）。
+  static Color pillTint(ThemeData theme) => theme.brightness == Brightness.dark
+      ? Colors.black.withValues(alpha: 0.30)
+      : Colors.white.withValues(alpha: 0.58);
+
+  /// 浮动胶囊在降级/关闭毛玻璃时的兜底背景色。
+  static Color pillFallbackTint(ThemeData theme) =>
+      theme.colorScheme.surfaceContainerHigh.withValues(alpha: 0.95);
+
+  /// 浮动胶囊细描边。
+  static Color pillBorderColor(ThemeData theme) =>
+      theme.brightness == Brightness.dark
+      ? Colors.white.withValues(alpha: 0.16)
+      : Colors.white.withValues(alpha: 0.92);
+
+  /// 播放页暗色玻璃弹层背景色（随玻璃可用性切换透明度）。
+  static Color sheetOverlayColor(BuildContext context) =>
+      Colors.black.withValues(
+        alpha: AppEffects.isGlassAvailable(context)
+            ? sheetOverlayAlpha
+            : sheetFallbackAlpha,
+      );
+}
+
 /// 全局视觉效果开关与可用性判断。
 ///
 /// 高斯模糊（[BackdropFilter]）在移动端 / 桌面端均可用；在以下情况自动降级为
-/// 半透明纯色背景，保证可读性与低端设备性能：
+/// 半透明/高不透明纯色背景，保证可读性与低端设备性能：
 /// - 系统开启“减少动态效果”（无障碍设置），或
-/// - 启动时通过 [glassEnabled] 主动关闭。
+/// - 设置页「毛玻璃效果」关闭 / 启动时通过 [glassEnabled] 主动关闭。
 class AppEffects {
   AppEffects._();
 
-  /// 是否启用高斯模糊（可由启动流程按设备性能关闭）。
-  static bool glassEnabled = true;
+  static final ValueNotifier<bool> _glassEnabled = ValueNotifier<bool>(true);
+
+  /// 订阅毛玻璃总开关变化的监听器。
+  static ValueListenable<bool> get glassEnabledNotifier => _glassEnabled;
+
+  /// 是否启用高斯模糊（与 `AppSettings.enableGlassEffects` 同步）。
+  static bool get glassEnabled => _glassEnabled.value;
+
+  static set glassEnabled(bool value) {
+    if (_glassEnabled.value == value) return;
+    _glassEnabled.value = value;
+  }
 
   /// 当前上下文是否可以使用高斯模糊。
   static bool isGlassAvailable(BuildContext context) {
-    if (!glassEnabled) return false;
+    if (!_glassEnabled.value) return false;
     final media = MediaQuery.maybeOf(context);
     if (media != null && media.disableAnimations) return false;
     return true;
@@ -27,34 +92,64 @@ class AppEffects {
 
 /// 高斯模糊容器：模糊背后内容 + 半透明着色 + 细描边。
 ///
-/// 不支持模糊时自动使用 [AppSurfaces.glassFallback] 的接近不透明背景，
-/// 保证 AppBar / 底部导航上的文字始终清晰可读。
+/// 不支持或关闭模糊时自动跳过 [BackdropFilter]，改用 [fallbackTint] 或
+/// [AppSurfaces.glassFallback]，保证文字始终清晰可读且不耗费 GPU 离屏合成。
 class GlassContainer extends StatelessWidget {
   const GlassContainer({
     super.key,
     required this.child,
-    this.blurSigma = 18,
+    this.blurSigma = AppGlass.surfaceSigma,
     this.tint,
+    this.fallbackTint,
     this.borderRadius,
     this.border,
     this.padding,
+    this.surfaceKey,
   });
+
+  /// 浮动胶囊快捷构造（供首页工具条与资料库切换胶囊复用）。
+  factory GlassContainer.pill({
+    Key? key,
+    Key? surfaceKey,
+    required ThemeData theme,
+    required Widget child,
+    EdgeInsetsGeometry? padding,
+  }) => GlassContainer(
+    key: key,
+    surfaceKey: surfaceKey,
+    blurSigma: AppGlass.pillSigma,
+    tint: AppGlass.pillTint(theme),
+    fallbackTint: AppGlass.pillFallbackTint(theme),
+    borderRadius: AppRadius.radiusPill,
+    border: Border.all(
+      color: AppGlass.pillBorderColor(theme),
+      width: AppGlass.pillBorderWidth,
+    ),
+    padding: padding,
+    child: child,
+  );
 
   final Widget child;
 
   /// 模糊半径，越大越"毛玻璃"。
   final double blurSigma;
 
-  /// 覆盖默认的半透明着色。
+  /// 覆盖默认的半透明着色（模糊可用时）。
   final Color? tint;
 
-  /// 圆角（不传则为直角，用于铺满型 AppBar / 底部导航）。
+  /// 覆盖降级/关闭模糊时的兜底背景色。
+  final Color? fallbackTint;
+
+  /// 圆角（不传则为直角，用于铺满型 AppBar 等容器）。
   final BorderRadius? borderRadius;
 
   /// 覆盖默认描边。
   final BoxBorder? border;
 
   final EdgeInsetsGeometry? padding;
+
+  /// 内层装饰容器的可选 key（方便定位内部玻璃表面）。
+  final Key? surfaceKey;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +159,7 @@ class GlassContainer extends StatelessWidget {
         border ?? Border.all(color: AppSurfaces.glassBorder(scheme));
 
     Widget decorated(Color color) => DecoratedBox(
+      key: surfaceKey,
       decoration: BoxDecoration(
         color: color,
         borderRadius: radius,
@@ -72,18 +168,23 @@ class GlassContainer extends StatelessWidget {
       child: padding == null ? child : Padding(padding: padding!, child: child),
     );
 
-    if (!AppEffects.isGlassAvailable(context)) {
-      return ClipRRect(
-        borderRadius: radius,
-        child: decorated(AppSurfaces.glassFallback(scheme)),
-      );
-    }
-    return ClipRRect(
-      borderRadius: radius,
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
-        child: decorated(tint ?? AppSurfaces.glassTint(scheme)),
-      ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppEffects.glassEnabledNotifier,
+      builder: (context, _, __) {
+        if (!AppEffects.isGlassAvailable(context)) {
+          return ClipRRect(
+            borderRadius: radius,
+            child: decorated(fallbackTint ?? AppSurfaces.glassFallback(scheme)),
+          );
+        }
+        return ClipRRect(
+          borderRadius: radius,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+            child: decorated(tint ?? AppSurfaces.glassTint(scheme)),
+          ),
+        );
+      },
     );
   }
 }
@@ -112,15 +213,13 @@ AppBar glassAppBar(
     surfaceTintColor: Colors.transparent,
     elevation: 0,
     scrolledUnderElevation: 0,
-    flexibleSpace: ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: AppEffects.isGlassAvailable(context) ? 20 : 0,
-          sigmaY: AppEffects.isGlassAvailable(context) ? 20 : 0,
-        ),
-        child: DecoratedBox(
+    flexibleSpace: ValueListenableBuilder<bool>(
+      valueListenable: AppEffects.glassEnabledNotifier,
+      builder: (context, _, __) {
+        final glassAvailable = AppEffects.isGlassAvailable(context);
+        final surface = DecoratedBox(
           decoration: BoxDecoration(
-            color: AppEffects.isGlassAvailable(context)
+            color: glassAvailable
                 ? AppSurfaces.glassTint(scheme)
                 : AppSurfaces.glassFallback(scheme),
             border: Border(
@@ -128,8 +227,18 @@ AppBar glassAppBar(
             ),
           ),
           child: const SizedBox.expand(),
-        ),
-      ),
+        );
+        if (!glassAvailable) return surface;
+        return ClipRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: AppGlass.appBarSigma,
+              sigmaY: AppGlass.appBarSigma,
+            ),
+            child: surface,
+          ),
+        );
+      },
     ),
   );
 }

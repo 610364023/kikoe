@@ -36,17 +36,45 @@ class _FullLyricsViewState extends State<FullLyricsView> {
   int _lastFollowIndex = -2;
   int _pendingFollowIndex = -1;
   int _followRetries = 0;
+  int _currentIndex = -1;
   Object? _lastLyric;
 
   /// 自由滚动后「无操作 4 秒自动恢复跟随」的计时器。
   Timer? _followResumeTimer;
 
   @override
+  void initState() {
+    super.initState();
+    widget.controller.positionListenable.addListener(_onPositionChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant FullLyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.positionListenable.removeListener(
+        _onPositionChanged,
+      );
+      widget.controller.positionListenable.addListener(_onPositionChanged);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.positionListenable.removeListener(_onPositionChanged);
     _followResumeTimer?.cancel();
     _followResumeTimer = null;
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onPositionChanged() {
+    final lyric = widget.controller.lyric;
+    if (lyric == null || !lyric.isSynced || !mounted) return;
+    final nextIndex = lyric.indexAt(widget.controller.position);
+    if (nextIndex != _currentIndex) {
+      setState(() => _currentIndex = nextIndex);
+    }
   }
 
   GlobalKey _keyFor(int index) =>
@@ -234,6 +262,7 @@ class _FullLyricsViewState extends State<FullLyricsView> {
     final currentIndex = lyric.isSynced
         ? lyric.indexAt(controller.position)
         : -1;
+    _currentIndex = currentIndex;
     if (_following && currentIndex >= 0 && currentIndex != _lastFollowIndex) {
       _scheduleFollow(currentIndex);
     }
@@ -427,14 +456,31 @@ class _SmoothLineProgressState extends State<_SmoothLineProgress>
   void initState() {
     super.initState();
     _ticker = createTicker(_onTick);
+    widget.controller.positionListenable.addListener(_onPositionChanged);
     _resync(force: true);
   }
 
   @override
+  void didUpdateWidget(covariant _SmoothLineProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.positionListenable.removeListener(
+        _onPositionChanged,
+      );
+      widget.controller.positionListenable.addListener(_onPositionChanged);
+    }
+  }
+
+  @override
   void dispose() {
+    widget.controller.positionListenable.removeListener(_onPositionChanged);
     _ticker.dispose();
     _watch.stop();
     super.dispose();
+  }
+
+  void _onPositionChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onTick(Duration _) {
@@ -531,11 +577,13 @@ class _SmoothLineProgressState extends State<_SmoothLineProgress>
   @override
   Widget build(BuildContext context) {
     _resync();
-    return LinearProgressIndicator(
-      value: _progress(),
-      minHeight: 2,
-      backgroundColor: Colors.white.withValues(alpha: 0.12),
-      color: widget.color,
+    return RepaintBoundary(
+      child: LinearProgressIndicator(
+        value: _progress(),
+        minHeight: 2,
+        backgroundColor: Colors.white.withValues(alpha: 0.12),
+        color: widget.color,
+      ),
     );
   }
 }

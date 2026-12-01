@@ -610,7 +610,7 @@ void main() {
     // 详情页关闭，回到首页的标准搜索结果页（不是单独的标签作品列表页）。
     expect(find.byType(WorkDetailPage), findsNothing);
     expect(find.text('中文标签0'), findsWidgets);
-    expect(find.byKey(const ValueKey('home-token-标签0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-token-tag:标签0')), findsOneWidget);
     // 搜索关键词为标签原始名拼成的 ASMR One DSL。
     expect(harness.api.searchKeywords, contains(r'$tag:标签0$'));
   });

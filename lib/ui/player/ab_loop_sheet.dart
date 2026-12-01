@@ -50,10 +50,13 @@ class AbLoopSheet extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              '当前位置 ${stamp(controller.position)}',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            ValueListenableBuilder<Duration>(
+              valueListenable: controller.positionListenable,
+              builder: (context, position, _) => Text(
+                '当前位置 ${stamp(position)}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
             const SizedBox(height: 16),

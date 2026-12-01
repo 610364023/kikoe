@@ -12,10 +12,8 @@ import 'package:flutter/material.dart';
 ///   左右两侧做淡入淡出过渡（[edgeFadeWidth]），避免文字被生硬切断；
 /// - **停靠（停顿在起点）时只保留右侧渐隐**：左侧透明过渡会把起始字符压暗，
 ///   停靠期间隐藏左过渡，滚动时再恢复左右两侧渐隐；
-/// - 文本 / 样式变化时重新测量并从起点开始。
-///
-/// 说明：刻意不使用 `LayoutBuilder`，以保证可安全放在 `IntrinsicHeight`
-/// （迷你播放器）等依赖固有尺寸的布局中。
+/// - 文本 / 样式变化时重新测量并从起点开始；
+/// - 滚动分支外包 [RepaintBoundary]，避免每帧重绘父级行/卡片。
 class MarqueeText extends StatefulWidget {
   const MarqueeText({
     super.key,
@@ -201,34 +199,36 @@ class _MarqueeTextState extends State<MarqueeText>
           controller.duration!.inMilliseconds;
       final distance = _textWidth + widget.gap;
       // 渐隐遮罩需要跟随动画状态变化（停靠时隐藏左过渡），因此放在
-      // AnimatedBuilder 内重建；结构仍是 ShaderMask > ClipRect > 滚动内容。
-      content = AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) {
-          final t = controller.value;
-          final parked = t <= pauseFraction;
-          final progress = parked
-              ? 0.0
-              : (t - pauseFraction) / (1 - pauseFraction);
-          final scrolling = ClipRect(
-            child: Transform.translate(
-              offset: Offset(-distance * progress, 0),
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                maxWidth: double.infinity,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    textWidget,
-                    SizedBox(width: widget.gap),
-                    textWidget,
-                  ],
+      // AnimatedBuilder 内重建，并在外层用 RepaintBoundary 隔离重绘区域。
+      content = RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final t = controller.value;
+            final parked = t <= pauseFraction;
+            final progress = parked
+                ? 0.0
+                : (t - pauseFraction) / (1 - pauseFraction);
+            final scrolling = ClipRect(
+              child: Transform.translate(
+                offset: Offset(-distance * progress, 0),
+                child: OverflowBox(
+                  alignment: Alignment.centerLeft,
+                  maxWidth: double.infinity,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      textWidget,
+                      SizedBox(width: widget.gap),
+                      textWidget,
+                    ],
+                  ),
                 ),
               ),
-            ),
-          );
-          return _withEdgeFade(scrolling, parked: parked);
-        },
+            );
+            return _withEdgeFade(scrolling, parked: parked);
+          },
+        ),
       );
     }
     return SizedBox(

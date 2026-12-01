@@ -476,6 +476,13 @@ class _SettingsPageState extends State<SettingsPage> {
           value: settings.detailTitleShowOriginal,
           onChanged: (value) => settings.detailTitleShowOriginal = value,
         ),
+        SwitchListTile(
+          key: const ValueKey<String>('settings-enable-glass'),
+          secondary: const Icon(Icons.blur_on_rounded),
+          title: const Text('毛玻璃效果'),
+          value: settings.enableGlassEffects,
+          onChanged: (value) => settings.enableGlassEffects = value,
+        ),
       ],
     );
   }

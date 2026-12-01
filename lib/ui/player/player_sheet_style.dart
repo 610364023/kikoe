@@ -2,15 +2,15 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../../core/theme/glass.dart';
+
 /// 播放页底部弹层的统一「暗色玻璃」视觉语言。
 ///
-/// 复制自「选择字幕」弹层（[lyric_source_sheet.dart]）：
-/// 透明 modal + 顶部 22 圆角裁剪 + 24 高斯模糊 + 78% 黑色遮罩。
+/// 统一读取 [AppGlass] 参数：透明 modal + 顶部 22 圆角裁剪 + 24 高斯模糊 +
+/// 78% 黑色遮罩（降级/关闭毛玻璃时跳过模糊并提高遮罩不透明度）。
 /// 浅色 App 下也不会出现亮白弹窗，播放页的各类面板保持一致观感。
 
 /// 弹层内容主题：由 App 主色生成的暗色配色，文本主题沿用 App。
-///
-/// 与「选择字幕」弹层完全一致的构造方式，避免同一播放页出现两套深色风格。
 ThemeData playerSheetTheme(BuildContext context) {
   final baseTheme = Theme.of(context);
   return ThemeData(
@@ -24,24 +24,32 @@ ThemeData playerSheetTheme(BuildContext context) {
   );
 }
 
-/// 暗色玻璃表面：顶部圆角裁剪 + 背景模糊 + 半透明黑底。
+/// 暗色玻璃表面：顶部圆角裁剪 + 背景模糊（可降级） + 半透明黑底。
 Widget playerSheetGlass({required Widget child}) {
-  return ClipRRect(
-    borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-    child: BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-      child: ColoredBox(
-        color: Colors.black.withValues(alpha: 0.78),
+  return ValueListenableBuilder<bool>(
+    valueListenable: AppEffects.glassEnabledNotifier,
+    builder: (context, _, __) {
+      final body = ColoredBox(
+        color: AppGlass.sheetOverlayColor(context),
         child: Material(type: MaterialType.transparency, child: child),
-      ),
-    ),
+      );
+      return ClipRRect(
+        borderRadius: AppGlass.sheetBorderRadius,
+        child: AppEffects.isGlassAvailable(context)
+            ? BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: AppGlass.sheetSigma,
+                  sigmaY: AppGlass.sheetSigma,
+                ),
+                child: body,
+              )
+            : body,
+      );
+    },
   );
 }
 
 /// 打开播放页统一样式的暗色玻璃底部弹层。
-///
-/// 参数与「选择字幕」弹层保持一致：透明背景、无投影、安全区、
-/// 可随内容调整高度，并始终套上暗色玻璃主题。
 Future<T?> showPlayerGlassSheet<T>(
   BuildContext context, {
   required WidgetBuilder builder,
@@ -99,8 +107,8 @@ class PlayerSheetHeader extends StatelessWidget {
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(
               Icons.close_rounded,
-              size: 22,
               color: Colors.white70,
+              size: 20,
             ),
           ),
         ],

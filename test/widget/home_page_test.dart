@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart'
     show
+        BackdropFilter,
         BorderRadius,
         BoxDecoration,
+        Builder,
         Container,
         CustomScrollView,
+        MediaQuery,
         RefreshIndicator,
         RefreshIndicatorState,
         Theme,
@@ -11,6 +14,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoe/core/constants.dart';
 import 'package:kikoe/core/theme/app_theme.dart';
+import 'package:kikoe/core/theme/glass.dart';
 import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/home/home_page.dart';
@@ -298,12 +302,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('全局布局设置不影响首页：始终 masonry 卡片', (tester) async {
-    harness.settings.workLayout = WorkLayout.list;
-    await tester.pump(const Duration(milliseconds: 400));
+  testWidgets('首页始终使用瀑布流卡片且无死布局切换按钮', (tester) async {
     await pumpHome(tester);
 
     expect(find.byKey(cardKey(TestData.work(0).id)), findsOneWidget);
+    expect(find.byKey(const ValueKey('work-layout-toggle')), findsNothing);
     expect(
       find.byKey(ValueKey('work-row-${TestData.work(0).id}')),
       findsNothing,
@@ -339,5 +342,58 @@ void main() {
     harness.api.failWith = Exception('boom');
     await pumpHome(tester);
     expect(find.textContaining('重试'), findsWidgets);
+  });
+
+  testWidgets('首页浮动胶囊随毛玻璃开关与减少动态效果降级移除 BackdropFilter', (tester) async {
+    AppEffects.glassEnabled = true;
+    addTearDown(() => AppEffects.glassEnabled = true);
+
+    await pumpHome(tester);
+    final sortButton = find.byKey(const ValueKey('feed-sort-button'));
+    final shuffleButton = find.byKey(const ValueKey('feed-shuffle'));
+    expect(
+      find.descendant(of: sortButton, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: shuffleButton, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+
+    harness.settings.enableGlassEffects = false;
+    await tester.pump();
+    expect(
+      find.descendant(of: sortButton, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: shuffleButton, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+
+    harness.settings.enableGlassEffects = true;
+    await tester.pump();
+    expect(
+      find.descendant(of: sortButton, matching: find.byType(BackdropFilter)),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(
+      harness.app(
+        Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: const HomePage(),
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester, count: 6);
+    await drainImageCacheTimers(tester);
+    expect(
+      find.descendant(of: sortButton, matching: find.byType(BackdropFilter)),
+      findsNothing,
+    );
+    await flushTimers(tester);
   });
 }

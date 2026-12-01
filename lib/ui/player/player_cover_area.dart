@@ -5,11 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app_services.dart';
+import '../../core/theme/app_theme.dart';
 import '../../data/models/playback_track.dart';
 import '../../state/playback/playback_controller.dart';
 import 'player_common.dart';
 
 /// 播放页背景：当前封面高斯模糊 + 暗色渐变。
+///
+/// 外层使用 [RepaintBoundary] 隔离 `sigma=42` 重模糊图层，避免进度条、
+/// 歌词或手势动画期间每帧重新模糊背景。
 class PlayerBackground extends StatelessWidget {
   const PlayerBackground({super.key, required this.track});
 
@@ -19,38 +23,40 @@ class PlayerBackground extends StatelessWidget {
   Widget build(BuildContext context) {
     final cover = trackCoverUrl(context, track);
     const placeholder = ColoredBox(color: Color(0xFF15151A));
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        if (cover != null && cover.isNotEmpty)
-          ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
-            child: CachedNetworkImage(
-              imageUrl: cover,
-              httpHeaders: context.read<AppServices>().api.authHeadersFor(
-                cover,
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (cover != null && cover.isNotEmpty)
+            ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 42, sigmaY: 42),
+              child: CachedNetworkImage(
+                imageUrl: cover,
+                httpHeaders: context.read<AppServices>().api.authHeadersFor(
+                  cover,
+                ),
+                fit: BoxFit.cover,
+                placeholder: (_, __) => placeholder,
+                errorWidget: (_, __, ___) => placeholder,
               ),
-              fit: BoxFit.cover,
-              placeholder: (_, __) => placeholder,
-              errorWidget: (_, __, ___) => placeholder,
-            ),
-          )
-        else
-          placeholder,
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                Colors.black.withValues(alpha: 0.42),
-                Colors.black.withValues(alpha: 0.74),
-                Colors.black.withValues(alpha: 0.94),
-              ],
+            )
+          else
+            placeholder,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.42),
+                  Colors.black.withValues(alpha: 0.74),
+                  Colors.black.withValues(alpha: 0.94),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -79,7 +85,7 @@ class PlayerCoverArea extends StatelessWidget {
             aspectRatio: ratio,
             child: Container(
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: AppRadius.radiusSm,
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.5),
@@ -89,7 +95,7 @@ class PlayerCoverArea extends StatelessWidget {
                 ],
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: AppRadius.radiusSm,
                 child: _CoverImage(url: url),
               ),
             ),

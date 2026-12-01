@@ -59,12 +59,13 @@ class PillSegmented<T> extends StatelessWidget {
     final scheme = theme.colorScheme;
     final height = dense ? 32.0 : 38.0;
     final hPad = dense ? 10.0 : 14.0;
+    final itemMinHeight = height - 6;
     return Container(
-      height: height,
+      constraints: BoxConstraints(minHeight: height),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: background ?? scheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.radiusPill,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -78,6 +79,7 @@ class PillSegmented<T> extends StatelessWidget {
               selected: segment.value == selected,
               dense: dense,
               hPad: hPad,
+              minHeight: itemMinHeight,
               onTap: segment.enabled ? () => onChanged(segment.value) : null,
             ),
         ],
@@ -93,6 +95,7 @@ class _PillSegmentButton<T> extends StatelessWidget {
     required this.selected,
     required this.dense,
     required this.hPad,
+    required this.minHeight,
     required this.onTap,
   });
 
@@ -100,6 +103,7 @@ class _PillSegmentButton<T> extends StatelessWidget {
   final bool selected;
   final bool dense;
   final double hPad;
+  final double minHeight;
   final VoidCallback? onTap;
 
   @override
@@ -132,19 +136,20 @@ class _PillSegmentButton<T> extends StatelessWidget {
     final button = AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       curve: Curves.easeOutCubic,
-      padding: EdgeInsets.symmetric(horizontal: hPad),
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 4),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         // 选中胶囊使用品牌淡粉填充（浅色淡粉 / 深色浅粉）。
         color: selected ? AppTheme.brandFill(scheme) : Colors.transparent,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.radiusPill,
       ),
       child: content,
     );
     final tappable = Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.radiusPill,
         onTap: onTap,
         child: button,
       ),

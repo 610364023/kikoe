@@ -13,7 +13,8 @@
 - [x] ASR 长句拆分新规则、整段字幕翻译、ASR 直链/同主文件名 MP3 上传。
 - [x] 文档翻译 Nailong、图片翻译面板清理。
 - [x] API Key 可粘贴、Index 文案、主题选项换行、搜索提示、档案 Endpoint。
-- [x] 版本规范到 `0.1.0-alpha.12+12`；返回键层级统一（`app_back.dart`）+ 临时禁用预测式返回动画；Android 16 / API 36 模拟器手势返回逐级验收 + alpha.11 A/B 复现对照通过；当前 71 文件 / 915 用例双字体全绿（见 `QA.md`）。
+- [x] 版本规范到 `0.1.0-alpha.12+12`；返回键层级统一（`app_back.dart`）+ 临时禁用预测式返回动画；Android 16 / API 36 模拟器手势返回逐级验收 + alpha.11 A/B 复现对照通过（当时 71 文件 / 915 用例，见 `QA.md`）。
+- [x] UI 布局、性能与一致性专项优化：播放进度/缓冲/下拉位移拆分 `ValueNotifier`、`MiniPlayer` 移除 `IntrinsicHeight`、底栏移除无效模糊、统一 `AppGlass` 与「毛玻璃效果」降级开关、`RepaintBoundary` 隔离、`WorkGrid` 父约束分列、可变高度与 1.8× 适配、`CollectionPage` 实测胶囊留白与死代码清理；当前 72 文件 / 928 用例双字体全绿（见 `QA.md`）。
 - [x] 播放页下滑黑屏修复：`AppRoutes.player` 路由 `opaque: false`，页内跟手下滑时下层 AppShell 保持渲染；未重新打包 APK。
 - [ ] 仍缺：`integration_test` 端到端、iOS 真机、播放器巨型文件继续拆分；
       **恢复 Android 预测式返回动画**（需先完成嵌套 Navigator 手势目标路由处理，
@@ -57,13 +58,15 @@
 ## 阶段 2 — 体验与规范（Alpha 0.2.0）
 
 - [ ] **P1 播放页拆分（进行中）**：拖动覆盖层、队列单行、队列列表、封面区、译名文本、歌词预览
-      已拆至独立文件（3,129 → 2,360 行）；剩余：队列容器/标记/进度，位置/缓冲改用独立
-      `ValueNotifier`，消除整页 4.5Hz 重建。
+      已拆至独立文件（3,129 → 2,288 行）；位置 / 缓冲已改用独立 `ValueListenable`，下滑
+      手势改用独立 `ValueNotifier`，`MiniPlayer` 已移除 `IntrinsicHeight`，消除了 4.5Hz 与
+      逐帧拖动全树重建；剩余：队列容器 / 标记 / 进度条继续拆分为独立组件文件。
 - [x] **P1 图片解码（部分）**：`WorkCover` 按显示宽度传 `memCacheWidth`，比例探测限制 512px；
       仍待：网格/缩略图切换 `thumbnail/sam` 尺寸。
-- [ ] **P2 设计系统**：删除死代码（`CoverImage`、`HomeFeedState`、`AppColors.of` 等），
-      统一 `AppRadius`/`AppSpacing`，清理 155 处 `Colors.*` 与 68 处硬编码圆角。
-      （`cover_image.dart` 已删除；播放器主题已缓存）
+- [ ] **P2 设计系统**：删除死代码（`CoverImage`、`HomeFeedState`、`AppColors.of`、
+      `CategoryListPage`、`WorkLayout`/`WorkLayoutToggle`/`WorkRail`、`AppSpacing.radius*`
+      等已清理），统一 `AppRadius`/`AppGlass`/`AppSpacing`，继续收敛剩余硬编码圆角与 `Colors.*`。
+      （`cover_image.dart` 已删除；播放器主题已缓存；封面左右滑实验手势已移入 `CoverScrubHost`）
 - [ ] **P2 无障碍**：图标按钮 `semanticLabel`、封面语义、2× 字体缩放回归、
       对比度 ≥ 4.5:1。（作品封面与播放封面语义已完成）
 - [ ] **P2 i18n**：接入 `gen_l10n`，至少抽出 String catalog；`locale` 不再锁死 zh_CN。

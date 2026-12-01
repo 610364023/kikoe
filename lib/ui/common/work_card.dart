@@ -64,7 +64,7 @@ class WorkCard extends StatelessWidget {
       child: Container(
         decoration: BoxDecoration(
           color: AppSurfaces.cardElevated(scheme),
-          borderRadius: BorderRadius.circular(AppRadius.md),
+          borderRadius: AppRadius.radiusMd,
           // 淡描边替代阴影：层次更轻，且深浅色模式下都保持克制。
           border: Border.all(
             color: scheme.outlineVariant.withValues(alpha: 0.55),
@@ -438,7 +438,7 @@ class _Pill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: effectiveBackground,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: AppRadius.radiusPill,
         border: borderColor == null
             ? null
             : Border.all(color: borderColor, width: 0.8),
@@ -467,7 +467,7 @@ class _Pill extends StatelessWidget {
     );
     if (onTap == null) return child;
     return InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: AppRadius.radiusPill,
       onTap: onTap,
       child: child,
     );
