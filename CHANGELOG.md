@@ -4,6 +4,18 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（播放页合并声道与按文件持久化）
+
+### Added
+- **播放页合并声道（单声道混音）**：
+  - 播放页右上角三点菜单新增「合并声道 / 关闭合并声道」选项；仅在开启时于次级控件行显示关闭按钮（点击直接关闭，无文字徽标、无底部 SnackBar 提示）。
+  - Android 侧通过本地覆写 `packages/just_audio`（`MonoDownmixAudioProcessor` + `MonoChannelConfig`）在 ExoPlayer `AudioSink` 中对 16-bit / Float PCM 立体声实时执行 `(L+R)/2` 等权平均输出，经 `kikoe/audio_channel` `MethodChannel` 即时切换，无需重新加载音频。
+  - 新增 `AudioChannelStore`，按文件（`workId/trackKey`）将开关状态持久化到 SQLite `documents` 表的 `audio_channel_preferences` scope；`KikoPlaybackController` 在切歌、恢复队列及清空队列时自动同步对应文件的声道状态。
+
+### Testing
+- 新增 `test/audio_channel_store_test.dart`（2 用例：按文件持久化、`KikoPlaybackController` 切歌同步与原生桥接调用）及 `test/widget/player_page_test.dart`（2 用例：菜单开启/次级行关闭与 320px 窄屏无溢出）。
+- 合入 `master` 后 `flutter test` 全量 **932 / 932** 通过；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter build apk --debug --no-pub` 编译通过。
+
 ## [Unreleased] - 2026-12-01（UI 布局、性能与一致性专项优化）
 
 ### Changed

@@ -59,7 +59,7 @@ class PlayerPage extends StatefulWidget {
 }
 
 /// 更多菜单项。
-enum _MoreAction { sleep, speed, volume, quality }
+enum _MoreAction { sleep, speed, volume, quality, mono }
 
 /// 播放模式（列表单次 / 列表循环 / 单曲循环 / 列表随机）。
 enum _QueueMode { once, all, one, shuffle }
@@ -715,11 +715,16 @@ class _PlayerPageState extends State<PlayerPage>
   List<(IconData, String, _MoreAction)> _moreMenuItems(
     PlaybackController controller,
   ) {
-    return const [
-      (Icons.bedtime_rounded, '睡眠模式', _MoreAction.sleep),
-      (Icons.speed_rounded, '播放速度', _MoreAction.speed),
-      (Icons.volume_up_rounded, '音量', _MoreAction.volume),
-      (Icons.high_quality_rounded, '音质与缓存', _MoreAction.quality),
+    return [
+      const (Icons.bedtime_rounded, '睡眠模式', _MoreAction.sleep),
+      const (Icons.speed_rounded, '播放速度', _MoreAction.speed),
+      const (Icons.volume_up_rounded, '音量', _MoreAction.volume),
+      const (Icons.high_quality_rounded, '音质与缓存', _MoreAction.quality),
+      (
+        Icons.call_merge_rounded,
+        controller.monoChannelEnabled ? '关闭合并声道' : '合并声道',
+        _MoreAction.mono,
+      ),
     ];
   }
 
@@ -838,6 +843,10 @@ class _PlayerPageState extends State<PlayerPage>
         unawaited(_showVolumeDialog(context, controller));
       case _MoreAction.quality:
         unawaited(_showQualityInfoDialog(context, controller));
+      case _MoreAction.mono:
+        if (controller.current != null) {
+          unawaited(controller.toggleMonoChannel());
+        }
     }
   }
 
@@ -1561,6 +1570,7 @@ class _SecondaryActionsRow extends StatelessWidget {
     final isFavorite = work != null && reviews.isMarked(work);
     final sleep = controller.sleepTimer;
     final loop = controller.abLoop;
+    final monoEnabled = controller.monoChannelEnabled;
 
     return SizedBox(
       height: 44,
@@ -1600,6 +1610,16 @@ class _SecondaryActionsRow extends StatelessWidget {
             onTap: () => unawaited(_toggleFavorite(context, work, isFavorite)),
           ),
           const Spacer(),
+          if (monoEnabled) ...[
+            _RoundAction(
+              key: const Key('player-mono-channel'),
+              icon: Icons.call_merge_rounded,
+              tooltip: '关闭合并声道',
+              active: true,
+              onTap: () => unawaited(controller.setMonoChannelEnabled(false)),
+            ),
+            const SizedBox(width: 2),
+          ],
           _RoundAction(
             key: const Key('player-lyric-source'),
             icon: Icons.subtitles_rounded,

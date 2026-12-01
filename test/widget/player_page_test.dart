@@ -2082,4 +2082,52 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('player-seek')), findsOneWidget);
   });
+
+  testWidgets('合并声道：右上角三点菜单开启后才出现在次级行，点击直接关闭且无徽标与SnackBar', (tester) async {
+    harness.playback.seedPlayingTrack();
+    await pumpPlayer(tester);
+
+    final secondaryButton = find.byKey(const Key('player-mono-channel'));
+    expect(harness.playback.monoChannelEnabled, isFalse);
+    expect(secondaryButton, findsNothing);
+
+    await tester.tap(find.byKey(const Key('player-more')));
+    await pumpFrames(tester, count: 6);
+    final menuItem = find.byKey(const Key('player-more-mono'));
+    expect(menuItem, findsOneWidget);
+    expect(find.text('合并声道'), findsOneWidget);
+
+    await tester.tap(menuItem);
+    await pumpFrames(tester, count: 6);
+    expect(harness.playback.monoChannelEnabled, isTrue);
+    expect(harness.playback.calls, contains('setMonoChannelEnabled:true'));
+    expect(secondaryButton, findsOneWidget);
+    expect(find.text('单'), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.tap(secondaryButton);
+    await pumpFrames(tester, count: 4);
+    expect(harness.playback.monoChannelEnabled, isFalse);
+    expect(harness.playback.calls, contains('setMonoChannelEnabled:false'));
+    expect(secondaryButton, findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
+
+  testWidgets('窄屏（320px）下包含合并声道按钮的次级控件行不溢出', (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    harness.playback.seedPlayingTrack();
+    await harness.playback.setMonoChannelEnabled(true);
+    await pumpPlayer(tester);
+
+    expect(find.byKey(const Key('player-mono-channel')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pump(const Duration(milliseconds: 400));
+  });
 }

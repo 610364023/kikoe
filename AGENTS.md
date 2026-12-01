@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **928 / 928 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
-| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复与 UI/布局性能优化，待下一版重新打包验证） |
+| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **932 / 932 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复、UI/布局性能优化与合并声道功能，待下一版重新打包验证） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
-| 文档更新时间 | 2026-12-01（UI 布局、性能与一致性优化：播放位置/缓冲/下滑手势独立 ValueNotifier、MiniPlayer 去 IntrinsicHeight、底栏去无效模糊、AppGlass 与毛玻璃降级开关、RepaintBoundary 隔离、WorkGrid 父约束分列、1.8x 大字号适配、详情栏过渡与文档对齐、死代码清理与 Typed ValueKey；测试 928 / 928） |
+| 文档更新时间 | 2026-12-01（合入播放页「合并声道」功能：Android ExoPlayer `MonoDownmixAudioProcessor` 实时单声道混音、按文件 `workId/trackKey` 持久化、右上角三点菜单开启及次级行关闭；新增 4 个回归用例，测试 932 / 932） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -182,7 +182,8 @@ main()
 
 ### 4.4 播放
 - audio_service + just_audio；通知栏/锁屏控制、通知栏歌词。
-- 全屏播放页：封面模式 / 歌词模式；次级行：睡眠模式、A-B、收藏、选择字幕、作品详情；队列页与播放主体 AnimatedSwitcher 过渡。
+- 全屏播放页：封面模式 / 歌词模式；次级行：睡眠模式、A-B、收藏、合并声道、选择字幕、作品详情；队列页与播放主体 AnimatedSwitcher 过渡。
+- **合并声道（单声道）**：播放页右上角三点菜单提供「合并声道 / 关闭合并声道」选项，仅在开启时于次级控件行显示关闭按钮（无文字徽标、无底部 SnackBar 提示）；Android 侧通过本地覆写 `packages/just_audio` 中的 `MonoDownmixAudioProcessor` 在 ExoPlayer `AudioSink` 中实时对立体声做 `(L+R)/2` 等权平均，经 `kikoe/audio_channel` 通道即时切换；开关状态由 `AudioChannelStore` 按文件（`workId/trackKey`）持久化到 `audio_channel_preferences`，切歌/恢复队列时自动同步。
 - **返回键**：播放页压在根 Navigator 上，系统返回只作用于播放页（先收起队列 → 歌词内部视图，再关闭播放页），绝不会把下面的 AppShell 页面弹出；顶栏返回 / 歌词页关闭按钮始终直接退出播放页。
 - **下滑退出**：`AppRoutes.player` 使用 `opaque: false` 的非不透明路由；页内跟手下滑（尚未触发路由反向动画）时下层 AppShell 保持渲染，透出原界面而不是黑屏；下层交互由路由 `ModalBarrier` 拦截。**不得改回默认不透明路由**。
 - 队列：长按拖动排序、更多菜单、左滑删除；无清空按钮；同作品不重复作品名。
@@ -242,7 +243,8 @@ main()
 `docs/DB_SCHEMA.md`；新增 scope 必须同步文档并保证字符串全局唯一。
 常见 scope：`downloads_index`、`download.manifest.<workId>`、`asr_tasks`、
 `playback_state`、`persistent_playlist`、`dedicated_playlists`、`work_track_cache`、
-`tag_catalog`、`translation_cache`、`translation_settings`、`collection_meta`。
+`tag_catalog`、`translation_cache`、`translation_settings`、`collection_meta`、
+`audio_channel_preferences`。
 
 ### 5.2 其他存储
 

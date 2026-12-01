@@ -5,6 +5,7 @@ import 'core/db/app_database.dart';
 import 'core/storage/secure_store.dart';
 import '../data/api/kikoeru_api.dart';
 import '../services/markers/marker_store.dart';
+import '../services/playback/audio_channel_store.dart';
 import '../services/playback/persistent_playlist_store.dart';
 import '../services/playlist/dedicated_playlist_store.dart';
 import '../services/subtitle/lyric_cache.dart';
@@ -25,7 +26,8 @@ class AppServices {
     required this.markerStore,
     required this.persistentPlaylist,
     required this.dedicatedPlaylists,
-  });
+    AudioChannelStore? audioChannels,
+  }) : audioChannels = audioChannels ?? AudioChannelStore();
 
   final AppSettings settings;
   final AuthState auth;
@@ -44,6 +46,9 @@ class AppServices {
 
   /// 专门播放列表存储（命名的文件顺序表，可跨作品/单作品）。
   final DedicatedPlaylistStore dedicatedPlaylists;
+
+  /// 按文件记录的声道合并偏好。
+  final AudioChannelStore audioChannels;
 
   /// 首页全屏搜索预选框是否展开：展开时 AppShell 隐藏底栏与迷你播放器，
   /// 让预选框真正铺满整屏（键盘弹出时随可视区域收缩）。
@@ -82,6 +87,8 @@ class AppServices {
     await persistentPlaylist.initialize();
     final dedicatedPlaylists = DedicatedPlaylistStore();
     await dedicatedPlaylists.initialize();
+    final audioChannels = AudioChannelStore();
+    await audioChannels.initialize();
     // 只读本地会话，不发起网络请求；网络校验由 main() 在首帧后异步执行。
     await auth.restoreLocal();
     // 兜底识别未写过 app_settings 的极早期旧版本用户：已有登录态、安全存储凭据
@@ -108,6 +115,7 @@ class AppServices {
       markerStore: markerStore,
       persistentPlaylist: persistentPlaylist,
       dedicatedPlaylists: dedicatedPlaylists,
+      audioChannels: audioChannels,
     );
   }
 
