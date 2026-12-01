@@ -37,6 +37,5 @@ jobs:
         run: flutter analyze --no-fatal-infos
 
       - name: Unit & widget tests
-        # ubuntu-latest 不含 CJK 字体：测试必须与字体度量无关。
-        # 本地复现同一环境：KIKOE_TEST_SKIP_FONTS=1 flutter test
-        run: flutter test --reporter expanded
+        # 默认使用 flutter_test 内置字体，本地与 CI 行为一致，无需双跑。
+        run: flutter test --reporter github

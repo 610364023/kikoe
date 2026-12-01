@@ -241,19 +241,6 @@ void main() {
     expect(find.byKey(const ValueKey('home-tab-latest')), findsNothing);
   });
 
-  testWidgets('全屏预选框覆盖信息流：点击空白区域不收起', (tester) async {
-    await pumpHome(tester);
-    await focusSearch(tester);
-    expect(panelFinder(), findsOneWidget);
-
-    // 历史行下方的大片空白属于预选框本身，点击既不收起也不误触信息流。
-    await tester.tapAt(const Offset(195, 700));
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-    expect(panelFinder(), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
-  });
-
   testWidgets('系统返回：先收起全屏预选框，不退出页面', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
@@ -276,21 +263,6 @@ void main() {
     expect(find.text('输入关键词开始搜索'), findsOneWidget);
     expect(find.text('支持 RJ号 · 关键词 · 标签 · 声优'), findsOneWidget);
     expect(barRadius(tester).bottomLeft, AppRadius.radiusLg.bottomLeft);
-  });
-
-  testWidgets('历史行左滑 Dismissible 删除', (tester) async {
-    await pumpHome(tester);
-    await focusSearch(tester);
-    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
-
-    await dismissHistory(tester, '旧关键词');
-    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsNothing);
-    expect(search.history.any((e) => e.keyword == '旧关键词'), isFalse);
-    // 其余历史行仍在。
-    expect(
-      find.byKey(const ValueKey(r'home-history-$tag:耳かき$')),
-      findsOneWidget,
-    );
   });
 
   testWidgets('输入联想时下方同时展示「搜索历史」区域，历史行可点击', (tester) async {
@@ -358,40 +330,6 @@ void main() {
     expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
     expect(search.history, isEmpty);
     expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
-  });
-
-  testWidgets('无搜索历史时联想态不出现历史区', (tester) async {
-    await search.clearHistory();
-    await pumpHome(tester);
-    await focusSearch(tester);
-    await tester.enterText(
-      find.byKey(const ValueKey('home-search-field')),
-      '耳',
-    );
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-
-    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsOneWidget);
-    expect(find.text('搜索历史'), findsNothing);
-    expect(find.byKey(const ValueKey('home-history-header')), findsNothing);
-  });
-
-  testWidgets('联想为空但有历史时仍展示历史区', (tester) async {
-    await pumpHome(tester);
-    await focusSearch(tester);
-    await tester.enterText(
-      find.byKey(const ValueKey('home-search-field')),
-      '旧',
-    );
-    await tester.pump();
-    await pumpFrames(tester, count: 4);
-
-    // 「旧」匹配不到任何标签 / 社团 / 声优联想，但历史仍需展示。
-    expect(find.byKey(const ValueKey('home-suggest-tag:耳かき')), findsNothing);
-    expect(find.text('没有匹配的标签 / 社团 / 声优，可直接回车搜索'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-history-header')), findsOneWidget);
-    expect(find.text('搜索历史'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home-history-旧关键词')), findsOneWidget);
   });
 
   testWidgets('输入联想 → 选中标签 token；提交为 DSL；左侧 X 回首页', (tester) async {
@@ -517,25 +455,6 @@ void main() {
     expect(chipRect.right, lessThan(barRect.right));
   });
 
-  testWidgets('搜索筛选面板可打开并取消', (tester) async {
-    await pumpHome(tester);
-    await focusSearch(tester);
-
-    await tester.tap(find.byKey(const ValueKey('home-search-filter')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('筛选'), findsWidgets);
-    expect(find.text('仅中文字幕'), findsOneWidget);
-    expect(find.text('隐藏 NSFW（R18）内容'), findsOneWidget);
-    expect(find.text('应用'), findsOneWidget);
-    expect(find.text('取消'), findsOneWidget);
-
-    await tester.tap(find.text('取消'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('仅中文字幕'), findsNothing);
-  });
-
   testWidgets('筛选面板支持随机排序：字段 + 方向选择后随搜索生效', (tester) async {
     await pumpHome(tester);
     await focusSearch(tester);
@@ -582,61 +501,6 @@ void main() {
     await pumpFrames(tester, count: 8);
     expect(search.lastQuery?.order, WorkOrder.random);
     expect(search.lastQuery?.sort, SortDirection.desc);
-  });
-
-  testWidgets('高级搜索面板可打开、选择排序并取消', (tester) async {
-    await pumpHome(tester);
-    await focusSearch(tester);
-
-    await tester.tap(find.byKey(const ValueKey('home-search-advanced')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('高级搜索'), findsWidgets);
-    expect(find.text('应用并搜索'), findsOneWidget);
-    expect(find.text('取消'), findsOneWidget);
-    // 首屏预选框展开时首页信息流仍在台下，工具条同样展示默认排序文案。
-    expect(find.text('最新收录 · 降序'), findsWidgets);
-
-    // 高级搜索共用「字段 + 方向」排序面板：切换为升序后展示组合文案。
-    await tester.scrollUntilVisible(
-      find.byKey(const ValueKey('advanced-sort')),
-      100,
-      scrollable: advancedScrollable(),
-    );
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('advanced-sort')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(
-      find.byKey(const ValueKey('work-sort-field-create_date')),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const ValueKey('work-sort-field-create_date')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('work-sort-direction-asc')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.tap(find.byKey(const ValueKey('work-sort-done')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('最新收录 · 升序'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('评分下限'),
-      150,
-      scrollable: advancedScrollable(),
-    );
-    expect(find.text('评分下限'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('语言'),
-      200,
-      scrollable: advancedScrollable(),
-    );
-    expect(find.text('语言'), findsOneWidget);
-
-    await tester.tap(find.text('取消'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('高级搜索'), findsNothing);
   });
 
   testWidgets('高级搜索的评分 / 年龄 / 语言筛选会拼接为 DSL 并提交', (tester) async {

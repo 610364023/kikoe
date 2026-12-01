@@ -1,6 +1,7 @@
 // AsrState 行为测试：默认 provider / 队列 / 取消 / 失败映射 / 重启恢复 /
 // 持久化 / 翻译预热。使用假 AsrFiletransApi（不联网）与临时目录。
 // ignore_for_file: depend_on_referenced_packages
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -544,5 +545,80 @@ void main() {
     state.lyricsTranslationWarmer = (lines) async => captured.add(lines);
     await state.warmLyricsTranslation(job.document!);
     expect(captured.single.length, 3);
+  });
+
+  group('AsrTaskStore 持久化', () {
+    AsrJob makeJob(int index, {AsrJobStatus status = AsrJobStatus.done}) =>
+        AsrJob(
+          workId: index,
+          workTitle: '作品$index',
+          trackKey: '$index/1',
+          trackTitle: '曲目$index',
+          model: 'qwen-audio-3.1-asr-flash-filetrans',
+          audioDurationMs: 1000 + index,
+          createdAt: DateTime(2026, 11, 2, 12, index % 60),
+          status: status,
+          progress: status == AsrJobStatus.done ? 1 : 0.5,
+          message: '状态$index',
+          sentenceCount: index,
+          saved: status == AsrJobStatus.done,
+          lrcPath: status == AsrJobStatus.done ? '/tmp/$index.lrc' : null,
+          srtPath: status == AsrJobStatus.done ? '/tmp/$index.srt' : null,
+        );
+
+    test('save/load round-trip、80 条上限与 clear', () async {
+      final failedJob = makeJob(3, status: AsrJobStatus.failed)..error = '服务异常';
+      final store = AsrTaskStore();
+      await store.save(<AsrJob>[
+        makeJob(1),
+        makeJob(2, status: AsrJobStatus.recognizing)..taskId = 'task-2',
+        failedJob,
+      ]);
+      await store.flush();
+
+      final decoded = await AppDatabase.instance.readDocument(
+        AsrTaskStore.storeName,
+      );
+      expect(decoded, isNotNull);
+      expect(jsonEncode(decoded).contains('document'), isFalse);
+
+      final restored = await AsrTaskStore().load();
+      expect(restored.length, 3);
+      expect(restored.firstWhere((j) => j.trackKey == '2/1').taskId, 'task-2');
+      expect(restored.firstWhere((j) => j.trackKey == '3/1').error, '服务异常');
+
+      await store.save(<AsrJob>[for (var i = 0; i < 85; i++) makeJob(i)]);
+      await store.flush();
+      final capped = await AsrTaskStore().load();
+      expect(capped.length, AsrTaskStore.maxTasks);
+      expect(capped.last.trackKey, '79/1');
+
+      await store.clear();
+      expect(await store.load(), isEmpty);
+    });
+
+    test('损坏条目跳过与缺失字段容错', () async {
+      final store = LocalJsonStore(AsrTaskStore.storeName);
+      store.write(<String, dynamic>{
+        'version': 1,
+        'tasks': <dynamic>[
+          makeJob(1).toJson(),
+          'not-a-map',
+          <String, dynamic>{'workId': 2},
+          <String, dynamic>{'trackKey': '', 'workId': 3},
+          makeJob(4).toJson(),
+        ],
+      });
+      await store.flush();
+      final restored = await AsrTaskStore().load();
+      expect(restored.map((job) => job.trackKey), <String>['1/1', '4/1']);
+
+      final minimal = AsrJob.fromJson(<String, dynamic>{
+        'workId': 9,
+        'trackKey': '9/1',
+      });
+      expect(minimal.status, AsrJobStatus.failed);
+      expect(minimal.saved, isFalse);
+    });
   });
 }

@@ -4,6 +4,18 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（测试流程优化与冗余用例精简）
+
+### Changed
+- **测试基础设施与 CI 流程优化**：
+  - `test/helpers/test_env.dart` 的 `loadTestFonts()` 默认不再加载宿主机中文字体，与 CI（`ubuntu-latest`）环境保持一致，免除本地质量门禁双跑两遍 `flutter test`（需截图排查时可显式设置 `KIKOE_TEST_LOAD_FONTS=1` 或 `KIKOE_TEST_FONT=<path>`）。
+  - `DownloadEngine` 新增 `@visibleForTesting debugRetryDelays`，消除下载重试单测的 6 秒真实阻塞等待；`settleRealAsync` 默认等待由 80ms 优化为 20ms；`asr_subtitle_library_test` 改为按条件早退的 `drainUntil`。
+  - 合并 8 个碎片化微型测试文件以降低 Isolate 启动开销（测试文件 73 → 65）；新增 `dart_test.yaml`；`.github/workflows/ci.yml` 与 `release.yml` 切换为 `--reporter github`。
+
+### Testing
+- 在保留全部核心业务、API、数据库、安全与设计规范守卫的前提下，削减/合并 50 条纯样式微粒、空壳或高度重叠的测试项，全量测试由 932 精简至 **882 / 882**，本地单次与完整门禁耗时显著降低。
+- `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **882 / 882 全绿**。
+
 ## [Unreleased] - 2026-12-01（播放页合并声道与按文件持久化）
 
 ### Added

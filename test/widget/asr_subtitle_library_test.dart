@@ -43,12 +43,14 @@ void main() {
     harness.dispose();
   });
 
-  Future<void> drain(
-    WidgetTester tester, {
-    int rounds = 30,
-    int ms = 35,
+  Future<void> drainUntil(
+    WidgetTester tester,
+    bool Function() ready, {
+    int maxRounds = 40,
+    int ms = 20,
   }) async {
-    for (var i = 0; i < rounds; i++) {
+    for (var i = 0; i < maxRounds; i++) {
+      if (ready()) return;
       await tester.runAsync(
         () => Future<void>.delayed(Duration(milliseconds: ms)),
       );
@@ -56,16 +58,28 @@ void main() {
     }
   }
 
-  Future<void> pumpPage(WidgetTester tester, Widget page) async {
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    bool Function()? until,
+  }) async {
     await setPhoneSurface(tester);
     await tester.pumpWidget(harness.app(page));
-    await pumpFrames(tester, count: 10);
-    await drain(tester);
     await pumpFrames(tester, count: 6);
+    await drainUntil(
+      tester,
+      until ?? () => false,
+      maxRounds: until != null ? 40 : 4,
+    );
+    await pumpFrames(tester, count: 4);
   }
 
   testWidgets('字幕文件页：列出已生成字幕、来源/句数/范围与操作菜单', (tester) async {
-    await pumpPage(tester, const AsrSubtitleLibraryPage());
+    await pumpPage(
+      tester,
+      const AsrSubtitleLibraryPage(),
+      until: () => find.text('01 字幕测试曲目').evaluate().isNotEmpty,
+    );
 
     expect(find.text('字幕文件'), findsOneWidget);
     expect(find.text('01 字幕测试曲目'), findsOneWidget);
@@ -81,8 +95,8 @@ void main() {
 
     // 点击条目进入编辑页。
     await tester.tap(find.text('01 字幕测试曲目'));
-    await pumpFrames(tester, count: 12);
-    await drain(tester);
+    await pumpFrames(tester, count: 10);
+    await drainUntil(tester, () => find.text('第一句字幕').evaluate().isNotEmpty);
     expect(find.byType(AsrSubtitleEditorPage), findsOneWidget);
     expect(find.text('编辑字幕'), findsOneWidget);
     expect(find.text('第一句字幕'), findsOneWidget);
@@ -92,7 +106,14 @@ void main() {
   });
 
   testWidgets('字幕文件页：导出菜单展示 LRC/SRT/原始数据选项', (tester) async {
-    await pumpPage(tester, const AsrSubtitleLibraryPage());
+    await pumpPage(
+      tester,
+      const AsrSubtitleLibraryPage(),
+      until: () => find
+          .byKey(const ValueKey<String>('asr-subtitle-menu-01 字幕测试曲目'))
+          .evaluate()
+          .isNotEmpty,
+    );
 
     await tester.tap(
       find.byKey(const ValueKey<String>('asr-subtitle-menu-01 字幕测试曲目')),
@@ -117,16 +138,26 @@ void main() {
   });
 
   testWidgets('字幕文件页：生效音频范围空文件列表时给出提示与重试', (tester) async {
-    await pumpPage(tester, const AsrSubtitleLibraryPage());
+    await pumpPage(
+      tester,
+      const AsrSubtitleLibraryPage(),
+      until: () => find
+          .byKey(const ValueKey<String>('asr-subtitle-menu-01 字幕测试曲目'))
+          .evaluate()
+          .isNotEmpty,
+    );
 
     await tester.tap(
       find.byKey(const ValueKey<String>('asr-subtitle-menu-01 字幕测试曲目')),
     );
     await pumpFrames(tester, count: 8);
     await tester.tap(find.text('生效音频范围'));
-    await pumpFrames(tester, count: 10);
-    await drain(tester);
-    await pumpFrames(tester, count: 6);
+    await pumpFrames(tester, count: 8);
+    await drainUntil(
+      tester,
+      () => find.textContaining('没有找到同主文件名的音频').evaluate().isNotEmpty,
+    );
+    await pumpFrames(tester, count: 4);
 
     expect(find.text('生效音频范围'), findsWidgets);
     // 假 API 的作品文件树里没有同名音频（不同曲目名）→ 提示并可重新获取。
@@ -143,8 +174,11 @@ void main() {
     final button = find.byKey(const ValueKey<String>('library-subtitles'));
     expect(button, findsOneWidget);
     await tester.tap(button);
-    await pumpFrames(tester, count: 12);
-    await drain(tester);
+    await pumpFrames(tester, count: 10);
+    await drainUntil(
+      tester,
+      () => find.byType(AsrSubtitleLibraryPage).evaluate().isNotEmpty,
+    );
 
     expect(find.text('字幕文件'), findsOneWidget);
     expect(find.byType(AsrSubtitleLibraryPage), findsOneWidget);
@@ -166,6 +200,10 @@ void main() {
         trackTitle: entry.trackTitle,
         workTitle: entry.workTitle,
       ),
+      until: () => find
+          .byKey(const ValueKey<String>('asr-editor-text-0'))
+          .evaluate()
+          .isNotEmpty,
     );
 
     final field = find.byKey(const ValueKey<String>('asr-editor-text-0'));
@@ -173,8 +211,8 @@ void main() {
     await tester.enterText(field, '手动编辑后的第一句');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey<String>('asr-editor-save')));
-    await pumpFrames(tester, count: 12);
-    await drain(tester);
+    await pumpFrames(tester, count: 10);
+    await drainUntil(tester, () => false, maxRounds: 20);
 
     final updated = await tester.runAsync(
       () => harness.asr.subtitleEntryFor(900, entry.lyricKey),

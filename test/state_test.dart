@@ -2,14 +2,29 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart' show Color, ThemeMode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kikoe/app_services.dart';
 import 'package:kikoe/core/constants.dart';
+import 'package:kikoe/core/db/app_database.dart';
 import 'package:kikoe/core/storage/local_store.dart';
 import 'package:kikoe/core/storage/secure_store.dart';
+import 'package:kikoe/data/api/kikoeru_api.dart';
 import 'package:kikoe/data/models/auth.dart';
 import 'package:kikoe/data/models/collection.dart';
+import 'package:kikoe/data/models/playback_track.dart';
 import 'package:kikoe/data/models/work.dart';
+import 'package:kikoe/services/audio/audio_channel_bridge.dart';
+import 'package:kikoe/services/markers/marker_store.dart';
+import 'package:kikoe/services/media/media_resolver.dart';
+import 'package:kikoe/services/playback/audio_channel_store.dart';
+import 'package:kikoe/services/playback/persistent_playlist_store.dart';
+import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
+import 'package:kikoe/services/subtitle/lyric_cache.dart';
+import 'package:kikoe/services/subtitle/subtitle_repository.dart';
+import 'package:kikoe/services/tags/tag_catalog.dart';
 import 'package:kikoe/state/app_settings.dart';
 import 'package:kikoe/state/auth_state.dart';
+import 'package:kikoe/state/playback/player_controller.dart';
+import 'package:kikoe/state/playback_source_state.dart';
 import 'package:kikoe/state/search_state.dart';
 import 'package:kikoe/state/work_list_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -544,6 +559,186 @@ void main() {
         await AppPaths.directorySize(AppPaths.lyrics),
         greaterThanOrEqualTo(0),
       );
+    });
+  });
+
+  group('PlaybackSourceState', () {
+    test('初始为空，setPlaylistName / clear 更新、去重并通知', () {
+      final state = PlaybackSourceState();
+      addTearDown(state.dispose);
+      var notified = 0;
+      state.addListener(() => notified++);
+
+      expect(state.playlistName, isNull);
+      expect(state.fromPlaylist, isFalse);
+
+      state.setPlaylistName('我的播放列表');
+      expect(state.playlistName, '我的播放列表');
+      expect(state.fromPlaylist, isTrue);
+      expect(notified, 1);
+
+      state.setPlaylistName('我的播放列表');
+      expect(notified, 1);
+
+      state.setPlaylistName('   ');
+      expect(state.playlistName, isNull);
+      expect(state.fromPlaylist, isFalse);
+      expect(notified, 2);
+
+      state.setPlaylistName('列表 A');
+      state.clear();
+      expect(state.playlistName, isNull);
+      expect(notified, 4);
+      state.clear();
+      expect(notified, 4);
+    });
+  });
+
+  group('AudioChannelStore', () {
+    PlaybackTrack buildTrack(int workId, String key) => PlaybackTrack(
+      workId: workId,
+      workTitle: '作品$workId',
+      workNo: 'RJ00000$workId',
+      trackKey: key,
+      trackTitle: '曲目$key',
+      url: 'https://fake.test/$workId/$key.mp3',
+      duration: const Duration(seconds: 30),
+    );
+
+    test('按文件持久化声道合并开关', () async {
+      final trackA = buildTrack(101, 'a.mp3');
+      final trackB = buildTrack(101, 'b.mp3');
+
+      final store1 = AudioChannelStore();
+      await store1.initialize();
+      expect(store1.isMonoForTrack(trackA), isFalse);
+      await store1.setMonoForTrack(trackA, true);
+      expect(store1.isMonoForTrack(trackA), isTrue);
+      expect(store1.isMonoForTrack(trackB), isFalse);
+      await store1.flush();
+      store1.dispose();
+
+      final store2 = AudioChannelStore();
+      await store2.initialize();
+      expect(store2.isMonoForTrack(trackA), isTrue);
+      expect(store2.isMonoForTrack(trackB), isFalse);
+      await store2.setMonoForTrack(trackA, false);
+      await store2.flush();
+      store2.dispose();
+
+      final store3 = AudioChannelStore();
+      await store3.initialize();
+      expect(store3.isMonoForTrack(trackA), isFalse);
+      store3.dispose();
+    });
+
+    test('KikoPlaybackController 切歌时按文件恢复声道合并状态并通知原生桥接', () async {
+      final apiLocal = KikoeruApi(baseUrl: 'https://fake.test');
+      final cache = LyricCache();
+      final audioChannels = AudioChannelStore();
+      await audioChannels.initialize();
+      final services = AppServices(
+        settings: settings,
+        auth: AuthState(api: apiLocal, settings: settings),
+        api: apiLocal,
+        lyricCache: cache,
+        subtitles: SubtitleRepository(api: apiLocal, cache: cache),
+        tagCatalog: TagCatalog(api: apiLocal),
+        markerStore: MarkerStore(),
+        persistentPlaylist: PersistentPlaylistStore(),
+        dedicatedPlaylists: DedicatedPlaylistStore(),
+        audioChannels: audioChannels,
+      );
+
+      final bridgeCalls = <bool>[];
+      final controller = createPlaybackController(
+        services,
+        mediaResolver: MediaResolver(services),
+        audioChannelBridge: AudioChannelBridge(
+          onSetMonoEnabled: (enabled) async => bridgeCalls.add(enabled),
+        ),
+      );
+
+      final trackA = buildTrack(201, 'track_a.mp3');
+      final trackB = buildTrack(201, 'track_b.mp3');
+
+      await controller.playQueue([trackA, trackB], startIndex: 0, play: false);
+      expect(controller.monoChannelEnabled, isFalse);
+
+      await controller.setMonoChannelEnabled(true);
+      expect(controller.monoChannelEnabled, isTrue);
+      expect(audioChannels.isMonoForTrack(trackA), isTrue);
+      expect(bridgeCalls.last, isTrue);
+
+      await controller.playAt(1);
+      expect(controller.monoChannelEnabled, isFalse);
+      expect(bridgeCalls.last, isFalse);
+
+      await controller.playAt(0);
+      expect(controller.monoChannelEnabled, isTrue);
+      expect(bridgeCalls.last, isTrue);
+
+      await controller.clearQueue();
+      expect(controller.monoChannelEnabled, isFalse);
+      expect(bridgeCalls.last, isFalse);
+
+      controller.dispose();
+      services.auth.dispose();
+      services.api.dispose();
+    });
+  });
+
+  group('AppServices.bootstrap', () {
+    test('装配完整、不发起网络请求、默认匿名且未完成欢迎页', () async {
+      final services = await AppServices.bootstrap();
+      addTearDown(services.markerStore.dispose);
+
+      expect(services.settings.welcomeCompleted, isFalse);
+      expect(services.api.baseUrl, services.settings.serverUrl);
+      expect(services.auth.isLoggedIn, isFalse);
+      expect(services.markerStore.all, isEmpty);
+      expect(services.persistentPlaylist.tracks, isEmpty);
+      expect(services.dedicatedPlaylists.playlists, isEmpty);
+      expect(services.homeSearchMode.value, isFalse);
+    });
+
+    test('读取已保存服务器地址并同步到 API（旧配置自动跳过欢迎页）', () async {
+      await setUpTestEnvironment(
+        preferences: {
+          StorageKeys.settings: jsonEncode({
+            'serverUrl': 'http://192.168.1.20:8888',
+          }),
+        },
+      );
+      await SecureStore.instance.deleteAll();
+      final services = await AppServices.bootstrap();
+      addTearDown(services.markerStore.dispose);
+
+      expect(services.settings.serverUrl, 'http://192.168.1.20:8888');
+      expect(services.settings.welcomeCompleted, isTrue);
+      expect(services.api.baseUrl, 'http://192.168.1.20:8888');
+      expect(services.api.kind.name, 'kikoeru');
+    });
+
+    test('识别安全存储或历史数据库中的老用户并跳过欢迎页', () async {
+      await SecureStore.instance.write(
+        StorageKeys.secureToken,
+        jsonEncode({
+          'token': 'stored-token',
+          'user': {'name': 'legacy-user', 'group': 'user'},
+        }),
+      );
+      final withAuth = await AppServices.bootstrap();
+      addTearDown(withAuth.markerStore.dispose);
+      expect(withAuth.settings.welcomeCompleted, isTrue);
+
+      await setUpTestEnvironment();
+      await SecureStore.instance.deleteAll();
+      await AppDatabase.instance.open();
+      await AppDatabase.instance.writeDocument('legacy_scope', {'k': 1});
+      final withDb = await AppServices.bootstrap();
+      addTearDown(withDb.markerStore.dispose);
+      expect(withDb.settings.welcomeCompleted, isTrue);
     });
   });
 }

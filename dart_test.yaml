@@ -1,0 +1,6 @@
+# Flutter 测试配置：
+# - 支持按标签快速筛选（例如 `flutter test -x widget` 只跑纯单测）；
+# - `test/widget/` 下的测试通过文件顶部的 `tags: ['widget']` 或路径分层管理。
+tags:
+  widget: {}
+  unit: {}

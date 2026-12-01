@@ -137,7 +137,7 @@ void main() {
 
   testWidgets('收藏页以卡片流展示账号「我的评价」并支持进度范围筛选', (tester) async {
     await login(tester);
-    harness.api.myReviews = [review(0), review(1)];
+    harness.api.myReviews = [review(0, progress: 'listening'), review(1)];
     await pumpLibrary(tester);
 
     expect(harness.api.fetchMyReviewsCalls, greaterThan(0));
@@ -152,8 +152,22 @@ void main() {
     await tester.ensureVisible(chip);
     await tester.tap(chip);
     await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 40);
+    await settleRealAsync(tester);
     expect(harness.api.fetchMyReviewsCallsDetailed.last.filter, 'listening');
+
+    // 长按评价卡片打开评价面板。
+    await tester.longPress(find.byType(WorkCard).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('review-save')), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('空态：登录后我的评价无记录时提示去详情页评分', (tester) async {
+    await login(tester);
+    await pumpLibrary(tester);
+    expect(find.byKey(const ValueKey('review-empty')), findsOneWidget);
+    expect(find.text('还没有评价过作品'), findsOneWidget);
     await finish(tester);
   });
 

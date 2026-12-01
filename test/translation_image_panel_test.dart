@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -215,5 +217,68 @@ void main() {
     await tester.pump(const Duration(seconds: 2, milliseconds: 100));
     expect(find.text('复制'), findsOneWidget);
     controller.dispose();
+  });
+
+  group('TranslationImage 预处理', () {
+    Future<Uint8List> png(int width, int height) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      canvas.drawRect(
+        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+        Paint()..color = const Color(0xFFFFCCDD),
+      );
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(width, height);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      picture.dispose();
+      return data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    }
+
+    Future<ui.Image> decode(Uint8List bytes) async {
+      final codec = await ui.instantiateImageCodec(bytes);
+      final frame = await codec.getNextFrame();
+      final image = frame.image;
+      codec.dispose();
+      return image;
+    }
+
+    test('空字节与无法识别的字节抛 FormatException', () async {
+      await expectLater(
+        TranslationImage.prepare(Uint8List(0)),
+        throwsA(isA<FormatException>()),
+      );
+      await expectLater(
+        TranslationImage.prepare(Uint8List.fromList(<int>[1, 2, 3, 4, 5])),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    testWidgets('小图原样保留；超大图按最长边缩放并重编码为 PNG', (tester) async {
+      final smallBytes = await tester.runAsync(() => png(320, 200));
+      final small = await tester.runAsync(
+        () => TranslationImage.prepare(smallBytes!),
+      );
+      expect(small!.mimeType, 'image/png');
+      expect(small.bytes, smallBytes);
+
+      final bigBytes = await tester.runAsync(() => png(2400, 1200));
+      final big = await tester.runAsync(
+        () => TranslationImage.prepare(bigBytes!),
+      );
+      final decodedBig = await tester.runAsync(() => decode(big!.bytes));
+      expect(decodedBig!.width, 1600);
+      expect(decodedBig.height, 800);
+      decodedBig.dispose();
+
+      final customBytes = await tester.runAsync(() => png(1000, 1000));
+      final custom = await tester.runAsync(
+        () => TranslationImage.prepare(customBytes!, maxEdge: 512),
+      );
+      final decodedCustom = await tester.runAsync(() => decode(custom!.bytes));
+      expect(decodedCustom!.width, 512);
+      expect(decodedCustom.height, 512);
+      decodedCustom.dispose();
+    });
   });
 }

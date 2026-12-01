@@ -2,7 +2,7 @@
 
 > 项目：Kikoe（Kikoeru / ASMR One Flutter 客户端）
 > 环境：Flutter 3.50.1 · Dart 3.14.0 · Windows 10（主机）· Android 模拟器 1080×2400
-> 负责人：qa-verifier · 最后更新：2026-12-01（UI 布局、性能与一致性专项优化 + 播放页「合并声道」功能合入 master；全量 932 / 932）
+> 负责人：qa-verifier · 最后更新：2026-12-01（测试流程优化与冗余测试项精简；全量 882 / 882，测试文件 65）
 
 ## 1. 结论摘要
 
@@ -11,9 +11,9 @@
 | 发布版本 | **Alpha 0.1.0**（`0.1.0-alpha.12+12`，展示名由 `AppInfo.displayVersion` 统一） |
 | `flutter analyze --no-fatal-infos` | ✅ 0 error / 0 warning（Flutter 3.50+ 标记 `flutter/material.dart` 迁移提示为 info） |
 | `dart format` | ✅ `dart format --output=none --set-exit-if-changed lib test` 通过 |
-| `flutter test` | ✅ 全部通过（**932 / 932**，含欢迎引导 8 用例、返回键层级 10 用例、ASR 主文件名点号切分与旧字幕迁移、播放页下滑透出下层回归、UI 布局与性能专项回归 13 用例、声道合并持久化与 UI 4 用例；**加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均全绿**） |
+| `flutter test` | ✅ 全部通过（**882 / 882**；默认使用 `flutter_test` 内置字体与 CI 环境一致，免除本地双跑；消除下载重试真实 6s 阻塞与固定轮询空转，合并 8 个碎片化测试文件并精简 50 条冗余/样式微粒用例） |
 | 数据层 | ✅ JSON 文件存储 → SQLite schema v1（文档表 + 关系表 + DAO + `AppDatabase.hasUserData()` 老用户升级识别；新增 `audio_channel_preferences` scope） |
-| 测试文件 | **73 个测试文件 + 11 个 helper**（含 `work_grid_test.dart` 2 用例、`audio_channel_store_test.dart` 2 用例及既有 widget 扩充用例） |
+| 测试文件 | **65 个测试文件 + 11 个 helper**（合并 8 个 1–5 用例碎片文件，保留全部核心业务、安全与设计守卫覆盖） |
 | 截图 | 📌 仅本地参考：`docs/screenshots/` 已在 `.gitignore`，不随仓库分发（见 §5） |
 | 构建产物 | ✅ 最近 Release APK：`build/app/outputs/flutter-apk/app-release.apk` → 本地 `dist/kikoe-0.1.0-alpha.12+12.apk`（**69,211,954 bytes / 66.0 MB**，**2026-11-24 13:01:59** 构建，Gradle 178.6s，SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`）；**该包不包含欢迎引导页、播放页下滑修复与本次 UI 布局/性能优化，本轮未重新构建**；合并清单已确认 `android:enableOnBackInvokedCallback="false"`；此前 alpha.1–alpha.11 归档保留用于回滚 |
 | API Key / 凭证 | ✅ 仓库与 release 包不含任何个人凭证；构建未使用 `--dart-define` 注入 Key（用户自行在设置中配置） |

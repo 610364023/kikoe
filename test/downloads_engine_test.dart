@@ -22,6 +22,7 @@ import 'package:kikoe/data/models/download.dart';
 import 'package:kikoe/data/models/track.dart';
 import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/services/download/disk_space.dart';
+import 'package:kikoe/services/download/download_service.dart';
 import 'package:kikoe/services/download/network_status.dart';
 import 'package:kikoe/services/playback/persistent_playlist_store.dart';
 import 'package:kikoe/services/playlist/dedicated_playlist_store.dart';
@@ -249,12 +250,23 @@ void main() {
   }
 
   test('自动重试：5xx 前 2 次失败后成功（退避 2s/4s，最多 3 次）', () async {
+    expect(DownloadEngine.retryDelays, const <Duration>[
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+    ]);
+    DownloadEngine.debugRetryDelays = const <Duration>[
+      Duration(milliseconds: 10),
+      Duration(milliseconds: 20),
+      Duration(milliseconds: 40),
+    ];
+    addTearDown(() => DownloadEngine.debugRetryDelays = null);
+
     final downloads = DownloadsState(services);
     addTearDown(downloads.dispose);
     await downloads.initialize();
     final work = makeWork(14001);
     adapter.failFirst = 2;
-    final watch = Stopwatch()..start();
     await downloads.downloadTrack(
       work,
       makeTrack(work, '14001/1'),
@@ -265,18 +277,15 @@ void main() {
           downloads.isTrackDownloaded('14001/1') ||
           downloads.tasks.any((t) => t.status == DownloadStatus.failed),
       'retry download complete',
-      timeout: const Duration(seconds: 25),
+      timeout: const Duration(seconds: 10),
     );
-    watch.stop();
     expect(
       downloads.taskFor('14001/1')?.status,
       DownloadStatus.completed,
       reason: downloads.taskFor('14001/1')?.error,
     );
     expect(adapter.requests, greaterThanOrEqualTo(3));
-    // 第 1、2 次重试分别等待 2s、4s。
-    expect(watch.elapsed, greaterThan(const Duration(seconds: 5)));
-  }, timeout: const Timeout(Duration(seconds: 40)));
+  }, timeout: const Timeout(Duration(seconds: 15)));
 
   test('4xx 不重试：404 立即失败且只请求一次', () async {
     final downloads = DownloadsState(services);

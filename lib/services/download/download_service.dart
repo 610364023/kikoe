@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../../app_services.dart';
 import '../../core/storage/local_store.dart';
@@ -98,6 +99,10 @@ class DownloadEngine {
     Duration(seconds: 4),
     Duration(seconds: 8),
   ];
+
+  /// 测试用退避覆盖，避免单测真实阻塞数秒；生产代码不得设置。
+  @visibleForTesting
+  static List<Duration>? debugRetryDelays;
 
   /// 兼容旧命名（等于 [maxRetries]）。
   static const int maxAttempts = maxRetries;
@@ -478,7 +483,8 @@ class DownloadEngine {
             _markFailed(runtime, error.message);
             return;
           }
-          final delay = retryDelays[runtime.attempt - 1];
+          final delays = debugRetryDelays ?? retryDelays;
+          final delay = delays[runtime.attempt - 1];
           _setTask(
             runtime,
             runtime.task.copyWith(

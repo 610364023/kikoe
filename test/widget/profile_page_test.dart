@@ -184,20 +184,6 @@ void main() {
     expect(find.text('ASR 任务'), findsWidgets);
   });
 
-  testWidgets('小屏 360x640 渲染无 overflow', (tester) async {
-    tester.view.physicalSize = const Size(360, 640);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-    await tester.pumpWidget(harness.app(const ProfilePage()));
-    await pumpFrames(tester, count: 10);
-    await settleRealAsync(tester, ms: 80);
-    expect(tester.takeException(), isNull);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
-  });
-
   testWidgets('小屏 360x640 与 1.8x 字体缩放下无 overflow 且副标题不用 FittedBox', (
     tester,
   ) async {
@@ -218,9 +204,10 @@ void main() {
         ),
       ),
     );
-    await pumpFrames(tester, count: 10);
-    await settleRealAsync(tester, ms: 80);
+    await pumpFrames(tester, count: 8);
+    await settleRealAsync(tester);
     expect(tester.takeException(), isNull);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
 
     expect(
       find.ancestor(

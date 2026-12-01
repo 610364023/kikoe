@@ -613,6 +613,36 @@ void main() {
     expect(find.byKey(const ValueKey('home-token-tag:标签0')), findsOneWidget);
     // 搜索关键词为标签原始名拼成的 ASMR One DSL。
     expect(harness.api.searchKeywords, contains(r'$tag:标签0$'));
+
+    // 社团与声优 pill 同样走首页标准 DSL 搜索。
+    for (final entry in <(String, String)>[
+      ('detail-circle-pill', r'$circle:' + (work.circleName ?? '') + r'$'),
+      (
+        'detail-va-pill-${work.vas.first.id}',
+        r'$va:' + work.vas.first.name + r'$',
+      ),
+    ]) {
+      unawaited(
+        navigator.push(
+          MaterialPageRoute<void>(builder: (_) => WorkDetailPage(work: work)),
+        ),
+      );
+      await tester.pump();
+      await pumpFrames(tester, count: 10);
+      await settleRealAsync(tester);
+      final metaPill = find.byKey(ValueKey<String>(entry.$1));
+      await tester.ensureVisible(metaPill);
+      await tester.pump();
+      await tester.tap(metaPill);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await pumpFrames(tester, count: 10);
+      await settleRealAsync(tester);
+      await drainImageCacheTimers(tester);
+      while (tester.takeException() != null) {}
+      expect(find.byType(WorkDetailPage), findsNothing);
+      expect(harness.api.searchKeywords, contains(entry.$2));
+    }
   });
 
   testWidgets('加载失败显示错误重试', (tester) async {

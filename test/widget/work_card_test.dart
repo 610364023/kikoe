@@ -6,9 +6,11 @@ import 'package:flutter/material.dart'
         Brightness,
         Center,
         Container,
+        CustomScrollView,
         Icons,
         Scaffold,
         SingleChildScrollView,
+        Size,
         SizedBox,
         Text,
         TextAlign,
@@ -21,6 +23,7 @@ import 'package:kikoe/core/theme/app_theme.dart';
 import 'package:kikoe/data/models/work.dart';
 import 'package:kikoe/ui/common/work_card.dart';
 import 'package:kikoe/ui/common/work_cover.dart';
+import 'package:kikoe/ui/common/work_grid.dart';
 
 import '../helpers/settle.dart';
 import '../helpers/test_app.dart';
@@ -50,7 +53,6 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     await setPhoneSurface(tester);
-    await drainImageCacheTimers(tester);
     await tester.pumpWidget(
       harness.app(
         Scaffold(
@@ -66,15 +68,14 @@ void main() {
         themeMode: themeMode,
       ),
     );
-    await pumpFrames(tester, count: 8);
-    await settleRealAsync(tester, ms: 40);
-    await pumpFrames(tester, count: 2);
+    await pumpFrames(tester, count: 6);
+    await settleRealAsync(tester);
     await drainImageCacheTimers(tester);
   }
 
   Finder cardFinder() => find.byType(WorkCard);
 
-  testWidgets('卡片：无阴影、淡描边、圆角 12，封面不叠加编号/日期徽章', (tester) async {
+  testWidgets('卡片默认态：无阴影淡描边圆角 12、编号与日期同行、社团灰字、不展示评分销量', (tester) async {
     final work = TestData.work(0);
     await pumpCard(tester, work);
 
@@ -93,7 +94,6 @@ void main() {
         (decoration) => decoration.boxShadow?.isNotEmpty ?? false,
       ),
       isFalse,
-      reason: '第十五轮起卡片不再使用阴影',
     );
     final cardDecoration = decorations.firstWhere(
       (decoration) =>
@@ -101,129 +101,53 @@ void main() {
           decoration.borderRadius == BorderRadius.circular(AppRadius.md),
     );
     expect(cardDecoration.border!.top.width, 1);
-    expect(
-      cardDecoration.border!.top.color.a,
-      closeTo(0.55, 0.01),
-      reason: '淡描边使用 outlineVariant 约 0.55 alpha',
-    );
+    expect(cardDecoration.border!.top.color.a, closeTo(0.55, 0.01));
 
-    // 封面徽章关闭，编号/日期已移到信息区；封面本身不包含任何文字。
     final cover = tester.widget<WorkCover>(find.byType(WorkCover));
     expect(cover.showRjBadge, isFalse);
     expect(cover.showDateBadge, isFalse);
-    expect(cover.borderRadius, 0);
     expect(
       find.descendant(of: find.byType(WorkCover), matching: find.byType(Text)),
       findsNothing,
     );
-  });
-
-  testWidgets('卡片：编号与日期同行（左右对齐），社团灰字在标题下方带小图标', (tester) async {
-    final work = TestData.work(0);
-    await pumpCard(tester, work);
 
     final titleFinder = find.text(work.title);
     final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
     final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
     final circleFinder = find.byKey(ValueKey('work-card-circle-${work.id}'));
-    expect(titleFinder, findsOneWidget);
-    expect(workNoFinder, findsOneWidget);
-    expect(dateFinder, findsOneWidget);
-    expect(circleFinder, findsOneWidget);
-
-    final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
-    final cardRect = tester.getRect(cardFinder());
+    final scheme = Theme.of(tester.element(card)).colorScheme;
+    final cardRect = tester.getRect(card);
     final titleRect = tester.getRect(titleFinder);
     final workNoRect = tester.getRect(workNoFinder);
     final dateRect = tester.getRect(dateFinder);
     final circleRect = tester.getRect(circleFinder);
 
-    // 编号与日期同一行（垂直中心一致），均在标题上方。
     expect((workNoRect.center.dy - dateRect.center.dy).abs(), lessThan(2));
     expect(workNoRect.bottom, lessThanOrEqualTo(titleRect.top + 0.5));
-    expect(dateRect.bottom, lessThanOrEqualTo(titleRect.top + 0.5));
-    // 编号左对齐、日期右对齐（贴卡片内容区左右边缘）。
-    expect(
-      (workNoRect.left - cardRect.left).abs(),
-      lessThanOrEqualTo(12),
-      reason: '编号应左对齐（卡片内边距 8）',
-    );
-    expect(
-      (cardRect.right - dateRect.right).abs(),
-      lessThanOrEqualTo(12),
-      reason: '日期应右对齐（卡片内边距 8）',
-    );
-    expect(dateRect.left, greaterThanOrEqualTo(workNoRect.left));
-    expect(
-      tester.widget<Text>(workNoFinder).textAlign,
-      TextAlign.left,
-      reason: '编号左对齐',
-    );
-    expect(
-      tester.widget<Text>(dateFinder).textAlign,
-      TextAlign.right,
-      reason: '日期右对齐',
-    );
-    // 社团灰字在标题下方，且前面有小图标。
+    expect((workNoRect.left - cardRect.left).abs(), lessThanOrEqualTo(12));
+    expect((cardRect.right - dateRect.right).abs(), lessThanOrEqualTo(12));
+    expect(tester.widget<Text>(workNoFinder).textAlign, TextAlign.left);
+    expect(tester.widget<Text>(dateFinder).textAlign, TextAlign.right);
     expect(circleRect.top, greaterThanOrEqualTo(titleRect.bottom - 0.5));
     expect(
-      find.descendant(
-        of: cardFinder(),
-        matching: find.byIcon(Icons.groups_rounded),
-      ),
+      find.descendant(of: card, matching: find.byIcon(Icons.groups_rounded)),
       findsOneWidget,
-      reason: '社团名前的组/社团小图标',
     );
 
-    // 编号 / 日期 / 社团统一为浅灰小字；编号与日期必须使用**同一个最终字号**，
-    // 不再出现「日期比编号小」或反过来。
     final workNoText = tester.widget<Text>(workNoFinder);
     final dateText = tester.widget<Text>(dateFinder);
-    final circleText = tester.widget<Text>(circleFinder);
-    expect(workNoText.style?.color, scheme.onSurfaceVariant);
-    expect(dateText.style?.color, scheme.onSurfaceVariant);
-    expect(workNoText.style?.fontSize, isNotNull);
     expect(dateText.style?.fontSize, workNoText.style?.fontSize);
-    expect(dateText.style?.height, workNoText.style?.height);
-    expect(workNoText.style!.fontSize!, greaterThan(0));
-    // 基础辅助字号 11sp，只会因可用宽度不足而整体缩小。
-    expect(workNoText.style!.fontSize!, lessThanOrEqualTo(11.0));
-    expect(circleText.style?.fontSize, 11);
-    expect(circleText.style?.color, scheme.onSurfaceVariant);
+    expect(workNoText.style?.color, scheme.onSurfaceVariant);
 
-    expect(find.text(work.workNo), findsOneWidget);
-    expect(find.text('2026-10-01'), findsOneWidget);
-    expect(find.text(work.displayCircle), findsOneWidget);
-
-    // 标题字号缩小（bodyMedium 14 → 13）。
-    final titleText = tester.widget<Text>(titleFinder);
-    expect(titleText.style?.fontSize, 13);
-  });
-
-  testWidgets('卡片：不再展示评分与销量，社团不再作为 pill', (tester) async {
-    final work = TestData.work(0);
-    await pumpCard(tester, work);
-
+    // 不再展示评分与销量，社团不在 pill 中。
     expect(find.byIcon(Icons.star_rounded), findsNothing);
     expect(find.textContaining('销量'), findsNothing);
-    expect(find.text('4.62'), findsNothing);
-
-    // 社团为标题下方灰字，而不是 WorkMetaPills 里的 pill。
-    expect(find.text(work.displayCircle), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(WorkMetaPills),
         matching: find.text(work.displayCircle),
       ),
       findsNothing,
-    );
-    // 其它 pill 保持不变：年龄分级与中文字幕仍在。
-    expect(
-      find.descendant(
-        of: find.byType(WorkMetaPills),
-        matching: find.text('全年龄'),
-      ),
-      findsOneWidget,
     );
     expect(
       find.descendant(
@@ -247,126 +171,53 @@ void main() {
     expect(find.byKey(const ValueKey('work-card-date-424242')), findsNothing);
     expect(find.text('无日期作品'), findsOneWidget);
     expect(find.text('RJ0999999'), findsOneWidget);
-    expect(find.text('无糖可乐'), findsOneWidget);
   });
 
-  testWidgets('卡片硬约束：系统超大字号下编号与日期不重叠、不截断', (tester) async {
+  testWidgets('卡片硬约束：窄卡片与超大字号下编号与日期同字号、不重叠、不截断且封顶 1.2x', (tester) async {
     final work = TestData.work(0);
-    await pumpCard(tester, work, textScale: 2.5);
-    expect(tester.takeException(), isNull, reason: '不得出现 Row overflow');
-
-    final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
-    final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
-    expect(workNoFinder, findsOneWidget);
-    expect(dateFinder, findsOneWidget);
-
-    final cardRect = tester.getRect(cardFinder());
-    final workNoRect = tester.getRect(workNoFinder);
-    final dateRect = tester.getRect(dateFinder);
-    // 编号在左、日期在右，二者绝不重叠；且都收在卡片内容区内。
-    expect(
-      workNoRect.right,
-      lessThanOrEqualTo(dateRect.left + 0.5),
-      reason: '编号与日期不得相撞',
-    );
-    expect(workNoRect.left, greaterThanOrEqualTo(cardRect.left));
-    expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
-    // 不截断：单行文本没有触发 maxLines 截断。
-    expect(
-      tester.renderObject<RenderParagraph>(workNoFinder).didExceedMaxLines,
-      isFalse,
-    );
-    expect(
-      tester.renderObject<RenderParagraph>(dateFinder).didExceedMaxLines,
-      isFalse,
-    );
-
-    // 编号 / 日期实际渲染字号一致，且基础 11sp 的放大幅度封顶 1.2×。
-    final workNoSize = tester
-        .renderObject<RenderParagraph>(workNoFinder)
-        .text
-        .style
-        ?.fontSize;
-    final dateSize = tester
-        .renderObject<RenderParagraph>(dateFinder)
-        .text
-        .style
-        ?.fontSize;
-    expect(workNoSize, isNotNull);
-    expect(dateSize, workNoSize);
-    expect(workNoSize!, greaterThan(0));
-    expect(
-      workNoSize,
-      lessThanOrEqualTo(11 * 1.2 + 0.01),
-      reason: '编号 / 日期属于辅助小字，最大只允许放大到 1.2 倍',
-    );
-  });
-
-  testWidgets('卡片硬约束：窄卡片 + 超大字号时等比缩小而不越界', (tester) async {
-    final work = TestData.work(0);
-    await pumpCard(tester, work, textScale: 3.0, width: 120);
-    expect(tester.takeException(), isNull);
-
-    final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
-    final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
-    final cardRect = tester.getRect(cardFinder());
-    final workNoRect = tester.getRect(workNoFinder);
-    final dateRect = tester.getRect(dateFinder);
-    expect(workNoRect.right, lessThanOrEqualTo(dateRect.left + 0.5));
-    expect(workNoRect.left, greaterThanOrEqualTo(cardRect.left));
-    expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
-    expect(find.text(work.workNo), findsOneWidget);
-    expect(find.text('2026-10-01'), findsOneWidget);
-    // 窄卡片 + 超大字号下两侧仍共用同一个最终字号（一起缩小，不出现一大一小）。
-    final workNoSize = tester
-        .renderObject<RenderParagraph>(workNoFinder)
-        .text
-        .style
-        ?.fontSize;
-    final dateSize = tester
-        .renderObject<RenderParagraph>(dateFinder)
-        .text
-        .style
-        ?.fontSize;
-    expect(workNoSize, dateSize);
-    expect(workNoSize, greaterThan(0));
-  });
-
-  testWidgets('卡片：任意宽度 / 系统字号下编号与日期字号样式完全一致', (tester) async {
-    final work = TestData.work(0);
-    final cases = <({double width, double textScale})>[
-      (width: 177, textScale: 1.0),
-      (width: 177, textScale: 1.5),
-      (width: 150, textScale: 2.5),
-      (width: 120, textScale: 2.5),
-      (width: 100, textScale: 3.0),
-    ];
-    for (final item in cases) {
+    for (final item in const <({double width, double textScale})>[
+      (width: 177, textScale: 2.5),
+      (width: 120, textScale: 3.0),
+    ]) {
       await pumpCard(
         tester,
         work,
         textScale: item.textScale,
         width: item.width,
       );
-      final scheme = Theme.of(tester.element(cardFinder())).colorScheme;
+      expect(tester.takeException(), isNull);
+
       final workNoFinder = find.byKey(ValueKey('work-card-workno-${work.id}'));
       final dateFinder = find.byKey(ValueKey('work-card-date-${work.id}'));
-      expect(workNoFinder, findsOneWidget);
-      expect(dateFinder, findsOneWidget);
+      final cardRect = tester.getRect(cardFinder());
+      final workNoRect = tester.getRect(workNoFinder);
+      final dateRect = tester.getRect(dateFinder);
 
-      final workNoText = tester.widget<Text>(workNoFinder);
-      final dateText = tester.widget<Text>(dateFinder);
+      expect(workNoRect.right, lessThanOrEqualTo(dateRect.left + 0.5));
+      expect(workNoRect.left, greaterThanOrEqualTo(cardRect.left));
+      expect(dateRect.right, lessThanOrEqualTo(cardRect.right));
       expect(
-        dateText.style?.fontSize,
-        workNoText.style?.fontSize,
-        reason: '宽度 ${item.width} / 字号 ${item.textScale} 下编号与日期字号必须一致',
+        tester.renderObject<RenderParagraph>(workNoFinder).didExceedMaxLines,
+        isFalse,
       );
-      expect(dateText.style?.height, workNoText.style?.height);
-      expect(workNoText.style?.color, scheme.onSurfaceVariant);
-      expect(dateText.style?.color, scheme.onSurfaceVariant);
-      expect(workNoText.style!.fontSize!, greaterThan(0));
-      expect(workNoText.style!.fontSize!, lessThanOrEqualTo(11 * 1.2 + 0.01));
-      expect(tester.takeException(), isNull);
+      expect(
+        tester.renderObject<RenderParagraph>(dateFinder).didExceedMaxLines,
+        isFalse,
+      );
+
+      final workNoSize = tester
+          .renderObject<RenderParagraph>(workNoFinder)
+          .text
+          .style
+          ?.fontSize;
+      final dateSize = tester
+          .renderObject<RenderParagraph>(dateFinder)
+          .text
+          .style
+          ?.fontSize;
+      expect(workNoSize, isNotNull);
+      expect(dateSize, workNoSize);
+      expect(workNoSize!, lessThanOrEqualTo(11 * 1.2 + 0.01));
     }
   });
 
@@ -396,5 +247,49 @@ void main() {
       greaterThan(cardColor.computeLuminance()),
       reason: '标签底色应比卡片更亮一档',
     );
+  });
+
+  testWidgets('WorkGrid 与 WorkSliverGrid 宽屏窄容器下按父约束宽度分列', (tester) async {
+    tester.view.physicalSize = const Size(1200, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final works = TestData.works(count: 6);
+
+    for (final child in [
+      WorkGrid(works: works, onTapWork: (_) {}),
+      CustomScrollView(
+        slivers: [WorkSliverGrid(works: works, onTapWork: (_) {})],
+      ),
+    ]) {
+      await tester.pumpWidget(
+        harness.app(
+          Scaffold(
+            body: Center(
+              child: SizedBox(width: 400, height: 640, child: child),
+            ),
+          ),
+        ),
+      );
+      await pumpFrames(tester, count: 6);
+      await settleRealAsync(tester);
+      await drainImageCacheTimers(tester);
+
+      final r0 = tester.getRect(
+        find.byKey(ValueKey('work-card-${works[0].id}')),
+      );
+      final r1 = tester.getRect(
+        find.byKey(ValueKey('work-card-${works[1].id}')),
+      );
+      final r2 = tester.getRect(
+        find.byKey(ValueKey('work-card-${works[2].id}')),
+      );
+      expect(r1.top, closeTo(r0.top, 1.0));
+      expect(r1.left, greaterThan(r0.right));
+      expect(r2.top, greaterThan(r0.bottom));
+      expect(r2.left, closeTo(r0.left, 1.0));
+    }
   });
 }

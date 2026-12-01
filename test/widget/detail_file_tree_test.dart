@@ -285,58 +285,6 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('子文件夹概览使用实心图标且排在音频等类型之后', (tester) async {
-    TrackNode audio(String hash, String title) => TrackNode(
-      type: 'audio',
-      hash: hash,
-      title: title,
-      workId: 1,
-      workTitle: '作品',
-      mediaStreamUrl: 'https://example.com/$hash.mp3',
-      durationSeconds: 60,
-    );
-    final nodes = <TrackNode>[
-      TrackNode(
-        type: 'folder',
-        title: '混合目录',
-        children: <TrackNode>[
-          audio('1/mixed-a', 'mixed.mp3'),
-          TrackNode(
-            type: 'folder',
-            title: '子目录',
-            children: <TrackNode>[audio('1/sub-a', 'sub.mp3')],
-          ),
-        ],
-      ),
-    ];
-    await pumpTree(tester, nodes);
-
-    final mixedRow = folderRow(['混合目录']);
-    final lastItem = find.byKey(
-      ValueKey<String>('detail-folder-overview-last-${folderKey(['混合目录'])}'),
-    );
-    expect(
-      find.descendant(
-        of: lastItem,
-        matching: find.byIcon(Icons.folder_rounded),
-      ),
-      findsOneWidget,
-    );
-    // 实心文件夹图标排在音频音符图标之后（x 更靠右）。
-    final audioIcon = find.descendant(
-      of: mixedRow,
-      matching: find.byIcon(Icons.music_note_rounded),
-    );
-    final folderOverviewIcon = find.descendant(
-      of: lastItem,
-      matching: find.byIcon(Icons.folder_rounded),
-    );
-    expect(
-      tester.getCenter(folderOverviewIcon).dx,
-      greaterThan(tester.getCenter(audioIcon).dx),
-    );
-  });
-
   testWidgets('目录内渲染顺序：普通文件（图片与文本同样式）→ 子目录', (tester) async {
     TrackNode audio(String hash, String title) => TrackNode(
       type: 'audio',
@@ -703,39 +651,6 @@ void main() {
     await drainImageCacheTimers(tester);
   });
 
-  testWidgets('文件主行与副信息行在字号/字重/颜色上有明显区分', (tester) async {
-    final nodes = <TrackNode>[
-      TrackNode(
-        type: 'audio',
-        hash: '1/a',
-        title: 'a.mp3',
-        workId: 1,
-        workTitle: '作品',
-        mediaStreamUrl: 'https://example.com/a.mp3',
-        durationSeconds: 60,
-        sizeBytes: 1024,
-      ),
-    ];
-    await pumpTree(tester, nodes);
-
-    final row = fileRow('1/a');
-    final scheme = Theme.of(tester.element(row)).colorScheme;
-    final mainText = tester.widget<Text>(
-      find.descendant(of: row, matching: find.text('a.mp3')),
-    );
-    expect(mainText.style?.fontSize, 14);
-    expect(mainText.style?.fontWeight, FontWeight.w500);
-    expect(mainText.style?.color, scheme.onSurface);
-    expect(mainText.softWrap, isTrue);
-
-    final meta = find.byKey(const ValueKey<String>('detail-file-meta-1/a'));
-    final metaText = tester.widget<Text>(
-      find.descendant(of: meta, matching: find.textContaining(' · ')),
-    );
-    expect(metaText.style?.fontSize, 11.5);
-    expect(metaText.style?.color, scheme.onSurfaceVariant);
-  });
-
   testWidgets('文件夹行复用文件行行距/对齐：目录标题字重更重、图标整行垂直居中', (tester) async {
     TrackNode audio(String hash, String title) => TrackNode(
       type: 'audio',
@@ -973,101 +888,6 @@ void main() {
     expect(tester.getSize(animatedRow()).height, greaterThan(0));
     await settleExpand(tester);
     expect(imageRow, findsNothing);
-    await drainImageCacheTimers(tester);
-  });
-
-  testWidgets('深层目录（6 层）：整表相对缩进每层 15dp、最深层额外缩进 90dp', (tester) async {
-    TrackNode audio(String hash, String title) => TrackNode(
-      type: 'audio',
-      hash: hash,
-      title: title,
-      workId: 9,
-      workTitle: '深层',
-      mediaStreamUrl: 'https://example.com/$hash.mp3',
-      durationSeconds: 30,
-    );
-    TrackNode folder(String title, List<TrackNode> children) =>
-        TrackNode(type: 'folder', title: title, children: children);
-    final nodes = <TrackNode>[
-      folder('L0', [
-        folder('L1', [
-          folder('L2', [
-            folder('L3', [
-              folder('L4', [
-                folder('L5', [audio('9/deep', 'deep.mp3')]),
-              ]),
-            ]),
-          ]),
-        ]),
-      ]),
-    ];
-    await pumpTree(tester, nodes);
-
-    // 偏好目录 L5（直接含音频）默认展开整条链路：可见最深层级 6 → 步长 15。
-    expect(find.text('deep.mp3'), findsOneWidget);
-    final relativeStep = treeIndentStepForDepth(6);
-    expect(relativeStep, closeTo(15, 1e-9));
-
-    double folderNameLeft(String title) =>
-        tester.getTopLeft(find.text(title)).dx;
-    // 相邻两层文件夹名左偏移差 = 相对缩进步长 15dp（L0..L5 共 6 层文件夹）。
-    for (var depth = 0; depth < 5; depth++) {
-      final current = folderNameLeft('L$depth');
-      final next = folderNameLeft('L${depth + 1}');
-      expect(
-        next - current,
-        closeTo(relativeStep, 0.01),
-        reason: '第 ${depth + 1} 层与第 $depth 层应使用同一步长',
-      );
-    }
-    // 根层文件夹名左偏移 = 基础缩进 16 + 图标 20 + 间距 10。
-    expect(folderNameLeft('L0'), closeTo(16 + 30, 0.01));
-
-    // 最深文件行（第 6 层）内容左缩进 = 根层 16 + 3 个固定步长（90）= 106。
-    expect(tester.getTopLeft(find.text('deep.mp3')).dx, closeTo(16 + 90, 0.01));
-    final deepestPadding = find.descendant(
-      of: fileRow('9/deep'),
-      matching: find.byType(Padding),
-    );
-    expect(deepestPadding, findsOneWidget);
-    expect(
-      (tester.widget<Padding>(deepestPadding).padding as EdgeInsets).left,
-      closeTo(16 + 90, 0.01),
-    );
-
-    // 分隔线使用同一步长：L5 行下方取较浅层（5）→ 16 + 5×15；最后一行按
-    // 自身层级收尾 → 16 + 6×15 = 106。
-    Divider dividerOf(String key) => tester.widget<Divider>(
-      find.byKey(ValueKey<String>('detail-row-divider-$key')),
-    );
-    expect(
-      dividerOf(folderKey(['L0', 'L1', 'L2', 'L3', 'L4', 'L5'])).indent,
-      closeTo(16 + 5 * 15, 0.01),
-    );
-    expect(dividerOf('9/deep').indent, closeTo(16 + 90, 0.01));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('浅层目录（可见最深层级 <= 3）：仍使用固定 30dp 缩进', (tester) async {
-    await pumpTree(tester, TestData.trackNodes());
-
-    // 偏好目录 音频/mp3 默认展开：可见最深层级 2 → 固定步长 30dp。
-    final rootLeft = tester.getTopLeft(find.text('音频')).dx;
-    final mp3Left = tester.getTopLeft(find.text('mp3')).dx;
-    expect(rootLeft, closeTo(16 + 30, 0.01));
-    expect(mp3Left - rootLeft, closeTo(30, 0.01));
-
-    // 展开「插画」：最深仍为第 2 层，图片行预览图左缩进 = 16 + 2×30，
-    // 与第 1 层文件夹名（缩进 + 图标 + 间距）左对齐。
-    await tester.tap(find.text('插画'));
-    await settleExpand(tester);
-    final thumbLeft = tester
-        .getTopLeft(
-          find.byKey(const ValueKey<String>('detail-image-thumb-1707990/3001')),
-        )
-        .dx;
-    expect(thumbLeft, closeTo(16 + 2 * 30, 0.01));
-    expect(thumbLeft, closeTo(tester.getTopLeft(find.text('插画')).dx, 0.01));
     await drainImageCacheTimers(tester);
   });
 

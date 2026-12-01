@@ -10,20 +10,22 @@ import 'package:kikoe/core/storage/local_store.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 加载真实系统字体作为默认字体（覆盖 flutter_test 的方块测试字体）。
+/// 默认使用 flutter_test 内置测试字体（与 CI 无 CJK 字体环境完全一致，
+/// 避免宿主机大体积字体文件在每个测试 isolate 重复加载，也无需双跑两套模式）。
 ///
-/// - widget 测试：真实字体度量避免「测试字体过宽」导致的假性 overflow；
-/// - 截图测试：中文/日文能正常渲染。
-///
-/// 字体来源必须是**环境无关**的：测试断言不得依赖具体字体的像素度量，
-/// 因为 CI（ubuntu-latest）默认没有 CJK 字体，会退化为 flutter_test 的方块字体。
-/// 用 `KIKOE_TEST_SKIP_FONTS=1` 可复现 CI 行为（full suite 必须同样全绿），
-/// `KIKOE_TEST_FONT=<path>` 可指定字体文件。
+/// 如需在本地截图或排查字体渲染，可显式设置：
+/// - `KIKOE_TEST_LOAD_FONTS=1`：自动加载宿主机系统字体；
+/// - `KIKOE_TEST_FONT=<path>`：指定字体文件。
+/// 兼容保留 `KIKOE_TEST_SKIP_FONTS=1`（强制跳过）。
 Future<void> loadTestFonts() async {
   if (_fontsLoaded) return;
   _fontsLoaded = true;
   if (Platform.environment['KIKOE_TEST_SKIP_FONTS'] == '1') return;
   final override = Platform.environment['KIKOE_TEST_FONT'];
+  final explicitlyEnabled =
+      Platform.environment['KIKOE_TEST_LOAD_FONTS'] == '1' ||
+      (override != null && override.isNotEmpty);
+  if (!explicitlyEnabled) return;
   final candidates = <String>[
     if (override != null && override.isNotEmpty) override,
     r'C:\Windows\Fonts\simhei.ttf',
@@ -51,11 +53,9 @@ Future<void> loadTestFonts() async {
       // 该字体不可用则尝试下一个。
     }
   }
-  // 不再静默退化：没有真实字体时 test 字体度量与本地开发机不同，
-  // 见到这条日志先检查是否有断言依赖了具体字体宽度。
   debugPrint(
-    '[test] 未找到系统 CJK 字体，使用 flutter_test 方块测试字体。'
-    '测试断言必须与字体度量无关（可用 KIKOE_TEST_FONT 指定字体文件）。',
+    '[test] 未找到系统 CJK 字体，继续使用 flutter_test 测试字体'
+    '（可用 KIKOE_TEST_FONT 指定字体文件）。',
   );
 }
 

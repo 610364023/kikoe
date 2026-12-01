@@ -17,10 +17,10 @@
 | 主要平台 | Android；Windows / Linux 桌面可运行预览（无音频输出） |
 | 技术栈 | Flutter 3.50.1 / Dart 3.14.0 / Material 3 / Provider / SQLite |
 | 默认服务器 | `https://api.asmr.one`（可自建 Kikoeru） |
-| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **932 / 932 通过**（加载系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式均需全绿） |
+| 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **882 / 882 通过**（65 个测试文件；默认使用 `flutter_test` 内置字体，与 CI 环境一致，无需双跑） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复、UI/布局性能优化与合并声道功能，待下一版重新打包验证） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
-| 文档更新时间 | 2026-12-01（重写 `README.md` 精简功能与使用介绍提升可读性，新增构建与贡献规范文档 `CONTRIBUTING.md`；此前已合入播放页「合并声道」功能，测试 932 / 932） |
+| 文档更新时间 | 2026-12-01（优化测试流程并削减冗余/微粒测试项：测试文件 73 → 65、用例 932 → 882，统一默认测试字体与 CI 一致免双跑，消除真实阻塞等待） |
 
 ### 0.1 文档更新契约（强制）
 
@@ -379,9 +379,7 @@ main()
 - 所有新增行为必须有测试；单元测试不联网，widget 测试用 `TestHarness`。
 - widget 测试禁止真实数据库/网络 I/O；用 fake / `tester.runAsync`。
 - 修 bug 先加回归测试；布局修复补窄屏/大字体场景。
-- **测试不得依赖宿主机字体度量**：CI（ubuntu-latest）默认无 CJK 字体，
-  `KIKOE_TEST_SKIP_FONTS=1 flutter test` 必须同样全绿；布局断言用相对度量或
-  加宽行面，不要按某字体的绝对像素校准。
+- **测试不得依赖宿主机字体度量**：`loadTestFonts()` 默认使用 `flutter_test` 内置字体，与 CI（ubuntu-latest）环境完全一致，本地与 CI 只需单次 `flutter test`（截图排查等场景可显式设置 `KIKOE_TEST_LOAD_FONTS=1` 或 `KIKOE_TEST_FONT=<path>`）；布局断言用相对度量或加宽行面，不要按某字体的绝对像素校准。
 - 滚动到面板内控件时，给面板滚动容器加 `ValueKey` 并用 `find.descendant`
   定位它自己的 `Scrollable`；禁止 `find.byType(Scrollable).first/last` 猜顺序。
 - 全量门禁：`flutter analyze` 0 issue；`flutter test` 全绿。
@@ -590,6 +588,13 @@ main()
   `dart format`、`flutter analyze --no-fatal-infos` 0 error/warning，
   `flutter test` 在系统字体与 `KIKOE_TEST_SKIP_FONTS=1` 两种模式下均 **928 / 928 全绿**。
   本轮未重新构建 APK，版本保持 `0.1.0-alpha.12+12`。
+
+### 2026-12-01 · 测试流程优化与冗余用例精简
+- **统一默认测试字体与 CI 一致**：`test/helpers/test_env.dart` 的 `loadTestFonts()` 默认不再加载宿主机大体积中文字体（仅在显式设置 `KIKOE_TEST_LOAD_FONTS=1` 或 `KIKOE_TEST_FONT=<path>` 时加载），消除本地与 CI 字体差异以及门禁双跑两遍 `flutter test` 的冗余。
+- **消除测试真实阻塞等待**：`DownloadEngine` 增加 `@visibleForTesting debugRetryDelays`，`downloads_engine_test` 自动重试用例从 ~6.7s 降至 <0.1s；`settleRealAsync` 默认等待由 80ms 降至 20ms；`asr_subtitle_library_test` 将固定 30 轮 1050ms 空转改为按条件早退的 `drainUntil`。
+- **合并碎片化测试文件与 CI 优化**：合并 8 个 1–5 用例的碎片化测试文件（`playback_source_state_test`、`audio_channel_store_test`、`app_services_test` → `state_test`；`asr_task_store_test` → `asr_state_test`；`translation_image_test` → `translation_image_panel_test`；`work_grid_test` → `work_card_test`；`detail_meta_search_test` → `work_detail_page_test`；`library_review_lists_test` → `collection_page_test`），测试文件从 73 精简至 **65**；新增 `dart_test.yaml`；CI/Release 工作流切换 `--reporter github`。
+- **削减不必要/高度重叠测试项**：在保持全部核心业务与设计守卫覆盖的前提下，精简 `app_shell_test`、`settings_page_test`、`profile_page_test`、`work_card_test`、`work_cover_test`、`pill_segmented_test`、`home_search_test`、`player_page_test`、`detail_file_tree_test` 中的纯样式常量断言、空壳测试与重复多尺寸循环（932 → **882** 用例）。
+- **质量**：`dart format --output=none --set-exit-if-changed lib test` 0 变更、`flutter analyze --no-fatal-infos` 0 error / 0 warning、`flutter test` **882 / 882 全绿**。
 
 ---
 

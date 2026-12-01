@@ -71,17 +71,13 @@ dart format --output=none --set-exit-if-changed lib test
 # 2. 静态分析（0 error / 0 warning）
 flutter analyze --no-fatal-infos
 
-# 3. 单元测试与 Widget 测试（常规模式）
+# 3. 单元测试与 Widget 测试（默认与 CI 无中文字体环境一致，无需双跑）
 flutter test
-
-# 4. 跳过系统字体加载模式（CI / 无中文字体环境兼容验证）
-# PowerShell:
-$env:KIKOE_TEST_SKIP_FONTS="1"; flutter test; Remove-Item Env:KIKOE_TEST_SKIP_FONTS
-# Bash / Zsh:
-KIKOE_TEST_SKIP_FONTS=1 flutter test
 ```
 
-> 说明：修改版本号时，`test/version_consistency_test.dart` 会校验 `pubspec.yaml` 与 `lib/core/constants.dart`（`AppInfo.version`）的一致性；修改启动图标资源时，`test/launcher_icon_test.dart` 会校验图标规范。
+> 说明：
+> - 测试默认使用 `flutter_test` 内置字体，与 CI（`ubuntu-latest`）环境一致；如需本地截图或字体渲染排查，可显式设置 `KIKOE_TEST_LOAD_FONTS=1` 或 `KIKOE_TEST_FONT=<path>`。
+> - 修改版本号时，`test/version_consistency_test.dart` 会校验 `pubspec.yaml` 与 `lib/core/constants.dart`（`AppInfo.version`）的一致性；修改启动图标资源时，`test/launcher_icon_test.dart` 会校验图标规范。
 
 ---
 
@@ -151,7 +147,7 @@ lib/ui  →  lib/state  →  lib/services + lib/data  →  lib/core
 
 - [ ] `dart format --output=none --set-exit-if-changed lib test` 通过
 - [ ] `flutter analyze --no-fatal-infos` 0 error / 0 warning
-- [ ] `flutter test` 在常规模式与 `KIKOE_TEST_SKIP_FONTS=1` 下均全部通过
+- [ ] `flutter test` 全部通过（默认与 CI 字体环境一致）
 - [ ] 新增功能或修复 Bug 已补充对应的单元测试 / Widget 测试
 - [ ] 无敏感信息、密钥、截图或构建产物混入变更
 - [ ] 已同步更新受影响的文档：

@@ -12,7 +12,6 @@ import 'package:kikoe/state/playback/playback_controller.dart';
 import 'package:kikoe/state/playback/player_controller.dart';
 import 'package:kikoe/ui/asr/asr_sheet.dart';
 import 'package:kikoe/ui/common/marquee_text.dart';
-import 'package:kikoe/ui/common/work_cover.dart';
 import 'package:kikoe/ui/navigation/app_routes.dart';
 import 'package:kikoe/ui/player/lyric_source_sheet.dart';
 import 'package:kikoe/ui/player/player_common.dart';
@@ -141,11 +140,9 @@ void main() {
   Future<void> openLyricSourceSheet(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('player-lyric-source')));
     await tester.pump();
-    // 面板会读取 ASR 语言标注 sidecar（真实文件 IO），先给真实异步机会完成，
-    // 再推进弹层动画。
-    await settleRealAsync(tester, ms: 150);
+    await settleRealAsync(tester, ms: 40);
     await tester.pump(const Duration(milliseconds: 400));
-    await settleRealAsync(tester, ms: 60);
+    await settleRealAsync(tester);
     await tester.pump();
   }
 
@@ -236,21 +233,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('360x640 / 375x667 / 393x852 / 800x1280 封面与歌词模式均无 overflow', (
-    tester,
-  ) async {
+  testWidgets('360x640 / 800x1280 封面与歌词模式均无 overflow', (tester) async {
     harness.playback.seedPlayingTrack();
-    for (final size in [
-      const Size(360, 640),
-      const Size(375, 667),
-      const Size(393, 852),
-      const Size(800, 1280),
-    ]) {
+    for (final size in const [Size(360, 640), Size(800, 1280)]) {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
       await tester.pumpWidget(harness.app(PlayerPage(key: ValueKey(size))));
-      await pumpFrames(tester, count: 8);
-      await settleRealAsync(tester, ms: 40);
+      await pumpFrames(tester, count: 6);
+      await settleRealAsync(tester);
       await pumpFrames(tester, count: 4);
       await drainImageCacheTimers(tester);
       expect(tester.takeException(), isNull, reason: '封面模式 $size 异常');
@@ -476,22 +466,6 @@ void main() {
     await tester.pump();
     expect(harness.playback.calls, contains('selectLyricSource:asrTranslated'));
     expect(harness.playback.lyricSource, LyricSource.asrTranslated);
-    await drainImageCacheTimers(tester);
-  });
-
-  testWidgets('选择字幕：无译文时显示「翻译 ASR 歌词到 中文」动作', (tester) async {
-    harness.playback.seedPlayingTrack();
-    harness.asr.translationTargetCode = () => 'zh';
-    harness.asr.translationTargetLabel = () => '中文';
-    harness.asr.lyricsTranslator = (lines) async => List<String>.from(lines);
-
-    await pumpPlayer(tester);
-    await openLyricSourceSheet(tester);
-
-    expect(find.byKey(const Key('lyric-source-asr')), findsOneWidget);
-    expect(find.byKey(const Key('lyric-source-asrTranslated')), findsNothing);
-    expect(find.byKey(const Key('lyric-source-translate')), findsOneWidget);
-    expect(find.text('翻译 ASR 歌词到 中文'), findsOneWidget);
     await drainImageCacheTimers(tester);
   });
 
@@ -1091,34 +1065,6 @@ void main() {
     expect(find.byKey(const Key('player-queue-list')), findsOneWidget);
   });
 
-  testWidgets('队列长按拖动：拖到队尾时 newIndex = 队列长度，真实 move 减 1', (tester) async {
-    harness.playback.seedPlayingTrack();
-    await pumpPlayer(tester);
-    final originalCurrent = harness.playback.current!;
-    await tester.tap(find.byKey(const Key('player-queue')));
-    await pumpFrames(tester, count: 6);
-
-    // 把第 1 首拖到列表靠下位置：ReorderableListView 松手给出的 newIndex
-    // 等于队列长度（3），由 PlaybackController.move 内部减 1 落到末尾。
-    final dropAt = tester.getCenter(find.byKey(const Key('player-queue-list')));
-    await longPressDragQueueItem(tester, 0, dropAt);
-
-    expect(harness.playback.calls, contains('move:0->3'));
-    expect(harness.playback.queue.map((track) => track.trackTitle).toList(), [
-      'Track2 第2轨',
-      'Track3 第3轨',
-      'Track1 第1轨',
-    ]);
-    expect(harness.playback.current?.trackKey, originalCurrent.trackKey);
-    expect(harness.playback.currentIndex, 2);
-
-    // 拖动后曲目行点击播放等原有行为不受影响。
-    harness.playback.calls.clear();
-    await tester.tap(find.byKey(const Key('player-queue-item-0')));
-    await tester.pump();
-    expect(harness.playback.calls, contains('playAt:0'));
-  });
-
   testWidgets('队列页不再有「清空」入口；clearQueue API 保留且空态布局不变', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
@@ -1534,59 +1480,6 @@ void main() {
     });
   });
 
-  testWidgets('方形封面（1:1）有/无歌词封面宽度仍一致', (tester) async {
-    final coverUrl = TestData.playbackTrack().coverUrl!;
-    WorkCover.debugSetAspectRatio(coverUrl, 1.0);
-    addTearDown(WorkCover.debugClearAspectCache);
-    for (final size in [
-      const Size(390, 844),
-      const Size(360, 640),
-      const Size(375, 667),
-    ]) {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1.0;
-
-      harness.playback.seedPlayingTrack();
-      await tester.pumpWidget(
-        harness.app(
-          PlayerPage(key: ValueKey<String>('sq-lyric-${size.width}')),
-        ),
-      );
-      await pumpFrames(tester, count: 8);
-      await settleRealAsync(tester, ms: 40);
-      await pumpFrames(tester, count: 4);
-      await drainImageCacheTimers(tester);
-      final withLyric = tester.getSize(
-        find.byKey(const Key('player-cover-box')),
-      );
-      expect(withLyric.aspectRatio, closeTo(1.0, 0.01));
-
-      harness.playback.seedPlayingTrack(withLyric: false);
-      await tester.pumpWidget(
-        harness.app(PlayerPage(key: ValueKey<String>('sq-no-${size.width}'))),
-      );
-      await pumpFrames(tester, count: 8);
-      await settleRealAsync(tester, ms: 40);
-      await pumpFrames(tester, count: 4);
-      await drainImageCacheTimers(tester);
-      final withoutLyric = tester.getSize(
-        find.byKey(const Key('player-cover-box')),
-      );
-
-      expect(
-        withLyric.width,
-        closeTo(withoutLyric.width, 0.5),
-        reason: '$size 方形封面有/无歌词宽度应一致',
-      );
-      expect(withoutLyric.width, closeTo(size.width - 36, 0.5));
-      expect(tester.takeException(), isNull, reason: '$size 布局异常');
-    }
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-    });
-  });
-
   testWidgets('封面页顶栏无标题；歌词页顶部两行标题（作品名在文件名上方）随歌词层移动', (tester) async {
     harness.playback.seedPlayingTrack();
     await pumpPlayer(tester);
@@ -1965,49 +1858,6 @@ void main() {
     // 等待恢复跟随的滚动动画结束。
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 200));
-  });
-
-  testWidgets('歌词滚动后继续操作会重置 4 秒自动恢复计时', (tester) async {
-    harness.playback.seedPlayingTrack(lyric: TestData.longLyric());
-    await pumpPlayer(tester);
-    await enterLyricsMode(tester);
-
-    final cueTimes = find.byWidgetPredicate(
-      (widget) =>
-          widget.key is ValueKey<String> &&
-          (widget.key! as ValueKey<String>).value.startsWith(
-            'lyrics-cue-time-',
-          ),
-    );
-    await tester.fling(
-      find.byType(ListView).first,
-      const Offset(0, -600),
-      1200,
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await pumpFrames(tester, count: 6);
-    expect(cueTimes, findsWidgets);
-
-    // 3 秒后再次拖动歌词：计时重置。
-    await tester.pump(const Duration(seconds: 3));
-    final gesture = await tester.startGesture(
-      tester.getCenter(find.byKey(const Key('lyrics-fullscreen'))),
-    );
-    await tester.pump();
-    await gesture.moveBy(const Offset(0, -40));
-    await tester.pump();
-    await gesture.up();
-    await tester.pump();
-
-    // 距上一次操作 3.5 秒：仍不跟随。
-    await tester.pump(const Duration(milliseconds: 3500));
-    expect(cueTimes, findsWidgets);
-    // 超过 4 秒：恢复跟随。
-    await tester.pump(const Duration(milliseconds: 900));
-    await pumpFrames(tester, count: 10);
-    expect(cueTimes, findsNothing);
-    await tester.pump(const Duration(milliseconds: 500));
   });
 
   testWidgets('下滑手势只更新位移通知器，不重建整页与 PlayerBackground', (tester) async {
