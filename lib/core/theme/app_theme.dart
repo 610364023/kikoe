@@ -123,6 +123,18 @@ class AppTheme {
       ? scheme.onPrimaryContainer
       : scheme.onPrimary;
 
+  /// 「全年龄」等安全标签的淡绿色填充背景。
+  static Color safeBadgeFill(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? const Color(0xFFDCF2E0)
+      : const Color(0xFF1F3B27);
+
+  /// 「全年龄」等安全标签的前景色（文字 / 图标）。
+  static Color onSafeBadgeFill(ColorScheme scheme) =>
+      scheme.brightness == Brightness.light
+      ? const Color(0xFF1B5E20)
+      : const Color(0xFFB7E4C0);
+
   static ThemeData light({Color? primary}) {
     final scheme = ColorScheme.fromSeed(
       seedColor: primary ?? seed,

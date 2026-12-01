@@ -359,11 +359,10 @@ class WorkMetaPills extends StatelessWidget {
           foreground: theme.colorScheme.onErrorContainer,
         )
       else
-        // 全年龄与普通标签使用同一填充样式（浅色无描边；暗色自动提亮 + 细描边）。
         _Pill(
           text: '全年龄',
-          background: theme.colorScheme.surfaceContainerHighest,
-          foreground: theme.colorScheme.onSurfaceVariant,
+          background: AppTheme.safeBadgeFill(theme.colorScheme),
+          foreground: AppTheme.onSafeBadgeFill(theme.colorScheme),
         ),
       if (work.hasSubtitle)
         _Pill(

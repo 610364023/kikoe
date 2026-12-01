@@ -1,10 +1,23 @@
+<div align="center">
+
+<img src="assets/icon/app_icon.png" width="112" height="112" alt="Kikoe Icon" />
+
 # Kikoe
 
-> **当前版本**：Alpha 0.1.0（`0.1.0-alpha.12+12`）· 积极开发中
->
-> 非官方 [Kikoeru](https://github.com/kikoeru-project/kikoeru-express) / [ASMR One](https://asmr.one) 移动客户端，基于 Flutter 与 Material 3 构建，界面语言为中文。
+**非官方 [Kikoeru](https://github.com/kikoeru-project/kikoeru-express) / [ASMR One](https://asmr.one) 移动客户端**
 
-Kikoe 仅提供音声作品的浏览、搜索、播放、下载、字幕/ASR 转写、翻译与本地资料管理能力，**不提供、不存储、不分发任何音声内容**，与 Kikoeru / ASMR One 官方无隶属关系。
+基于 Flutter 与 Material 3 构建，界面语言为中文
+
+[![Version](https://img.shields.io/badge/Version-0.1.0--alpha.12-F8BBD0?style=flat-square&labelColor=333333)](CHANGELOG.md)
+[![Status](https://img.shields.io/badge/Status-Alpha%20%E7%A7%AF%E6%9E%81%E5%BC%80%E5%8F%91%E4%B8%AD-EC407A?style=flat-square&labelColor=333333)](docs/ROADMAP.md)
+[![Flutter](https://img.shields.io/badge/Flutter-3.50.1-02569B?style=flat-square&logo=flutter&logoColor=white&labelColor=333333)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.14.0-0175C2?style=flat-square&logo=dart&logoColor=white&labelColor=333333)](https://dart.dev)
+[![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Windows%20Preview-3DDC84?style=flat-square&logo=android&logoColor=white&labelColor=333333)](CONTRIBUTING.md)
+[![UI](https://img.shields.io/badge/UI-Material%203-757575?style=flat-square&logo=materialdesign&logoColor=white&labelColor=333333)](https://m3.material.io)
+
+</div>
+
+> **免责声明**：Kikoe 仅提供音声作品的浏览、搜索、播放、下载、字幕/ASR 转写、翻译与本地资料管理能力，**不提供、不存储、不分发任何音声内容**，与 Kikoeru / ASMR One 官方无隶属关系。
 
 - **支持平台**：Android（主要目标）；Windows / Linux 桌面端可运行用于 UI 预览（无音频输出）
 - **默认服务器**：`https://api.asmr.one`，支持切换或连接任意自建 Kikoeru 服务器
@@ -57,7 +70,7 @@ Kikoe 仅提供音声作品的浏览、搜索、播放、下载、字幕/ASR 转
 
 ### 1. 连接服务器与登录
 - 应用默认连接 `https://api.asmr.one`，无需登录即可直接浏览、搜索与播放。
-- 可在首次启动引导第 1 步或「设置 → 账号与服务器」切换预设服务器（ASMR One / ASMR 200）或填写自建 Kikoeru 地址（如 `http://192.168.1.10:8888`）。
+- 可在首次启动引导第 1 步或「设置 → 账号与服务器」切换预设服务器（ASMR One / ASMR 200）或填写自建 Kikoeru 地址。
 - 登录后可同步评价、收藏进度与账号歌单；账号凭据仅保存在本机系统安全存储（Android Keystore / iOS Keychain）。
 
 ### 2. 配置可选第三方服务
@@ -100,6 +113,20 @@ flutter test
 
 ---
 
+## TODO
+
+- [ ] 适配 `桌面端` / `Pad端`
+- [ ] 添加 `iOS` 支持
+- [ ] 添加 `HarmonyOS` 支持
+- [ ] 添加 `SenseVoiceSmall` 本地模型 ASR
+- [ ] 使用 LLM Agent 流程优化 ASR 结果后处理流程
+- [ ] 添加时长统计系统
+- [ ] 播放页手势便捷微调进度功能
+- [ ] 适配预见式返回手势
+- [ ] TTS 翻配功能
+
+---
+
 ## 相关文档
 
 | 文档 | 说明 |
@@ -113,3 +140,19 @@ flutter test
 | [docs/PROJECT_MANAGEMENT.md](docs/PROJECT_MANAGEMENT.md) | 版本号规则、发布流程与 CI/CD |
 | [docs/QA.md](docs/QA.md) | 测试矩阵、验收记录与构建校验 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 功能规划与路线图 |
+
+---
+
+## 贡献
+
+欢迎通过 Issue 和 Pull Requests 向我们提供漏洞信息和功能建议，更欢迎直接的代码贡献，参考 [贡献指南](CONTRIBUTING.md)！
+
+## 致谢
+
+感谢以下项目与开源仓库为 Kikoe 提供的生态、协议与核心基础设施支持：
+
+- [kikoeru-project/kikoeru-express](https://github.com/kikoeru-project/kikoeru-express) — Kikoeru 开源音声服务端实现
+- [ASMR One](https://asmr.one) — 默认兼容的音声服务平台
+- [flutter/flutter](https://github.com/flutter/flutter) — 跨平台应用框架与 Material 3 组件库
+- [ryanheise/just_audio](https://github.com/ryanheise/just_audio) & [ryanheise/audio_service](https://github.com/ryanheise/audio_service) — 音频播放引擎与后台媒体控制支持
+- [google/material-design-icons](https://github.com/google/material-design-icons) — UI 图标与 Material Symbols 启动图标来源
