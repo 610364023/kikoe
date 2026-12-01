@@ -50,6 +50,7 @@ docs/asmrone_index.html
 
 
 # Gradle / 原生构建产物
+**/.gradle/
 /android/build/
 /ios/Pods/
 /ios/.symlinks/
