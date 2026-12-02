@@ -108,7 +108,7 @@ LRC/SRT/meta/raw）。上传来源由 `AsrUploadSourceResolver` 决定：
 ### 4.5 设置 / 档案 / 欢迎引导 / 导航
 - 设置由 `AppSettings` + `SettingsPage` 分组卡片构成；外观等宽选项采用
   “标题一行、选项另起一行”的堆叠布局，公共设置卡片与账号区由 `settings_widgets.dart`
-  / `server_account_section.dart` 复用给 `WelcomePage` 与 `ServerSetupPage`。
+  / `server_account_section.dart` 复用给 `WelcomePage` 与 `AccountLoginPage`。
 - 欢迎引导 `WelcomePage`（`lib/ui/welcome/`）按 `AppSettings.welcomeCompleted` 控制冷启动入口：
   `AppServices.bootstrap()` 检测既有设置、`SecureStore` 与 `AppDatabase.hasUserData()`
   为升级老用户补标完成；全新安装完成引导或点击「跳过」后落盘并进入主框架，此后亦可由

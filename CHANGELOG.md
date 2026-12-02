@@ -4,6 +4,18 @@
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/) 的 Alpha 变体
 （见 `docs/PROJECT_MANAGEMENT.md`）。
 
+## [Unreleased] - 2026-12-01（设置登录页迁移与旧版登录页弃用）
+
+### Changed
+- **设置登录页迁移**：
+  - 将欢迎页（`WelcomePage`）的登录框与服务器选择卡片抽取为共享组件 `LoginFormCard`、`ServerSelectorCard` 与 `confirmLogoutDialog`（位于 `lib/ui/settings/server_account_section.dart`），移除旧版 `ServerSelectionCard` 与 `AccountLoginCard`。
+  - 新增 `AccountLoginPage`（`lib/ui/settings/account_login_page.dart`）替代原 `ServerSetupPage`：沿用欢迎页的简洁登录表单（主框优先、无冗余免登录说明、支持账号登录与 ASMR One 游客登录）及下方服务器选择卡片（支持预设/自定义地址、测试连接与「保存服务器」免登录切换）。
+  - 弃用并删除 `lib/ui/settings/server_setup_page.dart`（`ServerSetupPage`），更新 `AppRoutes.accountLogin` / `openAccountLogin`、`SettingsPage` 与 `ProfilePage` 入口。
+
+### Testing
+- 删除 `test/widget/server_setup_page_test.dart`，新增 `test/widget/account_login_page_test.dart`（4 用例：登录框布局与无冗余说明、空用户名校验与登录状态流转、自定义服务器隐藏游客按钮/测试连接/保存地址、设置页跳转入口）。
+- `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **882 / 882 全绿**。
+
 ## [Unreleased] - 2026-12-01（测试流程优化与冗余用例精简）
 
 ### Changed

@@ -21,7 +21,7 @@ import '../asr/asr_tasks_page.dart';
 import '../common/cloud_sync_status_icon.dart';
 import '../common/states.dart';
 import '../downloads/downloads_page.dart';
-import '../settings/server_setup_page.dart';
+import '../settings/account_login_page.dart';
 import '../settings/settings_page.dart';
 
 /// 档案页（底部导航第三个 Tab）。
@@ -68,9 +68,10 @@ class _ProfilePageState extends State<ProfilePage> {
         .push(MaterialPageRoute<void>(builder: (_) => const SettingsPage()));
   }
 
-  Future<void> _openServerSetup() async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
+  Future<void> _openAccountLogin() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()));
   }
 
   Future<void> _openDownloads() async {
@@ -375,7 +376,7 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               _AccountCard(
                 auth: auth,
-                onLogin: _openServerSetup,
+                onLogin: _openAccountLogin,
                 onLogout: () => _confirmLogout(auth),
               ),
               const SizedBox(height: 18),

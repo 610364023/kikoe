@@ -75,8 +75,6 @@
 
 ### 2. 配置可选第三方服务
 
-> **安全说明**：项目仓库与构建产物不包含任何个人 API Key。所有 Key 均由用户在应用内自行配置，仅保存在本机安全存储中。
-
 - **AI 翻译 / 图片翻译**（「设置 → 翻译」）：
   - 打开总开关后，可为每个场景选择渠道。
   - **Bing** 与 **Index** 免费通道开箱即用，无需 Key（图片翻译默认使用 Index 视觉通道）。
@@ -95,7 +93,7 @@
 ```bash
 flutter pub get
 flutter run                # Android 真机 / 模拟器
-flutter run -d windows     # Windows 桌面预览（无音频）
+flutter run -d windows     # Windows 桌面预览
 flutter analyze --no-fatal-infos
 flutter test
 ```
@@ -124,6 +122,7 @@ flutter test
 - [ ] 播放页手势便捷微调进度功能
 - [ ] 适配预见式返回手势
 - [ ] TTS 翻配功能
+- [ ] 播放页面横屏
 
 ---
 
@@ -145,7 +144,7 @@ flutter test
 
 ## 贡献
 
-欢迎通过 Issue 和 Pull Requests 向我们提供漏洞信息和功能建议，更欢迎直接的代码贡献，参考 [贡献指南](CONTRIBUTING.md)！
+欢迎通过 `Issue` 和 `Pull Requests` 向我们提供漏洞信息、功能建议和代码补丁，参考 [贡献指南](CONTRIBUTING.md)！
 
 ## 致谢
 

@@ -10,7 +10,7 @@ import 'settings_widgets.dart';
 /// 服务器预设。
 enum ServerPreset { asmrOne, asmr200, custom }
 
-/// 服务器与账号表单状态控制器：被 `ServerSetupPage` 与 `WelcomePage` 共享，
+/// 服务器与账号表单状态控制器：被 `AccountLoginPage` 与 `WelcomePage` 共享，
 /// 统一地址归一化、连通性探测、账号登录与游客登录流程。
 class ServerAccountController extends ChangeNotifier {
   static const String asmrOneUrl = ApiDefaults.defaultBaseUrl;
@@ -333,242 +333,137 @@ class AuthStatusBanner extends StatelessWidget {
   }
 }
 
-/// 服务器选择分区卡片（ASMR One / ASMR 200 / 自定义 + 连接测试）。
-class ServerSelectionCard extends StatelessWidget {
-  const ServerSelectionCard({
-    super.key,
-    required this.controller,
-    required this.busy,
-    this.subtitle,
-  });
-
-  final ServerAccountController controller;
-  final bool busy;
-  final String? subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return SettingsSectionCard(
-      title: '选择服务器',
-      icon: Icons.dns_outlined,
-      subtitle: subtitle,
-      children: [
-        RadioListTile<ServerPreset>(
-          value: ServerPreset.asmrOne,
-          groupValue: controller.preset,
-          onChanged: busy ? null : (value) => controller.selectPreset(value!),
-          secondary: const Icon(Icons.cloud_outlined),
-          title: const Text('ASMR One'),
-          subtitle: const Text(
-            '${ServerAccountController.asmrOneUrl} · 官方主站，内容最全',
-          ),
+/// 弹窗确认退出当前账号，确认后执行 [AuthState.logout]。
+Future<bool> confirmLogoutDialog(BuildContext context, AuthState auth) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('退出登录'),
+      content: Text('确定要退出当前账号「${auth.user.name}」吗？'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('取消'),
         ),
-        RadioListTile<ServerPreset>(
-          value: ServerPreset.asmr200,
-          groupValue: controller.preset,
-          onChanged: busy ? null : (value) => controller.selectPreset(value!),
-          secondary: const Icon(Icons.cloud_queue_outlined),
-          title: const Text('ASMR 200'),
-          subtitle: const Text(
-            '${ServerAccountController.asmr200Url} · 官方前端默认镜像',
-          ),
-        ),
-        RadioListTile<ServerPreset>(
-          value: ServerPreset.custom,
-          groupValue: controller.preset,
-          onChanged: busy ? null : (value) => controller.selectPreset(value!),
-          secondary: const Icon(Icons.dns_outlined),
-          title: const Text('自定义服务器'),
-          subtitle: const Text('支持自建 Kikoeru，例如 http://192.168.1.10:8888'),
-        ),
-        if (controller.preset == ServerPreset.custom)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              controller: controller.customUrlController,
-              enabled: !busy,
-              keyboardType: TextInputType.url,
-              autocorrect: false,
-              enableSuggestions: false,
-              textInputAction: TextInputAction.done,
-              decoration: const InputDecoration(
-                labelText: '服务器地址',
-                hintText: 'http://192.168.1.10:8888',
-                helperText: '会自动补全协议（局域网默认 http）并去掉 /api 后缀',
-                prefixIcon: Icon(Icons.link_rounded),
-                isDense: true,
-              ),
-              onChanged: (_) => controller.onCustomUrlChanged(),
-              onSubmitted: (_) {
-                FocusScope.of(context).unfocus();
-                controller.testConnection();
-              },
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: controller.testing || busy
-                  ? null
-                  : () {
-                      FocusScope.of(context).unfocus();
-                      controller.testConnection();
-                    },
-              icon: controller.testing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.wifi_tethering_rounded, size: 18),
-              label: Text(controller.testing ? '正在测试…' : '测试连接'),
-            ),
-          ),
-        ),
-        if (controller.testMessage != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  controller.testOk
-                      ? Icons.check_circle_outline_rounded
-                      : Icons.error_outline_rounded,
-                  size: 18,
-                  color: controller.testOk ? scheme.primary : scheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    controller.testMessage!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: controller.testOk ? scheme.primary : scheme.error,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-          child: Text(
-            controller.isAsmrOne
-                ? '当前服务器：ASMR One 兼容服务器'
-                : '当前服务器：自建 Kikoeru 服务器',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('退出'),
         ),
       ],
-    );
-  }
+    ),
+  );
+  if (confirmed != true) return false;
+  await auth.logout();
+  return true;
 }
 
-/// 账号登录分区卡片（用户名/密码登录 + ASMR One 游客登录 + 可选免登录按钮）。
-class AccountLoginCard extends StatelessWidget {
-  const AccountLoginCard({
+/// 账号登录卡片：用户名/密码登录 + ASMR One 游客登录。
+class LoginFormCard extends StatelessWidget {
+  const LoginFormCard({
     super.key,
     required this.controller,
     required this.busy,
     required this.onLogin,
     required this.onGuest,
-    this.onAnonymous,
-    this.anonymousLabel = '免登录浏览',
-    this.subtitle = '登录不是必填项，匿名即可浏览与播放',
+    this.submitKey,
+    this.guestKey,
   });
 
   final ServerAccountController controller;
   final bool busy;
   final VoidCallback onLogin;
   final VoidCallback onGuest;
-  final VoidCallback? onAnonymous;
-  final String anonymousLabel;
-  final String subtitle;
+  final Key? submitKey;
+  final Key? guestKey;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return SettingsSectionCard(
-      title: '登录账号',
-      icon: Icons.manage_accounts_outlined,
-      subtitle: subtitle,
-      showDividers: false,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-          child: TextField(
-            controller: controller.nameController,
-            enabled: !busy,
-            autocorrect: false,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              labelText: '用户名',
-              prefixIcon: Icon(Icons.person_outline_rounded),
-              isDense: true,
-            ),
-          ),
+    return Material(
+      color: AppSurfaces.card(scheme),
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.radiusLg,
+        side: BorderSide(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+          width: 0.8,
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: TextField(
-            controller: controller.passwordController,
-            enabled: !busy,
-            obscureText: controller.obscurePassword,
-            autocorrect: false,
-            enableSuggestions: false,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => onLogin(),
-            decoration: InputDecoration(
-              labelText: '密码',
-              prefixIcon: const Icon(Icons.lock_outline_rounded),
-              isDense: true,
-              suffixIcon: IconButton(
-                tooltip: controller.obscurePassword ? '显示密码' : '隐藏密码',
-                onPressed: controller.toggleObscurePassword,
-                icon: Icon(
-                  controller.obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '登录账号',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: controller.nameController,
+              enabled: !busy,
+              autocorrect: false,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(
+                labelText: '用户名',
+                prefixIcon: Icon(Icons.person_outline_rounded),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: controller.passwordController,
+              enabled: !busy,
+              obscureText: controller.obscurePassword,
+              autocorrect: false,
+              enableSuggestions: false,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => onLogin(),
+              decoration: InputDecoration(
+                labelText: '密码',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                suffixIcon: IconButton(
+                  tooltip: controller.obscurePassword ? '显示密码' : '隐藏密码',
+                  onPressed: controller.toggleObscurePassword,
+                  icon: Icon(
+                    controller.obscurePassword
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        if (controller.errorText != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.error_outline_rounded,
-                  size: 18,
-                  color: scheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    controller.errorText!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: scheme.error,
+            if (controller.errorText != null) ...[
+              const SizedBox(height: 12),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.error_outline_rounded,
+                    size: 18,
+                    color: scheme.error,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      controller.errorText!,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.error,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
+                ],
+              ),
+            ],
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              key: submitKey,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(46),
+              ),
               onPressed: busy ? null : onLogin,
               icon: controller.saving
                   ? const SizedBox(
@@ -579,44 +474,177 @@ class AccountLoginCard extends StatelessWidget {
                   : const Icon(Icons.login_rounded, size: 18),
               label: Text(controller.saving ? '正在登录…' : '登录'),
             ),
-          ),
-        ),
-        if (controller.isAsmrOne)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
+            if (controller.isAsmrOne) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                key: guestKey,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(44),
+                ),
                 onPressed: busy ? null : onGuest,
                 icon: const Icon(Icons.person_outline_rounded, size: 18),
                 label: const Text('游客登录'),
               ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 服务器选择分区卡片（ASMR One / ASMR 200 / 自定义 + 连接测试 + 可选保存服务器）。
+class ServerSelectorCard extends StatelessWidget {
+  const ServerSelectorCard({
+    super.key,
+    required this.controller,
+    required this.busy,
+    this.onSaveServer,
+    this.saveServerKey,
+    this.saveServerLabel = '保存服务器',
+    this.topGap = 16,
+  });
+
+  final ServerAccountController controller;
+  final bool busy;
+  final VoidCallback? onSaveServer;
+  final Key? saveServerKey;
+  final String saveServerLabel;
+  final double topGap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Theme(
+      data: compactSettingsTheme(theme),
+      child: SettingsSectionCard(
+        title: '服务器',
+        icon: Icons.dns_outlined,
+        topGap: topGap,
+        showDividers: false,
+        children: [
+          RadioGroup<ServerPreset>(
+            groupValue: controller.preset,
+            onChanged: (value) {
+              if (busy || value == null) return;
+              controller.selectPreset(value);
+            },
+            child: Column(
+              children: [
+                RadioListTile<ServerPreset>(
+                  value: ServerPreset.asmrOne,
+                  enabled: !busy,
+                  secondary: const Icon(Icons.cloud_outlined),
+                  title: const Text('ASMR One'),
+                  subtitle: const Text(ServerAccountController.asmrOneUrl),
+                ),
+                const Divider(),
+                RadioListTile<ServerPreset>(
+                  value: ServerPreset.asmr200,
+                  enabled: !busy,
+                  secondary: const Icon(Icons.cloud_queue_outlined),
+                  title: const Text('ASMR 200'),
+                  subtitle: const Text(ServerAccountController.asmr200Url),
+                ),
+                const Divider(),
+                RadioListTile<ServerPreset>(
+                  value: ServerPreset.custom,
+                  enabled: !busy,
+                  secondary: const Icon(Icons.dns_outlined),
+                  title: const Text('自定义服务器'),
+                  subtitle: const Text('自建 Kikoeru 地址'),
+                ),
+              ],
             ),
           ),
-        if (onAnonymous != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: busy ? null : onAnonymous,
-                icon: const Icon(Icons.visibility_outlined, size: 18),
-                label: Text(anonymousLabel),
+          if (controller.preset == ServerPreset.custom)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
+              child: TextField(
+                controller: controller.customUrlController,
+                enabled: !busy,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: '服务器地址',
+                  hintText: 'http://192.168.1.10:8888',
+                  prefixIcon: Icon(Icons.link_rounded),
+                  isDense: true,
+                ),
+                onChanged: (_) => controller.onCustomUrlChanged(),
+                onSubmitted: (_) {
+                  FocusScope.of(context).unfocus();
+                  controller.testConnection();
+                },
               ),
             ),
-          ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-          child: Text(
-            '无需登录即可浏览、搜索与播放；登录后可使用评分、收藏、'
-            '歌单与进度同步。游客账号为 ASMR One 公共共享账号，仅供临时体验。',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.45,
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: controller.testing || busy
+                      ? null
+                      : () {
+                          FocusScope.of(context).unfocus();
+                          controller.testConnection();
+                        },
+                  icon: controller.testing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.wifi_tethering_rounded, size: 18),
+                  label: Text(controller.testing ? '正在测试…' : '测试连接'),
+                ),
+                if (onSaveServer != null) ...[
+                  const SizedBox(height: 8),
+                  FilledButton.tonalIcon(
+                    key: saveServerKey,
+                    onPressed: busy ? null : onSaveServer,
+                    icon: const Icon(Icons.check_rounded, size: 18),
+                    label: Text(saveServerLabel),
+                  ),
+                ],
+                if (controller.testMessage != null) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(
+                        controller.testOk
+                            ? Icons.check_circle_outline_rounded
+                            : Icons.error_outline_rounded,
+                        size: 16,
+                        color: controller.testOk
+                            ? scheme.primary
+                            : scheme.error,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          controller.testMessage!,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: controller.testOk
+                                ? scheme.primary
+                                : scheme.error,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ],
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

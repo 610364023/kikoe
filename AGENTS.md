@@ -20,7 +20,7 @@
 | 质量门禁 | `dart format --output=none --set-exit-if-changed lib test` 0 issue；`flutter analyze --no-fatal-infos` 0 error / 0 warning；`flutter test` **882 / 882 通过**（65 个测试文件；默认使用 `flutter_test` 内置字体，与 CI 环境一致，无需双跑） |
 | 最近验证版本 | `dist/kikoe-0.1.0-alpha.12+12.apk`（本地，gitignored；未包含 2026-12-01 播放页下滑修复、UI/布局性能优化与合并声道功能，待下一版重新打包验证） |
 | APK 校验 | 69,211,954 bytes · SHA256 `7D5F4FFCAA9C7954C64029CDC06AC1738FA4C90FB7DD0C5912533E030E51F395`（alpha.12 旧包） |
-| 文档更新时间 | 2026-12-01（优化测试流程并削减冗余/微粒测试项：测试文件 73 → 65、用例 932 → 882，统一默认测试字体与 CI 一致免双跑，消除真实阻塞等待） |
+| 文档更新时间 | 2026-12-01（将欢迎页登录界面迁移至设置登录页 `AccountLoginPage` 并弃用删除原 `ServerSetupPage`，`flutter test` 882 / 882 通过） |
 
 ### 0.1 文档更新契约（强制）
 

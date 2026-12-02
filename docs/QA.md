@@ -390,7 +390,7 @@ AppShell 移出舞台（`_Theater.skipCount`）；页内跟手下滑由 `Animate
 | `asr_subtitle_library_test.dart` | 5 | **新增**：字幕文件页列表/来源/句数/生效范围、导出菜单三格式、生效范围空列表提示与重试、资料库右上角入口、编辑页改文本保存并标记已编辑 |
 | `player_sheets_test.dart` | 8 | **新增**：睡眠模式暗色玻璃弹层（分钟数框 + 20 分粗调 / 5 分微调步进按钮联动 / 播完当前 / 关闭睡眠 / 淡出 / 状态）、播放标记列表弹层（空态/列表/导出/清除/重命名/长按菜单，最大 72% 高度不占满页面）、**`AppEffects.glassEnabled = false` 降级移除 `BackdropFilter` 并保留暗色兜底遮罩** |
 | `script_document_sheet_test.dart` | 4 | **新增**：文档查看器无「台本 / 文本文档 · 编码」副信息行、Scrollbar 正文、翻译切换、错误重试、编码菜单 |
-| `server_setup_page_test.dart` | 4 | 首次启动欢迎页、服务器预设与登录表单、自定义服务器 + 测试连接 + 匿名保存、空用户名校验 |
+| `account_login_page_test.dart` | 4 | 新版设置登录页：登录框优先与无冗余说明、空用户名校验与账号登录、自定义服务器隐藏游客按钮/测试连接/保存地址、设置页跳转入口 |
 | `welcome_page_test.dart` | 8 | **本轮新增**：五步引导流转与系统返回逐级回退、登录页主框优先/无冗余免登录说明/服务器位于下方、账号登录自动推进与失败提示、ASMR One 游客登录与自定义服务器隐藏/保存、四页独立设置配置生效（含普通文本 API Key、Index 命名与 `2B`/`9B`/`35B-A3B`）、「进入 Kikoe」冷启动入口切换、跳过不被空自定义地址阻塞、`320×640 + 1.8×` 五步无溢出 |
 | `image_gallery_translation_test.dart` | 1 | **新增**：图集翻译面板与图片预览**并列同时存在**（非弹窗 / 非底栏弹层），收起面板后 PageView 仍在；图片字节下载走 fake adapter，不联网 |
 | `back_navigation_test.dart` | 10 | **本轮新增（返回键层级守卫）**：配置守卫（Manifest `enableOnBackInvokedCallback="false"`、Android 过渡为 `ZoomPageTransitionsBuilder` 且不含预测式构建器）；系统返回只作用于最上层页面（播放页 / 图片预览压在详情页上时只关覆盖层）；播放页队列内部视图先收起；顶栏返回关闭播放页；预测式返回手势事件兜底；AppShell 内部页面逐级返回、非首页标签回首页、首页根页面请求退出应用 |

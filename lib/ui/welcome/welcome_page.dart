@@ -122,26 +122,8 @@ class _WelcomePageState extends State<WelcomePage> {
   }
 
   Future<void> _confirmLogout(AuthState auth) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('退出登录'),
-        content: Text('确定要退出当前账号「${auth.user.name}」吗？'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('退出'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    await auth.logout();
-    if (!mounted) return;
+    final loggedOut = await confirmLogoutDialog(context, auth);
+    if (!loggedOut || !mounted) return;
     showSnack(context, '已退出登录');
   }
 
@@ -416,249 +398,22 @@ class _WelcomePageState extends State<WelcomePage> {
               onLogout: busy ? null : () => _confirmLogout(auth),
             ),
           ),
-        Material(
+        LoginFormCard(
           key: const ValueKey<String>('welcome-login-card'),
-          color: AppSurfaces.card(scheme),
-          surfaceTintColor: Colors.transparent,
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.radiusLg,
-            side: BorderSide(
-              color: scheme.outlineVariant.withValues(alpha: 0.35),
-              width: 0.8,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  '登录账号',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _accountController.nameController,
-                  enabled: !busy,
-                  autocorrect: false,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: '用户名',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _accountController.passwordController,
-                  enabled: !busy,
-                  obscureText: _accountController.obscurePassword,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: (_) => _login(auth),
-                  decoration: InputDecoration(
-                    labelText: '密码',
-                    prefixIcon: const Icon(Icons.lock_outline_rounded),
-                    suffixIcon: IconButton(
-                      tooltip: _accountController.obscurePassword
-                          ? '显示密码'
-                          : '隐藏密码',
-                      onPressed: _accountController.toggleObscurePassword,
-                      icon: Icon(
-                        _accountController.obscurePassword
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                      ),
-                    ),
-                  ),
-                ),
-                if (_accountController.errorText != null) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 18,
-                        color: scheme.error,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _accountController.errorText!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.error,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 18),
-                FilledButton.icon(
-                  key: const ValueKey<String>('welcome-login-submit'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(46),
-                  ),
-                  onPressed: busy ? null : () => _login(auth),
-                  icon: _accountController.saving
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.login_rounded, size: 18),
-                  label: Text(_accountController.saving ? '正在登录…' : '登录'),
-                ),
-                if (_accountController.isAsmrOne) ...[
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    key: const ValueKey<String>('welcome-login-guest'),
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(44),
-                    ),
-                    onPressed: busy ? null : () => _continueAsGuest(auth),
-                    icon: const Icon(Icons.person_outline_rounded, size: 18),
-                    label: const Text('游客登录'),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          controller: _accountController,
+          busy: busy,
+          submitKey: const ValueKey<String>('welcome-login-submit'),
+          guestKey: const ValueKey<String>('welcome-login-guest'),
+          onLogin: () => _login(auth),
+          onGuest: () => _continueAsGuest(auth),
         ),
         const SizedBox(height: 4),
-        _buildServerSelectorCard(context, busy),
+        ServerSelectorCard(
+          key: const ValueKey<String>('welcome-server-card'),
+          controller: _accountController,
+          busy: busy,
+        ),
       ],
-    );
-  }
-
-  Widget _buildServerSelectorCard(BuildContext context, bool busy) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    return Theme(
-      data: compactSettingsTheme(theme),
-      child: SettingsSectionCard(
-        key: const ValueKey<String>('welcome-server-card'),
-        title: '服务器',
-        icon: Icons.dns_outlined,
-        topGap: 16,
-        showDividers: false,
-        children: [
-          RadioGroup<ServerPreset>(
-            groupValue: _accountController.preset,
-            onChanged: (value) {
-              if (busy || value == null) return;
-              _accountController.selectPreset(value);
-            },
-            child: Column(
-              children: [
-                RadioListTile<ServerPreset>(
-                  value: ServerPreset.asmrOne,
-                  enabled: !busy,
-                  secondary: const Icon(Icons.cloud_outlined),
-                  title: const Text('ASMR One'),
-                  subtitle: const Text(ServerAccountController.asmrOneUrl),
-                ),
-                const Divider(),
-                RadioListTile<ServerPreset>(
-                  value: ServerPreset.asmr200,
-                  enabled: !busy,
-                  secondary: const Icon(Icons.cloud_queue_outlined),
-                  title: const Text('ASMR 200'),
-                  subtitle: const Text(ServerAccountController.asmr200Url),
-                ),
-                const Divider(),
-                RadioListTile<ServerPreset>(
-                  value: ServerPreset.custom,
-                  enabled: !busy,
-                  secondary: const Icon(Icons.dns_outlined),
-                  title: const Text('自定义服务器'),
-                  subtitle: const Text('自建 Kikoeru 地址'),
-                ),
-              ],
-            ),
-          ),
-          if (_accountController.preset == ServerPreset.custom)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
-              child: TextField(
-                controller: _accountController.customUrlController,
-                enabled: !busy,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                enableSuggestions: false,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: '服务器地址',
-                  hintText: 'http://192.168.1.10:8888',
-                  prefixIcon: Icon(Icons.link_rounded),
-                  isDense: true,
-                ),
-                onChanged: (_) => _accountController.onCustomUrlChanged(),
-                onSubmitted: (_) {
-                  FocusScope.of(context).unfocus();
-                  _accountController.testConnection();
-                },
-              ),
-            ),
-          const Divider(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: _accountController.testing || busy
-                      ? null
-                      : () {
-                          FocusScope.of(context).unfocus();
-                          _accountController.testConnection();
-                        },
-                  icon: _accountController.testing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.wifi_tethering_rounded, size: 18),
-                  label: Text(_accountController.testing ? '正在测试…' : '测试连接'),
-                ),
-                if (_accountController.testMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        _accountController.testOk
-                            ? Icons.check_circle_outline_rounded
-                            : Icons.error_outline_rounded,
-                        size: 16,
-                        color: _accountController.testOk
-                            ? scheme.primary
-                            : scheme.error,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _accountController.testMessage!,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: _accountController.testOk
-                                ? scheme.primary
-                                : scheme.error,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
     );
   }
 

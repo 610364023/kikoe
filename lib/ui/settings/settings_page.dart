@@ -18,7 +18,7 @@ import '../common/states.dart';
 import '../downloads/download_settings_section.dart';
 import '../navigation/app_routes.dart';
 import '../translation/translation_settings_section.dart';
-import 'server_setup_page.dart';
+import 'account_login_page.dart';
 import 'settings_widgets.dart';
 
 // -----------------------------------------------------------------------------
@@ -129,9 +129,10 @@ class _SettingsPageState extends State<SettingsPage> {
   // 账号与服务器
   // ---------------------------------------------------------------------------
 
-  Future<void> _openServerSetup() async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const ServerSetupPage()));
+  Future<void> _openAccountLogin() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AccountLoginPage()));
     if (!mounted) return;
     // 服务器可能已切换，延迟结果不再有效。
     setState(() {
@@ -326,7 +327,7 @@ class _SettingsPageState extends State<SettingsPage> {
         actions: [
           IconButton(
             tooltip: '服务器与账号',
-            onPressed: _openServerSetup,
+            onPressed: _openAccountLogin,
             icon: const Icon(Icons.dns_outlined),
           ),
         ],
@@ -403,16 +404,16 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Text('退出登录', style: TextStyle(color: scheme.error)),
                 )
               : TextButton(
-                  onPressed: _openServerSetup,
+                  onPressed: _openAccountLogin,
                   child: const Text('登录'),
                 ),
-          onTap: _openServerSetup,
+          onTap: _openAccountLogin,
         ),
         ListTile(
           leading: const Icon(Icons.dns_outlined),
           title: const Text('服务器'),
           trailing: _rowTrailingValue(context, auth.serverUrl, chevron: true),
-          onTap: _openServerSetup,
+          onTap: _openAccountLogin,
         ),
         ListTile(
           leading: const Icon(Icons.speed_rounded),

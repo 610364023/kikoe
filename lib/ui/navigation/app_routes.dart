@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/models/work.dart';
 import '../player/player_page.dart';
-import '../settings/server_setup_page.dart';
+import '../settings/account_login_page.dart';
 import '../shell/app_shell.dart';
 import '../welcome/welcome_page.dart';
 import '../work/work_detail_page.dart';
@@ -49,8 +49,8 @@ class AppRoutes {
     },
   );
 
-  static Route<void> serverSetup({bool firstRun = false}) =>
-      MaterialPageRoute(builder: (_) => ServerSetupPage(firstRun: firstRun));
+  static Route<bool> accountLogin() =>
+      MaterialPageRoute<bool>(builder: (_) => const AccountLoginPage());
 
   static Route<void> shell() =>
       MaterialPageRoute(builder: (_) => const AppShell());
@@ -73,10 +73,8 @@ class AppRoutes {
   static Future<void> openPlayer(BuildContext context) =>
       Navigator.of(context, rootNavigator: true).push(player());
 
-  static Future<void> openServerSetup(
-    BuildContext context, {
-    bool firstRun = false,
-  }) => Navigator.of(context).push(serverSetup(firstRun: firstRun));
+  static Future<bool?> openAccountLogin(BuildContext context) =>
+      Navigator.of(context).push(accountLogin());
 
   /// 在根 Navigator 上打开全屏欢迎引导页。
   static Future<bool?> openWelcome(
