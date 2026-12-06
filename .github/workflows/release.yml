@@ -5,7 +5,7 @@ name: Release APK
 on:
   workflow_dispatch:
     inputs:
-      version: 0.1.0-alpha
+      version: 0.1.0-alpha.12
         description: 'Version without build suffix, e.g. 0.1.0-alpha.7'
         required: true
         type: string
