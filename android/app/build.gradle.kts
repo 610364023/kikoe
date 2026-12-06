@@ -22,6 +22,12 @@ android {
     compileSdk = 36
     ndkVersion = "27.0.12077973"
 
+    // Work around an Android Lint CommentDetector crash in the current
+    // Android Gradle Plugin / lint toolchain. Keep the rest of lint enabled.
+    lint {
+        disable += setOf("EasterEgg", "StopShip")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
